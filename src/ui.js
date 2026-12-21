@@ -1128,6 +1128,8 @@ function toast(msg, isError = false) {
   const el = document.createElement('div');
   el.className = 'toast' + (isError ? ' error' : '');
   el.textContent = text;
+  el.title = 'Tap to dismiss';
+  el.addEventListener('click', () => { clearTimeout(el._toastTimer); el.remove(); });
   box.appendChild(el);
   el._toastTimer = setTimeout(() => el.remove(), 4200);
   while (box.children.length > 3) box.firstChild.remove();
@@ -1356,9 +1358,10 @@ function startGame(nationId) {
   }
   closeModal();
   enterGame();
+  const unpause = isCoarsePointer() ? 'Tap Play to unpause' : 'Space to unpause';
   toast(observer
-    ? 'Observer mode, 1836. Space to unpause — will Germany, Italy and Romania unify? Will the Civil War come, Japan modernize, Suez open?'
-    : `${nationName(nationId)}, 1836. Space to unpause — the century is yours.`);
+    ? `Observer mode, 1836. ${unpause} — will Germany, Italy and Romania unify? Will the Civil War come, Japan modernize, Suez open?`
+    : `${nationName(nationId)}, 1836. ${unpause} — the century is yours.`);
   return true;
 }
 function saveGame() {
@@ -2358,6 +2361,16 @@ function renderOutliner(force = false) {
   G.outlinerSig = sig;
   el.hidden = false;
   const collapsed = G.outlinerCollapsed;
+  el.classList.toggle('collapsed', collapsed);
+  el.innerHTML = `
+    <div class="hw-head"><b>☰ Outliner</b><span class="muted">${esc(nationName(focus))}</span>
+      <button type="button" class="btn btn-small" data-action="outliner-toggle"
+        aria-expanded="${!collapsed}" title="${collapsed ? 'Expand' : 'Collapse'}">${collapsed ? '▸' : '▾'}</button></div>
+    ${collapsed ? '' : outlinerSectionsHtml(focus, armies, fleets, battles, warnings, plays)}`;
+}
+/* Shared by the desktop floating outliner and the mobile sheet tab
+   (on phones the floating card is hidden; this lives in Panels instead). */
+function outlinerSectionsHtml(focus, armies, fleets, battles, warnings, plays) {
   const armyRow = (a) => {
     const org = (a.brigades || []).length
       ? a.brigades.reduce((sum, b) => sum + (isNum(b.org) ? b.org : 100), 0) / a.brigades.length : 100;
@@ -2365,11 +2378,7 @@ function renderOutliner(force = false) {
       <span>${a.inBattle ? '⚔' : '♟'} ${esc(a.name || 'Army')}</span>
       <span class="muted">${esc(prov(a.province).name)} · ${a.brigades?.length || 0} brig · org ${fmt(org)}${a.move ? ' · marching' : ''}</span></button>`;
   };
-  el.innerHTML = `
-    <div class="hw-head"><b>☰ Outliner</b><span class="muted">${esc(nationName(focus))}</span>
-      <button type="button" class="btn btn-small" data-action="outliner-toggle"
-        aria-expanded="${!collapsed}" title="${collapsed ? 'Expand' : 'Collapse'}">${collapsed ? '▸' : '▾'}</button></div>
-    ${collapsed ? '' : `
+  return `
     ${warnings.length ? `<div class="outliner-section warnings"><b>Warnings (${warnings.length})</b>
       ${warnings.slice(0, 6).map((w) => `<button type="button" class="outliner-row warn" data-action="outliner-province"
         data-province="${esc(w.province)}"><span>${esc(w.text)}</span></button>`).join('')}</div>` : ''}
@@ -2391,7 +2400,16 @@ function renderOutliner(force = false) {
       ${battles.length ? battles.map((b) => `<button type="button" class="outliner-row" data-action="outliner-battle"
         data-battle="${esc(b.id)}"><span>⚔ ${esc(prov(b.province).name)}</span>
         <span class="muted">casualties ${fmt((b.attCasualties || 0) + (b.defCasualties || 0))}</span></button>`).join('')
-        : '<div class="muted">No battles.</div>'}</div>`}`;
+        : '<div class="muted">No battles.</div>'}</div>`;
+}
+function outlinerPanel() {
+  const focus = focusNation();
+  return panelShell('Outliner', esc(nationName(focus)),
+    outlinerSectionsHtml(focus,
+      armiesList().filter((a) => a.nation === focus),
+      fleetsList().filter((f) => f.nation === focus),
+      battlesList(), supplyWarnings(focus), playsList()) +
+    '<p class="muted">Tap an army, fleet, battle or warning to jump to it on the map.</p>');
 }
 
 /* ---------------- panels: shared bits ---------------- */
@@ -2414,7 +2432,7 @@ function renderPanel(force = false) {
     b.setAttribute('aria-selected', String(b.dataset.tab === G.activeTab));
   });
   const renderers = {
-    province: provincePanel, economy: economyPanel, construction: constructionPanel,
+    province: provincePanel, outliner: outlinerPanel, economy: economyPanel, construction: constructionPanel,
     politics: politicsPanel, technology: technologyPanel, military: militaryPanel,
     diplomacy: diplomacyPanel, ledger: ledgerPanel, log: logPanel,
   };
@@ -3211,7 +3229,7 @@ function militaryPanel() {
         ? `<button type="button" class="btn" data-action="demobilize"${obsAttr()}>Demobilise reserves</button>`
         : `<button type="button" class="btn btn-danger" data-action="mobilize"${obsAttr()}>Mobilise reserves</button>`}
     </div>
-    <p class="muted">${isObserver() ? 'Click any army counter to inspect it. Take control to give orders.' : 'Select an army, then right-click a province (or use Move…) to march.'}
+    <p class="muted">${isObserver() ? 'Tap/click any army counter to inspect it. Take control to give orders.' : isCoarsePointer() ? 'Select an army, tap Move…, then tap a destination province to march.' : 'Select an army, then right-click a province (or use Move…) to march.'}
     Frontage, generals, rivers, forts and Carpathian passes decide battles — not just numbers.</p>
     <div class="panel-section"><h3>${isObserver() ? esc(nationName(player)) + ' armies' : 'Your armies'}</h3>
       ${mine.length ? mine.map(armyCard).join('') : '<p class="empty-note">No armies. Recruit brigades from a province panel.</p>'}

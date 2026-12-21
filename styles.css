@@ -710,3 +710,76 @@ body.ui-comfortable .btn{font-size:.95rem}
   body.sheet-half #outliner, body.sheet-full #outliner,
   body.sheet-half #historyWatch, body.sheet-full #historyWatch { display: none !important; }
 }
+
+/* Mobile polish: compact strips, slim collapsed outliner, sheet-aware toasts.
+   Toasts are tap-to-dismiss (ui.js) and auto-expire; they must sit above the
+   bottom sheet, never over its tab row. --sheet-h lives on #sidePanel, so
+   sibling overlays use the known peek height (102px) + safe-area instead. */
+.toast{pointer-events:auto;cursor:pointer}
+@media (max-width:860px), (max-height:520px) and (pointer:coarse){
+  /* Map-mode / region strips: one scroll row each, 44px tall overall
+     (40px buttons + 2px container padding), smaller type. */
+  #mapModes,#regionJumps{
+    padding:2px;gap:2px;border-radius:7px;
+    max-width:calc(100% - 3.7rem);
+    left:calc(.4rem + env(safe-area-inset-left));
+  }
+  #mapModes{top:.4rem}
+  #regionJumps{top:calc(.4rem + 48px);bottom:auto}
+  .mode-btn,#regionJumps button{
+    min-height:40px;padding:.25rem .6rem;font-size:.82rem;line-height:1.15;
+  }
+  #zoomControls{top:.4rem;right:calc(.4rem + env(safe-area-inset-right));gap:4px}
+  #zoomControls button{width:44px;height:44px;font-size:1.1rem}
+  #moveHint{top:calc(.4rem + 96px)}
+
+  /* Slim collapsed outliner: a pill, not a panel. */
+  #outliner{padding:.4rem .55rem}
+  #outliner.collapsed{
+    width:auto;max-width:78vw;padding:.15rem .2rem .15rem .65rem;border-radius:9px;
+    bottom:calc(102px + env(safe-area-inset-bottom) + .5rem);
+  }
+  #outliner.collapsed .hw-head{gap:.45rem;font-size:.86rem;white-space:nowrap}
+  #outliner.collapsed .hw-head .muted{flex:none}
+  #outliner.collapsed .btn-small{min-width:44px;min-height:44px;padding:.2rem .4rem}
+  #historyWatch{bottom:calc(102px + env(safe-area-inset-bottom) + .5rem)}
+  #battleCard{bottom:calc(102px + env(safe-area-inset-bottom) + .6rem)}
+
+  /* Toasts above the sheet in every sheet state. */
+  #toasts{bottom:calc(102px + env(safe-area-inset-bottom) + .6rem)}
+  body.sheet-half #toasts{bottom:calc(48dvh + env(safe-area-inset-bottom) + .6rem)}
+  body.sheet-full #toasts{bottom:calc(.6rem + env(safe-area-inset-bottom))}
+  .toast{font-size:.9rem;padding:.5rem .85rem}
+}
+@media (max-height:520px) and (pointer:coarse){
+  #regionJumps{top:calc(.4rem + 48px);bottom:auto}
+  #moveHint{top:.4rem}
+}
+
+/* Mobile polish 2 (Ian, real iPhone): no floating outliner mid-map - it is a
+   Panels tab on phones; peek sheet is handle+tabs only (76px), map gets the
+   rest; half/full content fills the sheet and scrolls internally. */
+.mobile-only-tab{display:none}
+@media (max-width:860px), (max-height:520px) and (pointer:coarse){
+  #outliner{display:none !important}
+  #panelTabs .mobile-only-tab{display:block}
+  #panelContent .outliner-row{font-size:.94rem;padding:.45rem .35rem}
+  #panelContent .outliner-section>b{font-size:1.02rem}
+
+  #sidePanel{--sheet-h:76px;display:flex;flex-direction:column}
+  #sheetHandle{min-height:30px;padding:.15rem 1rem 0;font-size:.84rem}
+  #panelTabs{padding:0 .4rem}
+  #panelTabs button{min-height:42px;padding:.35rem .6rem}
+  /* Peek shows handle + tabs only: no dead parchment band below. */
+  body:not(.sheet-half):not(.sheet-full):not(.sheet-dragging) #panelContent{display:none}
+  #panelContent{flex:1 1 auto;min-height:0;overflow-y:auto}
+
+  #historyWatch{bottom:calc(76px + env(safe-area-inset-bottom) + .5rem)}
+  #battleCard{bottom:calc(76px + env(safe-area-inset-bottom) + .6rem)}
+  #toasts{bottom:calc(76px + env(safe-area-inset-bottom) + .5rem)}
+}
+@media (max-height:520px) and (pointer:coarse){
+  /* Landscape half sheet is 64dvh: dock toasts above it, not over the tabs. */
+  body.sheet-half #toasts{bottom:calc(64dvh + env(safe-area-inset-bottom) + .5rem)}
+  body.sheet-full #toasts{bottom:calc(.6rem + env(safe-area-inset-bottom))}
+}

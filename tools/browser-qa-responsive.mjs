@@ -350,7 +350,7 @@ async function runViewport(vp) {
     record(vp, 'unpause advances date', advanced, `method=${unpauseMethod} day0=${day0}`);
 
     // ---- every panel tab: real tap/click only (sheet-expand tap allowed first)
-    const tabs = await ev(() => [...document.querySelectorAll('#panelTabs [data-tab]')].map((e) => e.dataset.tab)).catch(() => []);
+    const tabs = await ev(() => [...document.querySelectorAll('#panelTabs [data-tab]')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.tab)).catch(() => []); // visible tabs only (Outliner tab is mobile-only)
     record(vp, 'panel tabs present', tabs.length >= 7, `tabs=${tabs.join(',') || 'none'}`);
     for (const tab of tabs) {
       await dismissModal(page, vp);

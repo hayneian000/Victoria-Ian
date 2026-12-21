@@ -23,7 +23,9 @@ Great Powers (incl. USA/Qing/Japan). Observer mode lets you watch AI-only histor
 - **Phone/tablet:** one finger pans, pinch zooms, double-tap zooms in, tap a province
   or army to select it, long-press a province for its full panel. March with
   select army → **Move…** → tap destination. Panels live in a bottom sheet
-  (tap a tab, or drag/tap the handle: peek / half / full). Save, load, restart,
+  (tap a tab, or drag/tap the handle: peek / half / full); the outliner
+  (armies, fleets, battles, warnings) is a Panels tab on phones, not a
+  floating card. Toasts sit above the sheet and dismiss on tap. Save, load, restart,
   text size and help are under the **☰** top-bar menu. Add to home screen from
   the browser menu for an app-like launch (manifest + icons included; no service
   worker, so it needs a connection to load and always gets the latest deploy).
