@@ -2034,7 +2034,7 @@ function renderArmiesAndBattles() {
       const sel = String(G.selectedArmy) === String(a.id);
       armyHtml += `<g class="army-counter${sel ? ' selected' : ''}${a.nation !== focusNation() && !a.inBattle ? ' foreign' : ''}" data-army="${esc(a.id)}">
         <title>${esc(a.name || 'Army')} — ${esc(nationName(a.nation))}, ${brigades.length} brigades, org ${fmt(org)}</title>
-        <rect class="army-hit" x="${cx - 20}" y="${cy - 17}" width="40" height="36" fill="transparent" stroke="none"></rect>
+        <rect class="army-hit" x="${cx - 28}" y="${cy - 24}" width="56" height="48" fill="transparent" stroke="none"></rect>
         <rect x="${cx - 11}" y="${cy - 8}" width="22" height="15" fill="${esc(nationColor(a.nation))}"></rect>
         <text x="${cx}" y="${cy + 3}" font-size="10">${brigades.length}</text>
         <rect class="str-bg" x="${cx - 11}" y="${cy + 8}" width="22" height="3"></rect>
