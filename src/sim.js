@@ -442,6 +442,15 @@ function refreshNationCache(state, nation, provs = provincesOf(state, nation.id)
       + Math.min(0.3, (nation.techs?.length || 0) * 0.014)));
     nation.debtLimit = Math.max(900, nation.gdp * 0.6);
   }
+  if (pop > 0 && nation.gdp > 0) {
+    // Prime per-province value added the same way, so stateStats GDP is
+    // not £0k on day one (it annualizes prov._valueAdded, otherwise only
+    // set by the first settleWeek). Only zeros are primed; real weekly
+    // values are never overwritten.
+    for (const p of provs) {
+      if (!p._valueAdded) p._valueAdded = (nation.gdp / 52) * (p.pop / pop);
+    }
+  }
   if (pop > 0) {
     nation.literacy = provs.reduce((a, p) => a + p.literacy * p.pop, 0) / pop;
     nation.solAvg = provs.reduce((a, p) => a + p.sol * p.pop, 0) / pop;
@@ -1173,8 +1182,11 @@ export function settleWeek(state) {
     const taxIncome = effTaxRate * taxEff * (a.incomeBase + a.rgoTaxable);
     let tribute = 0;
     if (nation.suzerain && state.nations[nation.suzerain]?.alive) {
-      // Suzerainty is a real fiscal burden until independence is won.
-      tribute = Math.max(0.3, taxIncome * 0.18);
+      // Suzerainty is a real fiscal burden until independence is won, but
+      // the historical Romanian tribute was a modest fixed sum, not a
+      // fifth of revenue: at 18% the starting principalities were
+      // structurally insolvent idle (QA R2 Major 2). 11% still bites.
+      tribute = Math.max(0.25, taxIncome * 0.11);
       state.nations[nation.suzerain].treasury += tribute;
     }
     const upkeep = upkeepBy[nation.id] || 0;
@@ -1829,16 +1841,32 @@ export function adminResources(state, nationId) {
 export function joinCustomsUnion(state, nationId, leaderId) {
   const nation = state.nations[nationId];
   if (!nation?.alive || !state.nations[leaderId]?.alive || nationId === leaderId) return { ok: false, msg: 'Invalid customs union.' };
+  // A subject's market follows its suzerain (marketLinkOf ranks suzerainty
+  // above customsUnion), so a subject "joining" a third party's union
+  // used to return ok:true while changing nothing (QA R2 Major 4).
+  // Fail honestly: leaving the overlord's market requires independence.
+  const overlord = [nation.suzerain, nation.overlord,
+    ...(state.pacts || []).filter((p) => SUBJECT_PACT_TYPES.has(p.type) && p.b === nationId).map((p) => p.a)]
+    .find((id) => id && id !== nationId && state.nations[id]?.alive);
+  if (overlord && leaderId !== overlord) {
+    return { ok: false, msg: `${nation.name} is a subject of ${state.nations[overlord].name} and trades in its market. It cannot join ${state.nations[leaderId].name}'s customs union until it wins independence.` };
+  }
   nation.customsUnion = leaderId;
   ensureMarkets(state);
-  return { ok: true, msg: `${nation.name} joins ${state.nations[leaderId].name}'s customs union market.` };
+  const leader = marketLeaderOf(state, nationId);
+  return { ok: true, msg: leader === leaderId
+    ? `${nation.name} joins ${state.nations[leaderId].name}'s customs union market.`
+    : `${nation.name} joins ${state.nations[leaderId].name}'s customs union, inside the ${state.nations[leader].name} market area.` };
 }
 export function leaveCustomsUnion(state, nationId) {
   const nation = state.nations[nationId];
   if (!nation) return { ok: false, msg: 'Unknown nation.' };
   nation.customsUnion = null;
   ensureMarkets(state);
-  return { ok: true, msg: `${nation.name} leaves its customs union and trades in its own market.` };
+  const leader = marketLeaderOf(state, nationId);
+  return { ok: true, msg: leader === nationId
+    ? `${nation.name} leaves its customs union and trades in its own market.`
+    : `${nation.name} leaves its customs union but, as a subject, still trades in the ${state.nations[leader].name} market area.` };
 }
 // Tech diffusion: share of neighbours/partners/suzerain already holding a tech.
 export function diffusionBonus(state, nationId, techId) {
@@ -2116,6 +2144,51 @@ export function isGreatPower(state, nationId) {
   return eligible.slice(0, 8).some((entry) => entry.id === nationId);
 }
 
+// Formation continuity (QA R2 Major 3 / Minor 5): a successor state is
+// the same polity under a new name, so one-shot decisions already taken,
+// objectives already met, active modifiers, and per-nation event quotas
+// (maxFires counts, cooldowns, once-events) carry across formation.
+// Without this, WAL->ROM re-took secularize/ports/colonists/bank in
+// June 1856 with stacking modifiers, and generic-event quotas reset.
+// Modifiers merge by id (latest expiry wins) so nothing stacks twice.
+export function carryFormationContinuity(state, fromIds, toId, nation) {
+  const from = (fromIds || []).filter((id) => id && id !== toId && state.nations[id]);
+  if (!nation || !from.length) return nation;
+  const union = (key) => [...new Set([...(nation[key] || []),
+    ...from.flatMap((id) => state.nations[id][key] || [])])];
+  nation.decisionsTaken = union('decisionsTaken');
+  nation.objectivesDone = union('objectivesDone');
+  const mods = new Map();
+  for (const m of [...from.flatMap((id) => state.nations[id].modifiers || []),
+    ...(nation.modifiers || [])]) {
+    if (!m || !m.id) continue;
+    const prev = mods.get(m.id);
+    if (!prev || (m.untilDay ?? Infinity) > (prev.untilDay ?? Infinity)) mods.set(m.id, m);
+  }
+  nation.modifiers = [...mods.values()];
+  // Per-nation event bookkeeping is keyed `eventId:NATION`: fold every
+  // predecessor's count/cooldown/once-record into the successor's key
+  // (max, so a quota already spent stays spent).
+  for (const [store, combine] of [['eventCounts', Math.max], ['eventCooldowns', Math.max]]) {
+    if (!state[store]) continue;
+    for (const [key, v] of Object.entries(state[store])) {
+      const i = key.lastIndexOf(':');
+      if (i < 0 || !from.includes(key.slice(i + 1))) continue;
+      const nk = `${key.slice(0, i)}:${toId}`;
+      state[store][nk] = combine(state[store][nk] || 0, v || 0);
+    }
+  }
+  if (Array.isArray(state.firedEvents)) {
+    for (const key of [...state.firedEvents]) {
+      const i = String(key).lastIndexOf(':');
+      if (i < 0 || !from.includes(String(key).slice(i + 1))) continue;
+      const nk = `${String(key).slice(0, i)}:${toId}`;
+      if (!state.firedEvents.includes(nk)) state.firedEvents.push(nk);
+    }
+  }
+  return nation;
+}
+
 // ---------------- Formable nations ----------------
 // formNation(state, fromIds, toId[, provinceIds])
 // - Without provinceIds: unification - predecessor nations are absorbed whole
@@ -2143,7 +2216,12 @@ export function formNation(state, fromIds, toId, provinceIds) {
   nation.laws = { ...primary.laws };
   nation.igs = JSON.parse(JSON.stringify(primary.igs));
   nation.techs = [...new Set(from.flatMap((id) => state.nations[id].techs))];
-  nation.treasury = from.reduce((s, id) => s + state.nations[id].treasury, 0);
+  // Debt consolidation at unification: predecessor war debts are
+  // restructured onto the new state's credit rather than inherited as an
+  // instant default spiral (observer QA: Italy proclaimed at -2832,
+  // defaulted repeatedly, and lost its core to revolutions, not armies).
+  nation.treasury = Math.max(-350,
+    from.reduce((s, id) => s + state.nations[id].treasury, 0));
   nation.prestige = clamp(Math.max(...from.map((id) => state.nations[id].prestige)) + 6, 0, 150);
   nation.taxRate = primary.taxRate; nation.tariffRate = primary.tariffRate; nation.govSpending = primary.govSpending;
   nation.productivity = Math.max(...from.map((id) => state.nations[id].productivity || 1));
@@ -2151,6 +2229,17 @@ export function formNation(state, fromIds, toId, provinceIds) {
   nation.constructionQueue = from.flatMap((id) => state.nations[id].constructionQueue);
   nation.tradeRoutes = from.flatMap((id) => state.nations[id].tradeRoutes)
     .filter((r) => !from.includes(r.partner));
+  // State continuity, not a clean slate: unification does not launder
+  // infamy, war exhaustion or mobilization, and in-flight research,
+  // law enactment and chartered companies carry over from the primary
+  // predecessor (a Germany proclaimed mid-war is still at war).
+  nation.infamy = Math.max(...from.map((id) => state.nations[id].infamy || 0));
+  nation.warExhaustion = Math.max(...from.map((id) => state.nations[id].warExhaustion || 0));
+  nation.mobilized = from.some((id) => state.nations[id].mobilized);
+  nation.research = primary.research ? { ...primary.research } : null;
+  nation.lawEnactment = primary.lawEnactment ? { ...primary.lawEnactment } : null;
+  nation.companies = [...(primary.companies || [])];
+  nation.companyState = { ...(primary.companyState || {}) };
   // Suzerainty is inherited, not abolished by unification: Romania formed
   // from two Ottoman tributaries remains an Ottoman tributary (tribute,
   // customs union and all) until independence is won by war, congress or
@@ -2160,6 +2249,7 @@ export function formNation(state, fromIds, toId, provinceIds) {
   nation.suzerain = suzerains.length === 1 && !from.includes(suzerains[0])
     && state.nations[suzerains[0]]?.alive ? suzerains[0] : null;
   nation.customsUnion = nation.suzerain;
+  carryFormationContinuity(state, from, toId, nation);
   state.nations[toId] = nation;
   const remap = (id) => (from.includes(id) ? toId : id);
   for (const prov of Object.values(state.provinces)) {
@@ -2175,12 +2265,85 @@ export function formNation(state, fromIds, toId, provinceIds) {
   for (const war of state.wars || []) {
     war.attackers = [...new Set(war.attackers.map(remap))];
     war.defenders = [...new Set(war.defenders.map(remap))];
-    for (const g of war.goals || []) g.nation = remap(g.nation);
+    for (const g of war.goals || []) {
+      g.nation = remap(g.nation);
+      if (g.target) g.target = remap(g.target);
+      if (g.recipient) g.recipient = remap(g.recipient);
+    }
     if (war.score) {
       const score = {};
       for (const [k, v] of Object.entries(war.score)) score[remap(k)] = (score[remap(k)] || 0) + v;
       war.score = score;
     }
+  }
+  // A war between two absorbed predecessors is now a civil matter inside
+  // the successor, not a war of the successor against itself.
+  if (Array.isArray(state.wars)) {
+    state.wars = state.wars.filter((w) => !w.attackers.some((id) => w.defenders.includes(id)));
+  }
+  // Diplomatic continuity: truces, pacts and escalating plays signed by a
+  // predecessor bind (and protect) the successor. Without this, a truce
+  // France signed with Prussia did not stop France re-declaring on the
+  // Germany proclaimed the next week, and alliance/guarantee pacts kept
+  // pointing at dead predecessor tags.
+  if (Array.isArray(state.truces)) {
+    const byPair = new Map();
+    for (const t of state.truces) {
+      const a = remap(t.a), b = remap(t.b);
+      if (a === b) continue;
+      const key = [a, b].sort().join('|');
+      const prev = byPair.get(key);
+      if (!prev || (t.untilDay || 0) > (prev.untilDay || 0)) {
+        byPair.set(key, { a, b, untilDay: t.untilDay });
+      }
+    }
+    state.truces = [...byPair.values()];
+  }
+  if (Array.isArray(state.pacts)) {
+    const seen = new Set();
+    state.pacts = state.pacts.filter((p) => {
+      p.a = remap(p.a); p.b = remap(p.b);
+      if (p.a === p.b) return false;
+      const key = `${p.type}|${[p.a, p.b].sort().join('|')}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  if (Array.isArray(state.plays)) {
+    for (const play of state.plays) {
+      play.initiator = remap(play.initiator);
+      play.target = remap(play.target);
+      if (play.primaryGoal) {
+        play.primaryGoal.nation = remap(play.primaryGoal.nation);
+        if (play.primaryGoal.target) play.primaryGoal.target = remap(play.primaryGoal.target);
+      }
+      if (play.backers) {
+        const backers = {};
+        for (const [id, b] of Object.entries(play.backers)) {
+          if (b?.goal) {
+            b.goal.nation = remap(b.goal.nation);
+            if (b.goal.target) b.goal.target = remap(b.goal.target);
+          }
+          backers[remap(id)] = b;
+        }
+        play.backers = backers;
+      }
+      if (play.initiator === play.target && play.phase === 'escalation') {
+        play.phase = 'cancelled';
+        play.resolution = 'Principals united.';
+      }
+    }
+  }
+  for (const c of state.colonization || []) c.nation = remap(c.nation);
+  for (const m of state.megaprojects || []) m.nation = remap(m.nation);
+  // Subjects and customs-union members of a predecessor follow it into
+  // the successor; other nations' trade routes re-point the same way.
+  for (const other of Object.values(state.nations)) {
+    if (other.id === toId) continue;
+    if (other.suzerain && from.includes(other.suzerain)) other.suzerain = toId;
+    if (other.customsUnion && from.includes(other.customsUnion)) other.customsUnion = toId;
+    for (const r of other.tradeRoutes || []) if (from.includes(r.partner)) r.partner = toId;
   }
   const relAcc = {};
   for (const [key, v] of Object.entries(state.relations || {})) {
@@ -2236,6 +2399,9 @@ function formSecession(state, from, toId, def, provinceIds) {
   // secessions (CSA, Taiping, Mahdists) start independent by definition.
   nation.suzerain = toId === 'BUL' && state.nations.OTT?.alive && from.includes('OTT') ? 'OTT' : null;
   nation.customsUnion = nation.suzerain;
+  // Secession successor inherits the parent's spent decisions/quotas too
+  // (the parent keeps its own copies; neither can double-dip).
+  carryFormationContinuity(state, from, toId, nation);
   state.nations[toId] = nation;
   const idSet = new Set(provs.map((p) => p.id));
   for (const prov of provs) { prov.owner = toId; prov.controller = toId; prov.occupation = 0; }

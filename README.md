@@ -7,7 +7,7 @@ player-moved army stacks, generals, mobilization, province battles with front wi
 occupation, war goals and warscore). No front-line automation — you move the stacks.
 
 **Flagship campaign: Romania.** The map is the whole world at graded density
-(Romania densest, Europe/Americas medium, Asia/Africa coarser; 325 provinces, 69 nations). Start as **Wallachia** or
+(Romania densest, Europe/Americas medium, Asia/Africa coarser; 325 provinces, 242 states, 69 nations, 45 goods, per-market prices). Start as **Wallachia** or
 **Moldavia** in 1836 — Ottoman-suzerain principalities under boyar rule, with
 Transylvania under Austria, Bessarabia under Russia, and Dobruja under the Ottomans —
 and walk the historical arc: 1848, the Crimean War, Cuza's double election and union,
@@ -38,7 +38,10 @@ Pure simulation modules run in Node for tests:
 | `src/sim.js` | Economy/market/pops/politics/laws/tech/construction, save/load |
 | `src/military.js` | Brigades, stacks, movement, battles, occupation, wars/peace, fleets |
 | `src/events.js` | Historical events, nation flavor, decisions, objectives |
-| `src/ai.js` | AI nations |
+| `src/ai.js` | AI nations (seeded personalities) |
+| `src/politics.js` | Movements from conditions, parties/elections, companies |
+| `src/diplomacy.js` | Diplomatic plays, pacts, subjects, war support |
+| `src/flavor.js` | Tips, quotes, leader bios, headlines |
 | `src/engine.js` | Day-tick orchestration |
 | `src/main.js`, `src/ui.js` | Map rendering + UI |
 | `src/mapgeo.js`, `src/relief.webp` | Generated real-geography map geometry + relief base (see `tools/build-mapgeo.mjs`) |

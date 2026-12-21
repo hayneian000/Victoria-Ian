@@ -2464,9 +2464,13 @@ function economyPanel() {
   const shortageOf = (m, base) => {
     const demand = isNum(m.demand) ? m.demand : 0;
     const supply = isNum(m.supply) ? m.supply : 0;
-    if (demand > 0 && supply <= 0) return 'none produced';
-    if (demand > supply * 1.25) return `demand ${fmt(demand / Math.max(supply, 0.01), 1)}× supply`;
-    if (isNum(m.price) && isNum(base) && m.price > base * 1.4) return `price ${fmt(m.price / base, 1)}× base`;
+    // Materiality threshold (QA R2 Minor 4): trace peacetime demand
+    // (explosives for mine picks, ~0.05) with no local production is not
+    // a wartime shortage and must not warn at equipment factor 1.00x.
+    if (demand < 0.75) return null;
+    if (supply <= 0) return 'none produced';
+    if (demand > supply * 1.5 && demand - supply > 0.75) return `demand ${fmt(demand / Math.max(supply, 0.01), 1)}× supply`;
+    if (isNum(m.price) && isNum(base) && m.price > base * 1.55) return `price ${fmt(m.price / base, 1)}× base`;
     return null;
   };
   const shortages = market
@@ -2823,7 +2827,8 @@ function generalOptions(army) {
   }
   if (!generals.length) {
     generals = entriesOf(data().GENERALS)
-      .filter(([, g]) => !g.nation || g.nation === army.nation)
+      .filter(([, g]) => (!g.nation || g.nation === army.nation)
+        && (G.state?.date?.y ?? 1836) >= (g.from || 1836)) // era gate (no Carol I in 1836)
       .map(([id, g]) => ({ id, ...g }));
   }
   if (army.general && !generals.some((g) => String(g.id) === String(army.general))) {

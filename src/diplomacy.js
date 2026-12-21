@@ -654,11 +654,22 @@ function backingScore(state, play, candidate, side) {
   score += (getRelation(state, candidate, leader) - getRelation(state, candidate, opponent)) / 3;
   if (capitalDistance(state, candidate, opponent) < 320) score += 18; // declared interest, roughly
   if ((nation(state, opponent)?.infamy || 0) > 20) score += 12;
+  // Balance of power: an annexation play against a great-power core
+  // draws concert backing for the defender and cools opportunists.
+  if (play.primaryGoal?.type === 'annex_state' &&
+      ['GER', 'ITA', 'FRA', 'AUS', 'RUS', 'GBR'].includes(play.target)) {
+    score += side === 'target' ? 28 : -28;
+  }
   if (powerRank(state, candidate) === 'Great Power') score += 10;
   return score;
 }
 function aiBackerGoal(state, play, candidate, side) {
   const opponent = side === 'initiator' ? play.target : play.initiator;
+  // Backers do not demand annexation of a great-power core: limited war
+  // aims (money/face) are the concert norm, irredenta aside.
+  if (['GER', 'ITA', 'FRA', 'AUS', 'RUS', 'GBR'].includes(opponent)) {
+    return normalizeGoal(state, { type: rng(state) < 0.5 ? 'reparations' : 'humiliate' }, candidate, opponent);
+  }
   // Opportunists demand land if they border the opponent, else money/face.
   const oppProvs = new Set(provincesOwned(state, opponent).map((p) => p.id));
   const borders = provincesOwned(state, candidate).some((p) => {

@@ -225,7 +225,7 @@ test('save/load round-trip + legacy politics migration', () => {
   delete legacy.nations.GBR.companyState;
   const migrated = deserialize(JSON.stringify(legacy));
   const mv = migrated.nations.USA.movements[0];
-  assert.equal(mv.stage, 'protest');
+  assert.equal(mv.stage, 'strike'); // strength 44; strike threshold lowered to 42 in QA fix round
   assert.ok(mv.demand.length > 3);
   assert.equal(migrated.nations.GBR.governmentParty, 'Liberal Party');
   assert.ok(migrated.nations.GBR.companyState.east_india_company.hq, 'company state rebuilt');

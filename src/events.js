@@ -3,9 +3,11 @@
 // Robust by design: every lookup guarded; sim/military are loaded lazily so a
 // missing/renamed export can never break event firing (local fallbacks below).
 
-let SIM = null, MIL = null;
+let SIM = null, MIL = null, DIP = null, POL = null;
 try { import('./sim.js').then(m => { SIM = m; }).catch(() => {}); } catch (e) { /* fallback */ }
 try { import('./military.js').then(m => { MIL = m; }).catch(() => {}); } catch (e) { /* fallback */ }
+try { import('./diplomacy.js').then(m => { DIP = m; }).catch(() => {}); } catch (e) { /* fallback */ }
+try { import('./politics.js').then(m => { POL = m; }).catch(() => {}); } catch (e) { /* fallback */ }
 
 // ---------- guarded helpers ----------
 export const N = (s, id) => (s && s.nations && id && s.nations[id]) || null;
@@ -104,6 +106,49 @@ const FORMABLE_NAMES = { BUL: ['Bulgaria', 'sofia'], ALB: ['Albania', 'cetinje']
   TPG: ['Taiping Heavenly Kingdom', 'nanjing'], MAH: ['Mahdist Sudan', 'khartoum'],
   NGC: ['North German Confederation', 'berlin'], USA: ['United States', 'washington'],
   IND: ['India', 'delhi'], ETH: ['Ethiopia', 'addis_ababa'], ZUL: ['Zululand', 'zululand'] };
+// Formation continuity, local mirror of sim.carryFormationContinuity
+// (QA R2 Major 3 / Minor 5): decisions taken, objectives, modifiers
+// (merged by id, latest expiry) and per-nation event quotas carry from
+// predecessors to the successor, so WAL->ROM cannot re-take secularize /
+// ports / colonists / bank with stacking modifiers, and maxFires quotas
+// (cholera x3) do not reset under the new tag.
+export function carryContinuity(s, fromIds, toId) {
+  const tgt = N(s, toId);
+  const from = (fromIds || []).filter(id => id && id !== toId && N(s, id));
+  if (!tgt || !from.length) return tgt;
+  if (SIM && typeof SIM.carryFormationContinuity === 'function') {
+    try { return SIM.carryFormationContinuity(s, from, toId, tgt); } catch (e) { /* local below */ }
+  }
+  const union = key => [...new Set([...(tgt[key] || []),
+    ...from.flatMap(id => N(s, id)[key] || [])])];
+  tgt.decisionsTaken = union('decisionsTaken');
+  tgt.objectivesDone = union('objectivesDone');
+  const mods = new Map();
+  for (const m of [...from.flatMap(id => N(s, id).modifiers || []), ...(tgt.modifiers || [])]) {
+    if (!m || !m.id) continue;
+    const prev = mods.get(m.id);
+    if (!prev || (m.untilDay ?? Infinity) > (prev.untilDay ?? Infinity)) mods.set(m.id, m);
+  }
+  tgt.modifiers = [...mods.values()];
+  for (const store of ['eventCounts', 'eventCooldowns']) {
+    if (!s[store]) continue;
+    for (const [key, v] of Object.entries(s[store])) {
+      const i = key.lastIndexOf(':');
+      if (i < 0 || !from.includes(key.slice(i + 1))) continue;
+      const nk = `${key.slice(0, i)}:${toId}`;
+      s[store][nk] = Math.max(s[store][nk] || 0, v || 0);
+    }
+  }
+  if (Array.isArray(s.firedEvents)) {
+    for (const key of [...s.firedEvents]) {
+      const i = String(key).lastIndexOf(':');
+      if (i < 0 || !from.includes(String(key).slice(i + 1))) continue;
+      const nk = `${String(key).slice(0, i)}:${toId}`;
+      if (!s.firedEvents.includes(nk)) s.firedEvents.push(nk);
+    }
+  }
+  return tgt;
+}
 // formNationSafe(s, fromIds, toId, provinceIds?, templateId?)
 // - No provinceIds: classic merger (predecessors absorbed, as before).
 // - With provinceIds: SECESSION/emergence — target is created (or revived) from
@@ -138,7 +183,7 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
     if (SIM && typeof SIM.formNation === 'function' && !alive(s, toId)) {
       try { SIM.formNation(s, from, toId, provs); if (alive(s, toId)) {
         for (const p of provs) if (ownerOf(s, p) !== toId) transferProvince(s, p, toId);
-        applySuzerainty();
+        applySuzerainty(); carryContinuity(s, from, toId);
         return true; } } catch (e) { /* fall through to local secession */ }
     }
     if (!alive(s, toId)) {
@@ -155,6 +200,7 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
       tgt.modifiers = []; tgt.decisionsTaken = []; tgt.objectivesDone = [];
       tgt.constructionQueue = []; tgt.tradeRoutes = []; tgt.research = null; tgt.lawEnactment = null;
       s.nations[toId] = tgt;
+      carryContinuity(s, from, toId);
     }
     let moved = 0;
     for (const p of provs) if (transferProvince(s, p, toId)) moved++;
@@ -166,7 +212,7 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
   }
   // Normal formation via sim when target does not yet exist.
   if (from.length && !alive(s, toId) && SIM && typeof SIM.formNation === 'function') {
-    try { SIM.formNation(s, from, toId); if (alive(s, toId)) { applySuzerainty(); return true; } } catch (e) { /* fall through */ }
+    try { SIM.formNation(s, from, toId); if (alive(s, toId)) { applySuzerainty(); carryContinuity(s, from, toId); return true; } } catch (e) { /* fall through */ }
   }
   if (!from.length && alive(s, toId)) return true;
   if (!from.length && !alive(s, toId)) {
@@ -194,18 +240,43 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
   if (!existed) tgt.suzerain = inheritedSuzerain();
   tgt.customsUnion = tgt.suzerain || null;
   if (!existed) {
-    tgt.treasury = from.reduce((a, id) => a + (N(s, id).treasury || 0), 0);
+    tgt.treasury = Math.max(-350, from.reduce((a, id) => a + (N(s, id).treasury || 0), 0));
     tgt.prestige = Math.min(150, Math.max(...from.map(id => N(s, id).prestige || 0)) + 6);
     tgt.techs = [...new Set(from.flatMap(id => N(s, id).techs || []))];
   } else {
-    tgt.treasury = (tgt.treasury || 0) + from.reduce((a, id) => a + (N(s, id).treasury || 0), 0) / 2;
+    tgt.treasury = Math.max(-350, (tgt.treasury || 0) + from.reduce((a, id) => a + (N(s, id).treasury || 0), 0) / 2); // debt consolidation, as sim.formNation
   }
   tgt.modifiers = Array.isArray(tgt.modifiers) ? tgt.modifiers : [];
   tgt.decisionsTaken = tgt.decisionsTaken || []; tgt.objectivesDone = tgt.objectivesDone || [];
+  carryContinuity(s, from, toId);
   if (s.provinces) for (const p of Object.values(s.provinces))
     if (p && from.includes(p.owner)) { p.owner = toId; if (from.includes(p.controller)) p.controller = toId; }
   if (s.armies) for (const a of Object.values(s.armies)) if (a && from.includes(a.nation)) a.nation = toId;
   if (s.fleets) for (const f of Object.values(s.fleets)) if (f && from.includes(f.nation)) f.nation = toId;
+  // Diplomatic continuity in the merge path too (sim.formNation does the
+  // same): wars/truces/pacts of absorbed predecessors re-point to the
+  // successor, and a war between two absorbed states (ITA vs PAP as Rome
+  // is absorbed) does not become a war of the successor against itself.
+  const remap = id => (from.includes(id) ? toId : id);
+  if (Array.isArray(s.wars)) {
+    for (const war of s.wars) {
+      war.attackers = [...new Set((war.attackers || []).map(remap))];
+      war.defenders = [...new Set((war.defenders || []).map(remap))];
+      for (const g of war.goals || []) {
+        g.nation = remap(g.nation);
+        if (g.target) g.target = remap(g.target);
+      }
+    }
+    s.wars = s.wars.filter(w => !w.attackers.some(id => w.defenders.includes(id)));
+  }
+  if (Array.isArray(s.truces)) {
+    s.truces = s.truces.map(t => ({ ...t, a: remap(t.a), b: remap(t.b) }))
+      .filter(t => t.a !== t.b);
+  }
+  if (Array.isArray(s.pacts)) {
+    s.pacts = s.pacts.map(p => ({ ...p, a: remap(p.a), b: remap(p.b) }))
+      .filter(p => p.a !== p.b);
+  }
   for (const id of from) { const n = N(s, id); if (n) n.alive = false; }
   if (from.includes(s.player)) s.player = toId;
   notifySafe(s, `${tgt.name || toId} has been formed.`, 'major');
@@ -226,6 +297,66 @@ export function declareWarSafe(s, attacker, defender, goalType = 'humiliate') {
     goals: [{ nation: attacker, type: goalType, target: defender }], score: {}, startDay: s.day || 0, battles: [] });
   notifySafe(s, `${attacker} has declared war on ${defender}.`, 'war');
   return true;
+}
+export function brigadeCount(s, nation) {
+  let n = 0;
+  for (const a of Object.values((s && s.armies) || {}))
+    if (a && a.nation === nation) n += (a.brigades || []).length;
+  return n;
+}
+// Start a diplomatic play if diplomacy.js has loaded; returns playId or
+// null. Plays are the antagonist mechanism: visible escalation, backers,
+// a back-down option, and war at 100 - not a coin flip in the dark.
+export function startPlaySafe(s, initiator, target, goal) {
+  if (!alive(s, initiator) || !alive(s, target) || initiator === target) return null;
+  if (atWarWith(s, initiator, target)) return null;
+  if (DIP && typeof DIP.startPlay === 'function') {
+    try {
+      const r = DIP.startPlay(s, initiator, target, goal);
+      if (r && r.ok) return r.playId || (r.play && r.play.id) || true;
+    } catch (e) { /* fall through */ }
+  }
+  return null;
+}
+// Independence is not a flat £250k (QA R2 Major 1): recognition diplomacy
+// and the war chest scale with how strong and how hostile the suzerain
+// is, and get cheaper once the Eastern Crisis makes the Porte's Balkan
+// position untenable (1876+) or it is already at war.
+export function independenceCost(s, n) {
+  const self = N(s, n);
+  const suzerain = self && self.suzerain;
+  if (!suzerain) return 250;
+  const ottBrig = brigadeCount(s, suzerain);
+  const ottAtWar = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes(suzerain));
+  let cost = 250 + Math.max(0, ottBrig - 16) * 14
+    + Math.max(0, -rel(s, n, suzerain)) * 1.2
+    - Math.max(0, rel(s, n, suzerain)) * 0.8;
+  if (year(s) >= 1876) cost -= 110;
+  if (ottAtWar) cost -= 90;
+  if ((N(s, suzerain)?.warExhaustion || 0) > 0.3) cost -= 60;
+  return Math.round(clamp(cost, 170, 680));
+}
+// Probability the suzerain answers a proclamation with a diplomatic play
+// (protectorate goal: back down and suzerainty is restored, or fight).
+// Early + strong + hostile Porte = near-certain reaction; 1877, a
+// distracted/exhausted Porte, good relations, a real army of your own,
+// or a great-power patron all buy safety. Player-facing only: the AI
+// independence path (ai.js war goals) is unchanged, so observer
+// headlines do not move.
+export function independenceReactionChance(s, n) {
+  const self = N(s, n);
+  const suzerain = self && self.suzerain;
+  if (!suzerain || !alive(s, suzerain)) return 0;
+  let p = year(s) < 1870 ? 0.82 : year(s) < 1877 ? 0.58 : 0.32;
+  const ottAtWar = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes(suzerain));
+  if (ottAtWar) p *= 0.38;
+  if ((N(s, suzerain)?.warExhaustion || 0) > 0.3) p *= 0.55;
+  const ratio = brigadeCount(s, n) / Math.max(1, brigadeCount(s, suzerain));
+  if (ratio >= 0.5) p *= 0.55; else if (ratio >= 0.3) p *= 0.75; else if (ratio < 0.15) p = Math.min(0.95, p * 1.15);
+  p -= clamp(rel(s, n, suzerain), -80, 80) * 0.0022;
+  if ((self.prestige || 0) >= 70) p *= 0.75;
+  if (rel(s, n, 'FRA') >= 50 || rel(s, n, 'GBR') >= 50) p *= 0.7;
+  return clamp(p, 0.03, 0.95);
 }
 export function mobilizeSafe(s, nation) {
   if (!alive(s, nation)) return false;
@@ -851,6 +982,7 @@ E({ id: 'sar_italian_unification', category: 'great_power', nation: 'SAR', major
       const ok = formNationSafe(s, from, 'ITA');
       const r = alive(s, 'ITA') ? 'ITA' : n;
       P(s, r, 60); addRel(s, r, 'FRA', 15); addRel(s, r, 'AUS', -25); LOY(s, r, 0.05);
+      if (alive(s, 'ITA')) addModifier(s, r, 'italian_unification', 'Italian unification', 12 * 365, { production: 0.04, militaryMorale: 0.04 });
       return ok ? 'Victor Emmanuel II is King of Italy. "We have made Italy," d\'Azeglio is supposed to have said; "now we must make Italians."' : 'The proclamation is issued but the merger stalls in this timeline; Piedmont remains the core awaiting a second chance.';
     }),
     C('A confederation of Italian states', 'Unity without annexation; the Pope and Naples keep thrones.', (s, n) => { P(s, n, 15); addRel(s, n, 'PAP', 15); addRel(s, n, 'FRA', 10); return 'Italy becomes a league of sovereigns. Nationalists call it a waiting room with flags.'; }),
@@ -2227,8 +2359,57 @@ E({ id: 'ashanti_war', category: 'africa', nation: 'GBR',
   ] }),
 ];
 
+export function worstMovement(s, n) {
+  const mv = (N(s, n) && N(s, n).movements) || [];
+  return [...mv].sort((a, b) => (b.strength || 0) - (a.strength || 0))[0] || null;
+}
+function movementCrisisChoice(s, n, action) {
+  const w = worstMovement(s, n);
+  if (!w) return 'The movement has dispersed on its own.';
+  if (POL && typeof POL.respondToMovement === 'function') {
+    try {
+      const r = POL.respondToMovement(s, n, w.type, action);
+      if (r && r.ok) return r.msg;
+      if (r && !r.ok) {
+        // Treasury too low for the full price: the forced choice still
+        // does something (partial concession / bare-bones repression)
+        // instead of wasting the crisis event.
+        if (action === 'concede') { T(s, n, -60); RAD(s, n, -0.03); w.strength = Math.max(0, w.strength - 14); w.monthsHigh = 0;
+          return `${r.msg} A partial concession is improvised anyway: promises, a commission, and the street goes home for now.`; }
+        T(s, n, -50); RAD(s, n, 0.04); w.strength = Math.max(0, w.strength - 10); w.monthsHigh = 0;
+        return `${r.msg} Bare-bones repression follows: gendarmes, arrests, and a radicalised opposition.`; }
+    } catch (e) { /* fallback below */ }
+  }
+  // Fallback if politics.js has not loaded: apply the cost directly.
+  if (action === 'concede') { T(s, n, -120); RAD(s, n, -0.05); w.strength = Math.max(0, w.strength - 28); w.monthsHigh = 0;
+    return 'The government concedes under pressure. The street demobilizes; the old guard calls it surrender.'; }
+  T(s, n, -90); RAD(s, n, 0.05); w.strength = Math.max(0, w.strength - 19); w.monthsHigh = 0;
+  return 'Troops clear the streets and the prisons fill. Order is restored at the usual price.';
+}
 // ================= POLITICS: MOVEMENTS, LEADERS, COUPS (spec §5) =================
 const POLITICS_EVENTS = [
+// Movement crisis (QA R2 Major 5): a movement sustained at crisis
+// strength forces a concede/repress choice with real costs instead of
+// pinning at 51-63 forever. Player-facing (AI governments already
+// answer via politics.aiRespondToMovements, so observer history is
+// untouched); the AI threshold is near-revolution only.
+E({ id: 'movement_crisis', category: 'politics', nation: 'any', perNation: true, once: false,
+  cooldownYears: 3, maxFires: 6, major: true,
+  title: 'Movement Crisis: The Street Demands an Answer',
+  trigger: (s, n) => {
+    if (!alive(s, n)) return false;
+    const worst = worstMovement(s, n);
+    if (!worst) return false;
+    return n === s.player
+      ? worst.strength >= 58 && (worst.monthsHigh || 0) >= 5
+      : worst.strength >= 85 && (worst.monthsHigh || 0) >= 10;
+  },
+  text: (s, n) => { const w = worstMovement(s, n);
+    return `The ${w ? w.type : 'movement'} movement has held crisis strength (${w ? Math.round(w.strength) : '?'}) for months: strikes spread, credit dries up, and legitimacy bleeds every month the government does nothing. Its demand: ${w && w.demand ? w.demand : 'reform'}. Concede and pay in money and law, or repress and pay in money, radicals and prestige. Ignoring it is no longer on the table.`; },
+  choices: [
+    C('Concede the demand', 'Reform under pressure: compensation, and the law moves.', (s, n) => movementCrisisChoice(s, n, 'concede')),
+    C('Repress the movement', 'Police, troops, prisons: order now, radicalism later.', (s, n) => movementCrisisChoice(s, n, 'repress')),
+  ] }),
 E({ id: 'movement_socialism', category: 'politics', nation: 'any', perNation: true, once: false, cooldownYears: 9,
   title: 'The Socialist Movement Organizes',
   trigger: (s, n) => alive(s, n) && year(s) >= 1860 && year(s) <= 1900 &&
@@ -2410,9 +2591,32 @@ function claimDecision(id, label, provs, holder, desc) {
   return D(id, label, desc,
     (s, n) => need(alive(s, n) && provs.some(p => ownerOf(s, p) && ownerOf(s, p) !== n),
       'Claim already satisfied or no target provinces exist.'),
-    (s, n) => { addRel(s, n, holder, -25); P(s, n, 10); INF(s, n, 4);
+    (s, n) => { addRel(s, n, holder, -40); P(s, n, 10); INF(s, n, 6);
       addModifier(s, n, id, label, 10 * 365, { militaryMorale: 0.03, radicals: -0.02 });
-      return `${label}: the claim is proclaimed in parliament, printed on school maps, and noted with displeasure in ${holder}. War goals against ${holder} now carry national legitimacy.`; });
+      // Imperial reaction (QA R2 Major 1): a proclaimed irredentist claim
+      // against a stronger empire is an antagonist trigger, not free
+      // prestige. Player-facing: the holder may open a diplomatic play
+      // (reparations/indemnity ultimatum) scaled by relative strength
+      // and hostility; a holder distracted by war only protests.
+      let reaction = '';
+      if (n === s.player && alive(s, holder) && !atWarWith(s, n, holder)) {
+        const holderAtWar = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes(holder));
+        const ratio = brigadeCount(s, holder) / Math.max(1, brigadeCount(s, n));
+        let p = ratio >= 2.5 ? 0.55 : ratio >= 1.6 ? 0.4 : ratio >= 1 ? 0.22 : 0.08;
+        if (rel(s, n, holder) < -50) p += 0.15;
+        if (holderAtWar) p *= 0.3;
+        if (rngSafe(s) < p) {
+          const playId = startPlaySafe(s, holder, n,
+            { nation: holder, type: 'reparations', target: n, amount: 150 });
+          reaction = playId
+            ? ` ${holder} answers with an ultimatum: a diplomatic play demands an indemnity and a public retraction. Back down, find backers, or prepare for war.`
+            : ` ${holder} mobilizes on the frontier and demands a retraction; the claim now has a price.`;
+          if (!playId) { addRel(s, n, holder, -20); }
+        } else {
+          reaction = ` ${holder} protests formally and reinforces the frontier garrisons. The claim is noted, and remembered.`;
+        }
+      }
+      return `${label}: the claim is proclaimed in parliament, printed on school maps, and noted with displeasure in ${holder}. War goals against ${holder} now carry national legitimacy.${reaction}`; });
 }
 const ROMANIAN_DECISIONS_COMMON = [
   D('secularize_monasteries', 'Secularize the Monastery Estates',
@@ -2566,7 +2770,7 @@ export const NATION_FLAVOR = {
           for (const p of ['brasov', 'ploiesti', 'bacau', 'sibiu']) if (s.provinces && s.provinces[p] && owns(s, n, p)) { s.provinces[p].fort = (s.provinces[p].fort || 0) + 1; f++; }
           addModifier(s, n, 'carpathian_forts', 'Carpathian fortifications', 15 * 365, { militaryMorale: 0.04 });
           return `Pass fortifications strengthened${f ? ` in ${f} province(s)` : ''}. Any army crossing the Carpathians will now pay the toll.`; }),
-      D('declare_independence', 'Declare Full Independence', 'End Ottoman suzerainty by proclamation: tribute stops, the customs union ends, and the Porte may answer with war. Costs £250k in recognition diplomacy and a war chest. Safer when the Porte is distracted, exhausted, or the year is 1877+.',
+      D('declare_independence', 'Declare Full Independence', 'End Ottoman suzerainty by proclamation: tribute stops, the customs union ends, and the Porte will very likely answer with a diplomatic play to restore the protectorate - back down, find backers, or fight the independence war. Recognition diplomacy and the war chest scale with Ottoman strength and hostility (cheaper in the 1876+ Eastern Crisis, or while the Porte is at war).',
         (s, n) => {
           const self = N(s, n);
           if (!alive(s, n) || !self?.suzerain) return need(false, 'Already independent - no suzerainty to throw off.');
@@ -2575,27 +2779,32 @@ export const NATION_FLAVOR = {
           if ((self.prestige || 0) < 45 && year(s) < 1876 && !ottDistracted) {
             return need(false, 'Needs prestige 45+, a distracted Porte, or the 1876+ Eastern Crisis.');
           }
-          return need((self.treasury || 0) >= 250, 'Recognition diplomacy and a war chest cost £250k.');
+          const cost = independenceCost(s, n);
+          return need((self.treasury || 0) >= cost,
+            `Recognition diplomacy and a war chest cost £${cost}k (scaled by Ottoman strength/hostility).`);
         },
         (s, n) => {
           const self = N(s, n);
           const suzerain = self.suzerain;
-          pay(s, n, 250);
+          const chance = independenceReactionChance(s, n); // before suzerainty ends
+          pay(s, n, independenceCost(s, n));
           self.suzerain = null;
           if (self.customsUnion === suzerain) self.customsUnion = null;
           P(s, n, 20); INF(s, n, 5); LOY(s, n, 0.04);
           addRel(s, n, suzerain, -60); addRel(s, n, 'AUS', -15); addRel(s, n, 'RUS', -10);
           addRel(s, n, 'FRA', 10); addRel(s, n, 'GBR', 10);
-          // Ottoman reaction: likelier early and when the Porte is free to act.
-          const ott = N(s, suzerain);
-          const ottAtWar = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes(suzerain));
-          let warChance = year(s) < 1870 ? 0.55 : year(s) < 1877 ? 0.35 : 0.15;
-          if (ottAtWar) warChance *= 0.35;
-          if ((ott?.warExhaustion || 0) > 0.3) warChance *= 0.5;
-          if ((self.prestige || 0) >= 70) warChance *= 0.7;
-          if (alive(s, suzerain) && rngSafe(s) < warChance) {
-            declareWarSafe(s, suzerain, n, 'humiliate');
+          // Ottoman reaction: a diplomatic play to restore the
+          // protectorate, not a coin flip. The player can back down
+          // (suzerainty restored, proclamation spent for now), gather
+          // backers while it escalates, or fight at escalation 100.
+          if (alive(s, suzerain) && rngSafe(s) < chance) {
+            const playId = startPlaySafe(s, suzerain, n,
+              { nation: suzerain, type: 'protectorate', target: n });
             mobilizeSafe(s, n);
+            if (playId) {
+              return `Parliament proclaims independence - and Istanbul answers with an ultimatum. A diplomatic play demands restoration of the protectorate: back down and tribute resumes, find great-power backers, or let it escalate to the independence war.`;
+            }
+            declareWarSafe(s, suzerain, n, 'protectorate');
             return `Parliament proclaims independence - and Istanbul answers with an army. Tribute is ended; recognition will follow the army's performance, as it did in 1877.`;
           }
           return 'Parliament proclaims independence. The Porte protests, the tribute stops, and Paris and London recognize the fact. The suzerainty is ended.';
@@ -3128,7 +3337,10 @@ export function availableDecisions(state, nation) {
       verdict = v === true ? { ok: true, reason: '' } : v === false ? { ok: false, reason: 'Conditions not met.' }
         : typeof v === 'string' ? { ok: false, reason: v } : { ok: !!v.ok, reason: v.reason || '' };
     } catch (err) { verdict = { ok: false, reason: 'Conditions could not be evaluated.' }; }
-    const isTaken = taken.includes(d.id);
+    // A failed independence proclamation (backed down, suzerainty
+    // restored) can be attempted again once the state is ready.
+    const isTaken = taken.includes(d.id)
+      && !(d.id === 'declare_independence' && N(state, nation)?.suzerain);
     return { ...d, ok: verdict.ok && !isTaken, reason: isTaken ? 'Already taken.' : verdict.reason, taken: isTaken };
   });
 }
@@ -3139,9 +3351,17 @@ export function takeDecision(state, nation, id) {
   if (!d.ok) return d.reason || 'Conditions not met.';
   let result = '';
   try { result = d.take(state, nation) || d.label; } catch (err) { return 'Decision could not be applied.'; }
-  const n = N(state, nation);
-  n.decisionsTaken = Array.isArray(n.decisionsTaken) ? n.decisionsTaken : [];
-  if (!n.decisionsTaken.includes(id)) n.decisionsTaken.push(id);
+  // Mark taken on the acting nation and, if the decision formed a
+  // successor (unify -> ROM, proclaim empire -> GER), on the successor
+  // too: the old tag is dead and its list no longer gates anything.
+  const marks = new Set([nation]);
+  if (state.player && state.player !== nation && alive(state, state.player)) marks.add(state.player);
+  for (const id2 of marks) {
+    const n = N(state, id2);
+    if (!n) continue;
+    n.decisionsTaken = Array.isArray(n.decisionsTaken) ? n.decisionsTaken : [];
+    if (!n.decisionsTaken.includes(id)) n.decisionsTaken.push(id);
+  }
   state.eventLog.push({ day: state.day || 0, date: state.date ? { ...state.date } : null,
     title: d.label, text: result, nation, eventId: 'decision:' + id });
   notifySafe(state, `${d.label}: ${result}`, 'decision');

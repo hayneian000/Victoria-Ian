@@ -499,8 +499,13 @@ test('companies, ownership, admin, movements, parties, diffusion, customs', () =
   assert.ok(bonus >= 0 && bonus <= 0.85);
   s.nations.AUS.techs.push('steam_engine');
   assert.ok(diffusionBonus(s, 'WAL', 'steam_engine') >= bonus);
-  assert.ok(joinCustomsUnion(s, 'WAL', 'AUS').ok);
-  assert.equal(s.nations.WAL.customsUnion, 'AUS');
+  // A subject cannot join a third party's customs union: its market
+  // follows the suzerain until independence (QA R2 Major 4). The old
+  // assertion here encoded the silent no-op bug.
+  const cu = joinCustomsUnion(s, 'WAL', 'AUS');
+  assert.equal(cu.ok, false);
+  assert.match(cu.msg, /independence/);
+  assert.equal(s.nations.WAL.customsUnion, 'OTT');
   // New professions exist in pops.
   const london = s.provinces.london;
   for (const prof of ['officers', 'engineers', 'machinists', 'shopkeepers', 'peasants']) {

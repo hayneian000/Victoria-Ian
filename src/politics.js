@@ -55,6 +55,7 @@ export function ensurePoliticsState(state, nation) {
     m.stage = m.stage || movementStage(m.strength);
     m.demand = m.demand || MOVEMENT_DEFS[m.type]?.demand?.label || '';
     m.monthsAtStage = m.monthsAtStage || 0;
+    m.monthsHigh = m.monthsHigh || 0; // consecutive months at strength >= 55
     m.repression = finite(m.repression, 0);
     m.lastResponseDay = m.lastResponseDay ?? -9999;
     m.ignoredUntil = m.ignoredUntil || 0;
@@ -110,11 +111,23 @@ export function governmentOf(state, nationId) {
 
 // ---------------- movements ----------------
 export function movementStage(strength) {
-  if (strength >= 85) return 'revolution_risk';
-  if (strength >= 65) return 'crisis';
-  if (strength >= 45) return 'strike';
+  // Thresholds lowered in R2 QA fix: suffrage pinned at 63 and socialism
+  // at 51 for decades never reached the old 65 crisis line, so movements
+  // never bit the player. Crisis now starts where a sustained movement
+  // plainly dominates the street; revolution risk stays exceptional.
+  if (strength >= 80) return 'revolution_risk';
+  if (strength >= 58) return 'crisis';
+  if (strength >= 42) return 'strike';
   if (strength >= 25) return 'protest';
   return 'organizing';
+}
+// Movement fatigue: a movement parked at the same middling strength for
+// years (QA: reactionary ~41 for 44 years) normalizes - its target
+// decays until it resolves downward instead of pinning forever. Crisis
+// movements (>=58) do not fatigue; they must be answered.
+export function movementFatigue(monthsAtStage, strength) {
+  if (strength >= 58 || monthsAtStage <= 18) return 0;
+  return Math.min(18, (monthsAtStage - 18) * 0.35);
 }
 export const STAGE_LABELS = {
   organizing: 'Organizing', protest: 'Protest', strike: 'Strikes & unrest',
@@ -286,7 +299,7 @@ export function respondToMovement(state, nationId, type, action) {
     }
     mv.strength = clamp(mv.strength - 28, 0, 100);
     mv.stage = movementStage(mv.strength);
-    mv.monthsAtStage = 0;
+    mv.monthsAtStage = 0; mv.monthsHigh = 0;
     shiftRadicals(provs, -3.5);
     shiftIg(nation, def.igs, +9);
     shiftIg(nation, def.opposedBy, -7);
@@ -311,7 +324,7 @@ export function respondToMovement(state, nationId, type, action) {
     }
     mv.strength = clamp(mv.strength - 19, 0, 100);
     mv.stage = movementStage(mv.strength);
-    mv.monthsAtStage = 0;
+    mv.monthsAtStage = 0; mv.monthsHigh = 0;
     shiftRadicals(provs, +4.5);
     for (const p of provs) p.loyalists = clamp((p.loyalists || 0) - 2, 0, 70);
     shiftIg(nation, def.igs, -10);
@@ -352,13 +365,13 @@ function aiRespondToMovements(state, nation) {
   const autocratic = nation.laws.governance === 'absolute_monarchy' || nation.laws.voting === 'no_voting';
   const roll = rng(state);
   let action = 'ignore';
-  if (worst.strength >= 74) {
+  if (worst.strength >= 68) {
     // Crisis: concede unless the demand is existential for the regime
     // (separatist independence / reactionary rollback) - then repress.
     action = (worst.type === 'separatism' || worst.type === 'reactionary')
       ? (roll < 0.72 ? 'repress' : 'concede')
       : (roll < (autocratic ? 0.45 : 0.78) ? 'concede' : 'repress');
-  } else if (worst.strength >= 60) {
+  } else if (worst.strength >= 56) {
     action = autocratic ? (roll < 0.6 ? 'repress' : 'ignore') : (roll < 0.5 ? 'concede' : 'ignore');
   } else {
     action = autocratic && roll < 0.35 ? 'repress' : 'ignore';
@@ -389,7 +402,8 @@ function settleMovements(state, nation, provs) {
     mv.target = Math.round(target);
     // Repression backlash: yesterday's crackdown is tomorrow's recruiting
     // sergeant, decaying over ~2 years.
-    const effectiveTarget = clamp(target + mv.repression * 0.55, 0, 100);
+    const effectiveTarget = clamp(target + mv.repression * 0.55
+      - movementFatigue(mv.monthsAtStage || 0, mv.strength), 0, 100);
     mv.repression = Math.max(0, mv.repression - 1.4);
     const ignored = state.day < (mv.ignoredUntil || 0);
     let delta = clamp((effectiveTarget - mv.strength) * 0.085, -3.2, 4.2);
@@ -398,7 +412,8 @@ function settleMovements(state, nation, provs) {
     mv.strength = clamp(mv.strength + delta, 0, 100);
     mv.stage = movementStage(mv.strength);
     mv.monthsAtStage = mv.stage === beforeStage ? (mv.monthsAtStage || 0) + 1 : 0;
-    if (isPlayer && mv.stage !== beforeStage && mv.strength >= 45) {
+    mv.monthsHigh = mv.strength >= 55 ? (mv.monthsHigh || 0) + 1 : 0;
+    if (isPlayer && mv.stage !== beforeStage && mv.strength >= 42) {
       notify(state, `The ${MOVEMENT_DEFS[type].name} escalates to ${STAGE_LABELS[mv.stage].toLowerCase()} (strength ${Math.round(mv.strength)}). Demand: ${mv.demand}.`, 'politics');
     }
     // Stage bite: protest radicalises, strikes cost output/treasury,
@@ -409,9 +424,13 @@ function settleMovements(state, nation, provs) {
       nation.treasury -= 1.5 + mv.strength * 0.045;
       upsertModifier(state, nation, 'movement_strikes', 'Strikes and unrest', 45, { industry: -0.05, radicals: 0.015 });
     } else if (mv.stage === 'crisis' || mv.stage === 'revolution_risk') {
-      shiftRadicals(provs, mv.stage === 'crisis' ? 0.55 : 0.9);
-      nation.treasury -= 3 + mv.strength * 0.08;
-      nation.legitimacy = clamp((nation.legitimacy ?? 60) - (mv.stage === 'crisis' ? 0.8 : 1.6), 0, 100);
+      // Sustained crisis compounds: ignoring a movement at strength 60+
+      // for a year costs roughly triple the first month (strikes spread,
+      // credit dries up, legitimacy bleeds). Concede or repress.
+      const grind = 1 + Math.min(2, (mv.monthsHigh || 0) / 12);
+      shiftRadicals(provs, (mv.stage === 'crisis' ? 0.55 : 0.9) * grind);
+      nation.treasury -= (3 + mv.strength * 0.08) * grind;
+      nation.legitimacy = clamp((nation.legitimacy ?? 60) - (mv.stage === 'crisis' ? 0.8 : 1.6) * grind, 0, 100);
       shiftIg(nation, MOVEMENT_DEFS[type].igs, -0.7);
       upsertModifier(state, nation, 'movement_crisis', 'Political crisis', 45, { industry: -0.09, trade: -0.06, radicals: 0.025 });
     }
@@ -434,7 +453,7 @@ function settleMovements(state, nation, provs) {
   nation.movements = nation.movements.filter((m) => m.strength > 2.5 || (targets[m.type] || 0) > 16);
   // Legitimacy recovers slowly when no crisis is burning.
   const worstStage = nation.movements.reduce((s, m) => Math.max(s, m.strength), 0);
-  if (worstStage < 45) nation.legitimacy = clamp((nation.legitimacy ?? 60) + 0.5, 0, 100);
+  if (worstStage < 42) nation.legitimacy = clamp((nation.legitimacy ?? 60) + 0.5, 0, 100);
 }
 function upsertModifier(state, nation, id, label, days, effects) {
   nation.modifiers = (nation.modifiers || []).filter((m) => m.id !== id);

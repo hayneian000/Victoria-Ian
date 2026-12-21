@@ -516,7 +516,8 @@ export function availableGenerals(state, nationId) {
   ensure(state);
   const assigned = new Set(Object.values(state.armies).map(a => a.general).filter(Boolean));
   return Object.entries(GENERALS)
-    .filter(([id, g]) => (g.nation === nationId || (g.nations || []).includes(nationId)) && !assigned.has(id))
+    .filter(([id, g]) => (g.nation === nationId || (g.nations || []).includes(nationId)) && !assigned.has(id)
+      && yearOf(state) >= (g.from || 1836)) // era gate: no Carol I (b.1839) in 1836
     .map(([id, g]) => ({ id, ...g }))
     .sort((a, b) => ((b.attack || 0) + (b.defense || 0)) - ((a.attack || 0) + (a.defense || 0)));
 }
@@ -528,6 +529,7 @@ export function assignGeneral(state, armyId, generalId) {
   const g = GENERALS[generalId];
   if (!g) return { ok: false, msg: 'General not found.' };
   if (g.nation && g.nation !== army.nation && !(g.nations || []).includes(army.nation)) return { ok: false, msg: `${g.name} does not serve ${nationName(state, army.nation)}.` };
+  if (yearOf(state) < (g.from || 1836)) return { ok: false, msg: `${g.name} is not yet of an age or rank to command (available from ${g.from}).` };
   for (const a of Object.values(state.armies)) if (a.general === generalId && a.id !== armyId) a.general = null;
   army.general = generalId;
   return { ok: true, msg: `${g.name} takes command of ${army.name}.` };

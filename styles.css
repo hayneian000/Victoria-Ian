@@ -268,7 +268,8 @@ table.data td.num,table.data th.num{text-align:right}
 .card h4{font-size:1rem}
 .card .muted,.muted{color:var(--ink-soft);font-size:.85rem}
 .btn-row{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
-.form-grid{display:grid;grid-template-columns:auto 1fr;gap:.45rem .7rem;align-items:center;font-size:.88rem}
+.form-grid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.45rem .7rem;align-items:center;font-size:.88rem}
+.form-grid select{min-width:0;width:100%}
 .slider-row{margin:.7rem 0}
 .slider-row .slider-head{display:flex;justify-content:space-between;font-size:.88rem}
 .progress{height:.8rem;background:rgba(43,33,24,.14);border:1px solid rgba(43,33,24,.3);border-radius:99px;overflow:hidden}
