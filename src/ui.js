@@ -132,7 +132,70 @@ const G = {
   provCache: null, provCacheKey: '', defCache: null, defCacheSrc: null,
   flavorTipIdx: null, flavorQuoteIdx: null, flavorWordIdx: null, flavorTimer: null,
   eventDefCache: null, eventDefCacheSrc: null, headlineToasted: new Set(),
+  sheetState: 'peek', topMenuOpen: false, uiComfortable: false,
+  pointers: new Map(), pinch: null, longPressTimer: null, lastTap: null,
 };
+/* Round 3 responsive helpers. Mobile layout = narrow viewport, or a short
+   coarse-pointer viewport (landscape phone). Matches styles.css queries. */
+const isMobileLayout = () => typeof window !== 'undefined' &&
+  (window.innerWidth <= 860 ||
+    (window.innerHeight <= 520 && window.matchMedia?.('(pointer: coarse)').matches));
+const isCoarsePointer = () => typeof window !== 'undefined' &&
+  !!window.matchMedia?.('(pointer: coarse)').matches;
+function setSheet(state) {
+  G.sheetState = ['peek', 'half', 'full'].includes(state) ? state : 'peek';
+  document.body.classList.toggle('sheet-half', G.sheetState === 'half');
+  document.body.classList.toggle('sheet-full', G.sheetState === 'full');
+  const panel = document.querySelector('#sidePanel');
+  if (panel) panel.style.removeProperty('--sheet-h');
+  const title = document.querySelector('#sheetTitle');
+  if (title) title.textContent = G.sheetState === 'peek' ? 'Panels — tap to open' : 'Panels';
+}
+/* Bottom-sheet drag: pointer drag on the handle resizes the sheet live,
+   release snaps to peek/half/full. A plain tap falls through to the
+   sheet-toggle click action (cycle). */
+function wireSheetDrag() {
+  const handle = document.querySelector('#sheetHandle');
+  const panel = document.querySelector('#sidePanel');
+  if (!handle || !panel || handle.dataset.wired) return;
+  handle.dataset.wired = '1';
+  let drag = null;
+  handle.addEventListener('pointerdown', (e) => {
+    if (!isMobileLayout()) return;
+    drag = { y: e.clientY, h: panel.getBoundingClientRect().height, moved: false };
+    handle.setPointerCapture?.(e.pointerId);
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dy = drag.y - e.clientY; // drag up = taller sheet
+    if (Math.abs(dy) > 8) { drag.moved = true; document.body.classList.add('sheet-dragging'); }
+    if (drag.moved) {
+      const h = clamp(drag.h + dy, 96, window.innerHeight * 0.94);
+      panel.style.setProperty('--sheet-h', `${h}px`);
+    }
+  });
+  const end = () => {
+    if (!drag) return;
+    const wasDrag = drag.moved;
+    const h = panel.getBoundingClientRect().height;
+    drag = null;
+    document.body.classList.remove('sheet-dragging');
+    if (wasDrag) {
+      G.sheetDragged = true; // suppress the click that follows
+      const vh = window.innerHeight;
+      setSheet(h < vh * 0.28 ? 'peek' : h < vh * 0.68 ? 'half' : 'full');
+    }
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+function openPanelSheet(state = 'half') {
+  const panel = document.querySelector('#sidePanel');
+  if (panel) panel.hidden = false;
+  const expand = document.querySelector('#expandBtn');
+  if (expand) expand.hidden = true;
+  if (isMobileLayout()) setSheet(state);
+}
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
 
@@ -1053,12 +1116,21 @@ function releaseControl() {
 function toast(msg, isError = false) {
   if (!msg) return;
   const box = $('#toasts'); if (!box) return;
+  const text = String(msg);
+  // Dedupe: identical headline already showing just refreshes its timer.
+  for (const child of box.children) {
+    if (child.textContent === text) {
+      clearTimeout(child._toastTimer);
+      child._toastTimer = setTimeout(() => child.remove(), 4200);
+      return;
+    }
+  }
   const el = document.createElement('div');
   el.className = 'toast' + (isError ? ' error' : '');
-  el.textContent = String(msg);
+  el.textContent = text;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 4200);
-  while (box.children.length > 4) box.firstChild.remove();
+  el._toastTimer = setTimeout(() => el.remove(), 4200);
+  while (box.children.length > 3) box.firstChild.remove();
 }
 // Call a sim/military/events function; normalize {ok,msg} | string | bool | id.
 function callApi(fn, args, successMsg) {
@@ -1254,7 +1326,11 @@ function enterGame() {
   G.selectedProvince = nationState(focus).capital || nationDef(focus).capital ||
     provincesOfNation(focus)[0]?.id || null;
   G.selectedArmy = null; G.selectedBattle = null; G.moveMode = false;
-  G.outlinerCollapsed = isObserver(); // history watch already fills the right side
+  G.topMenuOpen = false; document.body.classList.remove('top-menu-open');
+  setSheet('peek'); // mobile: map first, panels peek until tapped
+  // Phone: overlays start collapsed so the map is actually visible.
+  G.outlinerCollapsed = isObserver() || isMobileLayout();
+  if (isMobileLayout()) G.historyCollapsed = true;
   buildMap();
   initialView(false); // observer: world fit; WAL/MOL: Romania; else own lands
   refreshAll();
@@ -1336,11 +1412,17 @@ function renderTop() {
     <div class="top-controls">
       <button type="button" class="btn" data-action="toggle-pause" title="Pause / play (space)">${G.paused ? '▶ Play' : '⏸ Pause'}</button>
       <span class="speed-group" role="group" aria-label="Game speed">${speedBtns}</span>
+      <button type="button" class="btn top-menu-btn" data-action="top-menu"
+        aria-expanded="${G.topMenuOpen}" aria-label="More controls" title="More controls">☰</button>
+      <span class="top-overflow-items">
       ${extra}
       <button type="button" class="btn" data-action="save">Save</button>
       <button type="button" class="btn" data-action="load">Load</button>
       <button type="button" class="btn" data-action="restart">Restart</button>
+      <button type="button" class="btn" data-action="ui-scale"
+        title="Toggle panel text size">Text: ${G.uiComfortable ? 'Comfortable' : 'Compact'}</button>
       <button type="button" class="btn" data-action="help">Help</button>
+      </span>
     </div>`;
   let html;
   if (isObserver()) {
@@ -1528,7 +1610,7 @@ function buildMap() {
     <rect class="ocean" x="-500" y="-350" width="2800" height="1600" fill="url(#oceanGrad)"></rect>
     <path class="graticule" d="${graticulePath()}"></path>
     <path class="land-base" d="${MAPGEO.LAND_PATH}"></path>
-    <image class="relief" href="${RELIEF_URL}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="none"></image>
+    <image class="relief" href="${RELIEF_URL}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="none" clip-path="url(#landClip)"></image>
     <g clip-path="url(#landClip)">
       <g id="provinceLayer">${provHtml}</g>
       <g id="terrainRelief">${reliefHtml}</g>
@@ -1693,8 +1775,14 @@ function layoutLabels() {
       grid.get(key).push(box);
     }
   };
+  const smallScreen = rect.width < 860;
   for (const r of records) {
     if (k < r.minK || (r.maxK && k > r.maxK)) { r.el.style.display = 'none'; continue; }
+    // Phone: fewer labels at region zoom (capitals/majors only), full
+    // density returns as you pinch in. Also cheaper layout passes.
+    if (smallScreen && r.kind === 'province' && k < 5 && r.priority < 905) {
+      r.el.style.display = 'none'; continue;
+    }
     const sx = (r.x * k + vx) * s;
     const sy = (r.y * k + vy) * s + (r.dyPx || 0);
     if (sx < -160 || sy < -60 || sx > rect.width + 160 || sy > rect.height + 60) {
@@ -1944,8 +2032,9 @@ function renderArmiesAndBattles() {
       const cx = p.x + (i - (list.length - 1) / 2) * spread;
       const cy = p.y + spread * 0.75;
       const sel = String(G.selectedArmy) === String(a.id);
-      armyHtml += `<g class="army-counter${sel ? ' selected' : ''}" data-army="${esc(a.id)}">
+      armyHtml += `<g class="army-counter${sel ? ' selected' : ''}${a.nation !== focusNation() && !a.inBattle ? ' foreign' : ''}" data-army="${esc(a.id)}">
         <title>${esc(a.name || 'Army')} — ${esc(nationName(a.nation))}, ${brigades.length} brigades, org ${fmt(org)}</title>
+        <rect class="army-hit" x="${cx - 20}" y="${cy - 17}" width="40" height="36" fill="transparent" stroke="none"></rect>
         <rect x="${cx - 11}" y="${cy - 8}" width="22" height="15" fill="${esc(nationColor(a.nation))}"></rect>
         <text x="${cx}" y="${cy + 3}" font-size="10">${brigades.length}</text>
         <rect class="str-bg" x="${cx - 11}" y="${cy + 8}" width="22" height="3"></rect>
@@ -1962,7 +2051,7 @@ function renderArmiesAndBattles() {
   }
   // Skip DOM writes when nothing visible changed (throttled loop calls this
   // several times a second; armies only move daily).
-  const armySig = armyHtml.length + '|' + arrowHtml.length + '|' +
+  const armySig = armyHtml.length + '|' + arrowHtml.length + '|' + focusNation() + '|' +
     armiesList().map((a) => `${a.id}:${a.province}:${a.brigades?.length || 0}:${a.move?.path?.length || 0}`).join(',');
   if (armySig !== G.armySig) {
     G.armySig = armySig;
@@ -1991,7 +2080,7 @@ function selectProvince(id, { openPanel = true } = {}) {
   const battle = battlesList().find((b) => String(b.province) === String(id));
   G.selectedBattle = battle ? battle.id : null;
   renderMapDynamic(); renderBattleCard();
-  if (openPanel) { G.activeTab = 'province'; }
+  if (openPanel) { G.activeTab = 'province'; openPanelSheet('half'); }
   G.panelDirty = true; renderPanel(true);
 }
 function selectArmy(id) {
@@ -2005,6 +2094,7 @@ function selectArmy(id) {
     }
   }
   renderMapDynamic();
+  G.activeTab = 'military'; openPanelSheet('half');
   G.panelDirty = true; renderPanel(true);
 }
 function orderSelectedArmyTo(destId) {
@@ -2017,6 +2107,7 @@ function orderSelectedArmyTo(destId) {
   const r = callApi(mil().orderMove, [G.state, army.id, destId],
     `${army.name || 'Army'} marching to ${prov(destId).name}.`);
   G.moveMode = false; updateMoveHint();
+  if (isMobileLayout()) setSheet('peek'); // watch it march
   if (r.ok) refreshAll();
 }
 function updateMoveHint() { const h = $('#moveHint'); if (h) h.hidden = !G.moveMode; }
@@ -2030,28 +2121,10 @@ function svgPoint(evt) {
 function wireMap() {
   const svg = $('#map'); if (!svg || svg.dataset.wired) return;
   svg.dataset.wired = '1';
-  svg.addEventListener('pointerdown', (e) => {
-    if (G.viewAnim) { cancelAnimationFrame(G.viewAnim); G.viewAnim = null; }
-    G.drag = { x: e.clientX, y: e.clientY, vx: G.view.x, vy: G.view.y, moved: false };
-    svg.setPointerCapture?.(e.pointerId);
-  });
-  svg.addEventListener('pointermove', (e) => {
-    if (!G.drag) return;
-    const rect = svg.getBoundingClientRect();
-    const scale = Math.min(rect.width / MAP_W, rect.height / MAP_H) || 1;
-    const dx = (e.clientX - G.drag.x) / scale; const dy = (e.clientY - G.drag.y) / scale;
-    if (Math.abs(e.clientX - G.drag.x) + Math.abs(e.clientY - G.drag.y) > 5) {
-      G.drag.moved = true; svg.classList.add('dragging');
-    }
-    if (G.drag.moved) { G.view.x = G.drag.vx + dx; G.view.y = G.drag.vy + dy; applyView(); }
-  });
-  svg.addEventListener('pointerup', (e) => {
-    const wasDrag = G.drag?.moved;
-    G.drag = null; svg.classList.remove('dragging');
-    if (wasDrag || e.button !== 0) return;
-    // Pointer capture retargets events to the <svg>; hit-test explicitly.
-    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
-    const battleEl = hit.closest?.('[data-battle]');
+  const hitAt = (x, y) => document.elementFromPoint(x, y);
+  const tapSelect = (clientX, clientY) => {
+    const hit = hitAt(clientX, clientY);
+    const battleEl = hit?.closest?.('[data-battle]');
     if (battleEl) {
       G.selectedBattle = battleEl.dataset.battle;
       const b = battlesList().find((x) => String(x.id) === String(G.selectedBattle));
@@ -2059,17 +2132,120 @@ function wireMap() {
       renderMapDynamic(); renderBattleCard(); G.panelDirty = true; renderPanel(true);
       return;
     }
-    const armyEl = hit.closest?.('[data-army]');
+    const armyEl = hit?.closest?.('[data-army]');
     if (armyEl) { selectArmy(armyEl.dataset.army); return; }
-    const provEl = hit.closest?.('[data-province]');
+    const provEl = hit?.closest?.('[data-province]');
     if (provEl) {
       if (G.moveMode && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
       else selectProvince(provEl.dataset.province);
     }
+  };
+  const clearLongPress = () => {
+    if (G.longPressTimer) { clearTimeout(G.longPressTimer); G.longPressTimer = null; }
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    if (G.viewAnim) { cancelAnimationFrame(G.viewAnim); G.viewAnim = null; }
+    svg.setPointerCapture?.(e.pointerId);
+    G.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (G.pointers.size === 2) {
+      // Second finger: switch from pan/tap to pinch. Cancel tap + long-press.
+      clearLongPress();
+      const [a, b] = [...G.pointers.values()];
+      G.pinch = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        view: { ...G.view },
+      };
+      if (G.drag) G.drag.moved = true;
+      svg.classList.add('dragging');
+      return;
+    }
+    if (G.pointers.size > 2) return;
+    G.drag = { x: e.clientX, y: e.clientY, vx: G.view.x, vy: G.view.y,
+      moved: false, pointerId: e.pointerId, button: e.button, longPressed: false };
+    if (e.pointerType === 'touch') {
+      clearLongPress();
+      G.longPressTimer = setTimeout(() => {
+        G.longPressTimer = null;
+        if (!G.drag || G.drag.moved || G.pinch) return;
+        G.drag.longPressed = true;
+        navigator.vibrate?.(15);
+        const hit = hitAt(e.clientX, e.clientY);
+        const provEl = hit?.closest?.('[data-province]');
+        const armyEl = hit?.closest?.('[data-army]');
+        if (armyEl) selectArmy(armyEl.dataset.army);
+        else if (provEl) { selectProvince(provEl.dataset.province); openPanelSheet('full'); }
+      }, 550);
+    }
   });
+  svg.addEventListener('pointermove', (e) => {
+    if (!G.pointers.has(e.pointerId)) return;
+    G.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const rect = svg.getBoundingClientRect();
+    const scale = Math.min(rect.width / MAP_W, rect.height / MAP_H) || 1;
+    if (G.pinch && G.pointers.size >= 2) {
+      const [a, b] = [...G.pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      // Zoom about the pinch midpoint (map point under it stays put),
+      // plus pan by midpoint movement. Start from pinch-start view so
+      // the gesture is stable, not compounding per move event.
+      const startPt = svgPoint({ clientX: G.pinch.mid.x, clientY: G.pinch.mid.y });
+      const k = clamp(G.pinch.view.k * (dist / G.pinch.dist), MIN_ZOOM, MAX_ZOOM);
+      const ratio = k / G.pinch.view.k;
+      G.view.k = k;
+      G.view.x = startPt.x - (startPt.x - G.pinch.view.x) * ratio +
+        (mid.x - G.pinch.mid.x) / scale;
+      G.view.y = startPt.y - (startPt.y - G.pinch.view.y) * ratio +
+        (mid.y - G.pinch.mid.y) / scale;
+      applyView();
+      return;
+    }
+    if (!G.drag || G.drag.pointerId !== e.pointerId) return;
+    const dx = (e.clientX - G.drag.x) / scale; const dy = (e.clientY - G.drag.y) / scale;
+    if (Math.abs(e.clientX - G.drag.x) + Math.abs(e.clientY - G.drag.y) > 6) {
+      G.drag.moved = true; svg.classList.add('dragging'); clearLongPress();
+    }
+    if (G.drag.moved) { G.view.x = G.drag.vx + dx; G.view.y = G.drag.vy + dy; applyView(); }
+  });
+  const endPointer = (e, cancelled = false) => {
+    const wasPinch = !!G.pinch;
+    G.pointers.delete(e.pointerId);
+    if (G.pointers.size < 2) G.pinch = null;
+    clearLongPress();
+    if (wasPinch) {
+      // Lifting one pinch finger must not become a tap or a jump-pan:
+      // rebase any remaining pointer as a fresh drag origin.
+      const rest = [...G.pointers.entries()][0];
+      G.drag = rest ? { x: rest[1].x, y: rest[1].y, vx: G.view.x, vy: G.view.y,
+        moved: true, pointerId: rest[0], button: 0, longPressed: false } : null;
+      if (!rest) svg.classList.remove('dragging');
+      return;
+    }
+    const drag = G.drag;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    G.drag = null; svg.classList.remove('dragging');
+    if (cancelled || drag.moved || drag.longPressed || drag.button !== 0) return;
+    // Double-tap (touch) zooms in; single tap selects. Delaying every tap
+    // 280ms to disambiguate would feel broken, so select immediately and
+    // zoom additionally if a second tap lands nearby fast.
+    const now = performance.now();
+    const last = G.lastTap;
+    G.lastTap = { t: now, x: e.clientX, y: e.clientY };
+    if (e.pointerType === 'touch' && last && now - last.t < 320 &&
+        Math.hypot(e.clientX - last.x, e.clientY - last.y) < 44) {
+      const pt = svgPoint(e);
+      zoomBy(1.6, pt.x, pt.y);
+      G.lastTap = null;
+      return;
+    }
+    tapSelect(e.clientX, e.clientY);
+  };
+  svg.addEventListener('pointerup', (e) => endPointer(e));
+  svg.addEventListener('pointercancel', (e) => endPointer(e, true));
   svg.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    const hit = hitAt(e.clientX, e.clientY) || e.target;
     const provEl = hit.closest?.('[data-province]');
     if (provEl && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
     else if (provEl) selectProvince(provEl.dataset.province);
@@ -2077,10 +2253,13 @@ function wireMap() {
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
     const pt = svgPoint(e);
-    zoomBy(e.deltaY < 0 ? 1.18 : 1 / 1.18, pt.x, pt.y); // cursor point stays fixed
+    // Trackpads send small deltas, mice large: scale smoothly, cursor fixed.
+    const factor = Math.exp(clamp(-e.deltaY, -120, 120) * 0.0016);
+    zoomBy(factor, pt.x, pt.y);
   }, { passive: false });
   svg.addEventListener('dblclick', (e) => {
-    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    if (e.pointerType === 'touch') return; // handled as double-tap above
+    const hit = hitAt(e.clientX, e.clientY) || e.target;
     const provEl = hit.closest?.('[data-province]');
     if (provEl) centerOnProvince(provEl.dataset.province, clamp(G.view.k * 1.7, 1, MAX_ZOOM));
   });
@@ -2230,7 +2409,10 @@ function renderPanel(force = false) {
   const active = document.activeElement;
   if (!force && active && content.contains(active) &&
       ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return; // don't yank focus
-  $$('#panelTabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === G.activeTab));
+  $$('#panelTabs [data-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === G.activeTab);
+    b.setAttribute('aria-selected', String(b.dataset.tab === G.activeTab));
+  });
   const renderers = {
     province: provincePanel, economy: economyPanel, construction: constructionPanel,
     politics: politicsPanel, technology: technologyPanel, military: militaryPanel,
@@ -2825,10 +3007,16 @@ function generalOptions(army) {
       if (Array.isArray(r)) generals = r.map((g) => (typeof g === 'string' ? { id: g, ...getOf(data().GENERALS, g) } : g));
     } catch { generals = []; }
   }
-  if (!generals.length) {
+  if (!generals.length && typeof mil().availableGenerals !== 'function') {
+    // Fallback only when the military module is absent: an empty pool is a
+    // real answer (Wallachia 1836, Britain after Raglan), not a cue to
+    // resurrect the dead. Era gate both ends regardless.
+    const year = G.state?.date?.y ?? 1836;
     generals = entriesOf(data().GENERALS)
-      .filter(([, g]) => (!g.nation || g.nation === army.nation)
-        && (G.state?.date?.y ?? 1836) >= (g.from || 1836)) // era gate (no Carol I in 1836)
+      .filter(([, g]) => (!g.nation || g.nation === army.nation ||
+          (g.nations || []).includes(army.nation))
+        && year >= Math.max(g.from || 1836, (g.born || 0) + 18)
+        && (!g.died || year <= g.died))
       .map(([id, g]) => ({ id, ...g }));
   }
   if (army.general && !generals.some((g) => String(g.id) === String(army.general))) {
@@ -3257,11 +3445,22 @@ function showHelp() {
     closed, under construction, or open and taxing the road to India. Watch abolition in
     Brazil and the United States, immigration into the Americas, and the scramble for
     Africa change the balance of the century.</p>
-    <h3>Controls</h3>
-    <p>Drag to pan, wheel or +/− buttons to zoom, click a province to inspect it.
+    <h3>Controls — phone &amp; tablet</h3>
+    <p>One finger drags the map, <b>pinch</b> zooms, <b>double-tap</b> zooms in, tap a province
+    or army counter to select it, <b>long-press</b> a province for its full panel.
+    To march: select an army, tap <b>Move…</b>, then tap the destination — the panel sheet
+    tucks itself away so the map is clear. Panels live in the <b>bottom sheet</b>: tap a tab
+    or drag/tap the handle to peek, half-open or full-screen it. Save, load, restart, text
+    size and help are under the <b>☰</b> menu in the top bar. Add the game to your home
+    screen from the browser menu for an app-like launch.</p>
+    <h3>Controls — laptop &amp; desktop</h3>
+    <p>Drag to pan, wheel zooms on the cursor, click a province to inspect it.
     Click an army counter to select it, then <b>right-click</b> a province (or Move… then click)
-    to march. <b>Space</b> pauses, <b>1–5</b> set speed, <b>R</b> jumps to Romania,
-    <b>0</b> to the world, <b>Esc</b> closes panels and cancels move mode.
+    to march. <b>Space</b> pauses, <b>1–5</b> set speed (<b>,</b>/<b>.</b> nudge it),
+    <b>+</b>/<b>−</b> zoom, <b>R</b> jumps to Romania, <b>0</b> to the world,
+    <b>M</b> cycles map modes, <b>[</b>/<b>]</b> switch panel tabs, <b>O</b> toggles the
+    outliner, <b>Ctrl/Cmd+S</b> saves, <b>?</b> opens this help, and <b>Esc</b> closes
+    menus/panels and cancels move mode.
     Map modes (political, culture, terrain, population, industry, military) sit at the top-left of the map.</p>
     <h3>The Romania campaign</h3>
     <p>Wallachia (<i>Țara Românească</i>, roughly TSAH-rah roh-muh-NEH-skuh; Spanish speakers: the
@@ -3500,9 +3699,14 @@ function startLoop() {
     const now = performance.now();
     const dt = Math.min(0.5, (now - last) / 1000);
     last = now;
-    if (!G.state || G.paused || G.modalOpen) return;
+    if (!G.state || G.paused || G.modalOpen || document.hidden) return;
     G.tickAcc += SPEED_DAYS_PER_SEC[G.speed] * dt;
-    const days = Math.floor(G.tickAcc);
+    // Tick budget: never let one interval monopolise a phone CPU. Cap days
+    // per interval (accumulator carries the rest, capped so a stall does
+    // not fast-forward in a burst) - top speed stays responsive.
+    const maxDays = isMobileLayout() ? 2 : 6;
+    G.tickAcc = Math.min(G.tickAcc, maxDays * 3);
+    const days = Math.min(Math.floor(G.tickAcc), maxDays);
     if (days > 0) { G.tickAcc -= days; tickDays(days); }
   }, 100);
 }
@@ -3517,6 +3721,9 @@ const PLAYER_ACTIONS = new Set(['build', 'cancel-construction', 'recruit', 'recr
 function handleAction(action, el) {
   const player = G.state?.player;
   const refresh = () => refreshAll();
+  if (action !== 'top-menu' && G.topMenuOpen) {
+    G.topMenuOpen = false; document.body.classList.remove('top-menu-open');
+  }
   // Defence in depth: controls are disabled in observer mode, but never let a
   // stale/enabled control issue orders for an AI nation.
   if (isObserver() && PLAYER_ACTIONS.has(action)) { toast(OBSERVER_MSG, true); return; }
@@ -3557,6 +3764,22 @@ function handleAction(action, el) {
     case 'restart': restartToSelect(); break;
     case 'toggle-pause':
       G.paused = !G.paused; renderTop(); break;
+    case 'top-menu':
+      G.topMenuOpen = !G.topMenuOpen;
+      document.body.classList.toggle('top-menu-open', G.topMenuOpen);
+      el.setAttribute('aria-expanded', String(G.topMenuOpen)); break;
+    case 'ui-scale':
+      G.uiComfortable = !G.uiComfortable;
+      document.body.classList.toggle('ui-comfortable', G.uiComfortable);
+      try { localStorage.setItem('victoria-ian-ui-scale', G.uiComfortable ? 'comfortable' : 'compact'); } catch { /* private mode */ }
+      renderTop(); break;
+    case 'sheet-toggle': {
+      // Tap cycles peek -> half -> full -> peek (drag handled separately;
+      // a drag sets G.sheetDragged so the click that follows is ignored).
+      if (G.sheetDragged) { G.sheetDragged = false; break; }
+      setSheet(G.sheetState === 'peek' ? 'half' : G.sheetState === 'half' ? 'full' : 'peek');
+      break;
+    }
     case 'speed':
       G.speed = clamp(parseInt(el.dataset.speed, 10) || 2, 1, 5); G.paused = false; renderTop(); break;
     case 'map-mode':
@@ -3575,11 +3798,19 @@ function handleAction(action, el) {
         `Colonization of ${prov(el.dataset.province).name} begun — settlers embark.`);
       if (r.ok) refresh(); break;
     }
-    case 'tab': G.activeTab = el.dataset.tab; G.panelDirty = true; renderPanel(true); break;
+    case 'tab':
+      G.activeTab = el.dataset.tab; G.panelDirty = true; renderPanel(true);
+      if (isMobileLayout() && G.sheetState === 'peek') setSheet('half');
+      el.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+      break;
     case 'collapse-panel':
-      $('#sidePanel').hidden = true; $('#expandBtn').hidden = false; break;
+      if (isMobileLayout()) setSheet('peek');
+      else { $('#sidePanel').hidden = true; $('#expandBtn').hidden = false; }
+      break;
     case 'expand-panel':
-      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true;
+      if (isMobileLayout()) setSheet('half');
+      break;
     case 'goto-province': selectProvince(el.dataset.province); centerOnProvince(el.dataset.province, Math.max(G.view.k, 3)); break;
     case 'goto-capital': {
       const cap = nationState(el.dataset.nation).capital || nationDef(el.dataset.nation).capital;
@@ -3589,12 +3820,15 @@ function handleAction(action, el) {
     case 'select-army': selectArmy(el.dataset.army); G.activeTab = 'military'; G.panelDirty = true; renderPanel(true); break;
     case 'move-mode':
       G.selectedArmy = el.dataset.army; G.moveMode = true; updateMoveHint(); renderMapDynamic();
-      toast('Click a destination province (right-click works too).'); break;
+      if (isMobileLayout()) setSheet('peek'); // destination must be tappable
+      toast(isCoarsePointer()
+        ? 'Tap a destination province to march.'
+        : 'Click a destination province (right-click works too).'); break;
     case 'close-battle': G.selectedBattle = null; renderBattleCard(); break;
     case 'battle-report': {
       G.selectedBattle = el.dataset.battle;
       G.activeTab = 'military'; G.panelDirty = true; renderPanel(true);
-      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+      openPanelSheet('half'); break;
     }
     case 'build': {
       const r = callApi(sim().queueConstruction, [G.state, player, el.dataset.province, el.dataset.building],
@@ -3711,7 +3945,7 @@ function handleAction(action, el) {
     }
     case 'open-war':
       G.activeTab = 'military'; G.panelDirty = true; renderPanel(true);
-      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+      openPanelSheet('half'); break;
     case 'make-peace':
     case 'white-peace': {
       const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
@@ -3803,7 +4037,7 @@ function handleAction(action, el) {
     }
     case 'open-diplomacy':
       G.activeTab = 'diplomacy'; G.panelDirty = true; renderPanel(true);
-      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+      openPanelSheet('half'); break;
     case 'add-goal': {
       const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
       const enemy = [...(war?.attackers || []), ...(war?.defenders || [])].find((id) => id !== player);
@@ -3877,9 +4111,28 @@ function handleBind(el) {
 /* ---------------- init ---------------- */
 export function initUI(api) {
   G.api = api || {};
+  try {
+    G.uiComfortable = localStorage.getItem('victoria-ian-ui-scale') === 'comfortable';
+  } catch { G.uiComfortable = false; }
+  document.body.classList.toggle('ui-comfortable', G.uiComfortable);
+  setSheet('peek');
   renderNationSelect();
   initFlavorRotation();
   wireMap();
+  wireSheetDrag();
+  // Resize/orientation: camera is in map units (centre-anchored), so it is
+  // preserved automatically; just relayout labels and re-render chrome.
+  let resizeTimer = null;
+  const onResize = () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      applyView(); scheduleLabelLayout(true);
+      if (G.state) { renderTop(); renderHistoryWatch(true); renderOutliner(true); }
+    }, 120);
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
   document.addEventListener('click', (e) => {
     const el = e.target.closest?.('[data-action]');
     if (el && !el.disabled) handleAction(el.dataset.action, el);
@@ -3897,10 +4150,18 @@ export function initUI(api) {
       e.preventDefault(); G.paused = !G.paused; renderTop();
     } else if (e.key === 'Escape') {
       if (G.modalOpen) closeModal();
+      else if (G.topMenuOpen) { G.topMenuOpen = false; document.body.classList.remove('top-menu-open'); }
       else if (G.moveMode) { G.moveMode = false; updateMoveHint(); }
       else if (G.selectedBattle) { G.selectedBattle = null; renderBattleCard(); }
+      else if (isMobileLayout() && G.sheetState !== 'peek') setSheet('peek');
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S') && G.state) {
+      e.preventDefault(); saveGame();
     } else if (G.state && ['1', '2', '3', '4', '5'].includes(e.key)) {
       G.speed = parseInt(e.key, 10); G.paused = false; renderTop();
+    } else if (G.state && e.key === ',') {
+      G.speed = clamp(G.speed - 1, 1, 5); renderTop();
+    } else if (G.state && e.key === '.') {
+      G.speed = clamp(G.speed + 1, 1, 5); G.paused = false; renderTop();
     } else if (G.state && (e.key === '+' || e.key === '=')) {
       zoomBy(1.25);
     } else if (G.state && e.key === '-') {
@@ -3909,6 +4170,20 @@ export function initUI(api) {
       jumpToRegion('romania', true);
     } else if (G.state && e.key === '0') {
       jumpToRegion('world', true);
+    } else if (G.state && (e.key === 'm' || e.key === 'M')) {
+      const modes = ['political', 'culture', 'terrain', 'population', 'industry', 'military'];
+      G.mapMode = modes[(modes.indexOf(G.mapMode) + 1) % modes.length];
+      renderMapDynamic(); toast(`Map mode: ${G.mapMode}`);
+    } else if (G.state && (e.key === '[' || e.key === ']')) {
+      const tabs = ['province', 'economy', 'construction', 'politics', 'technology',
+        'military', 'diplomacy', 'ledger', 'log'];
+      const i = tabs.indexOf(G.activeTab);
+      G.activeTab = tabs[(i + (e.key === ']' ? 1 : tabs.length - 1)) % tabs.length];
+      G.panelDirty = true; renderPanel(true); openPanelSheet('half');
+    } else if (G.state && (e.key === 'o' || e.key === 'O')) {
+      G.outlinerCollapsed = !G.outlinerCollapsed; renderOutliner(true);
+    } else if (e.key === '?' || (e.key === 'h' && G.state)) {
+      showHelp();
     }
   });
   const overlay = $('#modalOverlay');
@@ -3928,6 +4203,12 @@ export function initUI(api) {
       tick: (n = 1) => { tickDays(Math.max(0, Math.floor(n))); return G.state; },
       selectProvince: (id) => selectProvince(id),
       jumpToRegion: (region) => jumpToRegion(region, false),
+      // QA/audit hook: frame an arbitrary lon/lat box (map visual checks).
+      frameBox: (lon0, lon1, lat0, lat1) => {
+        G.view = viewForBox({ lon: [lon0, lon1], lat: [lat0, lat1] });
+        applyView(); return { ...G.view };
+      },
+      setMapMode: (mode) => { G.mapMode = mode; renderMapDynamic(); },
       get view() { return { ...G.view }; },
       setSpeed: (n) => { G.speed = clamp(n, 1, 5); },
       pause: (v = true) => { G.paused = !!v; renderTop(); },

@@ -19,9 +19,20 @@ Great Powers (incl. USA/Qing/Japan). Observer mode lets you watch AI-only histor
 ▶ **Play:** https://hayneian000.github.io/Victoria-Ian/
 
 ## How to play
-- Pick a nation (Wallachia/Moldavia recommended). Space = pause, +/− = speed, Esc = close panel.
-- Drag to pan, wheel to zoom. Click a province for details; click an army counter to
-  select the stack, then right-click (or Move, then click) a destination province.
+- Pick a nation (Wallachia/Moldavia recommended).
+- **Phone/tablet:** one finger pans, pinch zooms, double-tap zooms in, tap a province
+  or army to select it, long-press a province for its full panel. March with
+  select army → **Move…** → tap destination. Panels live in a bottom sheet
+  (tap a tab, or drag/tap the handle: peek / half / full). Save, load, restart,
+  text size and help are under the **☰** top-bar menu. Add to home screen from
+  the browser menu for an app-like launch (manifest + icons included; no service
+  worker, so it needs a connection to load and always gets the latest deploy).
+- **Laptop/desktop:** drag to pan, wheel zooms on the cursor, click a province for
+  details; click an army counter to select the stack, then right-click (or Move,
+  then click) a destination province. Keys: **Space** pause, **1–5** speed
+  (**,**/**.** nudge), **+/−** zoom, **R** Romania, **0** world, **M** map modes,
+  **[**/**]** panel tabs, **O** outliner, **Ctrl/Cmd+S** save, **?** help,
+  **Esc** close/cancel. Text size (Compact/Comfortable) is in the top bar.
 - Build via the province panel / Construction tab; watch market prices before building.
 - Enact laws in Politics; research in Technology; recruit brigades from soldier pops in
   the province or Military tab; mobilize reserves in a big war (it hurts your economy).

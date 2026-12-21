@@ -42,7 +42,7 @@ Legend: ✅ implemented · 🟡 approximated/simplified · ❌ missing/deferred
 - ✅ Regiments/brigades 3,000 soldier pops from home province, recruitment goods cost + training time, casualties kill pops
 - ✅ Unit types to 1900 ceiling: irregulars, infantry, guards, cavalry/hussars/cuirassiers, dragoons, artillery, engineers, machine-gun companies (1880s). ❌ tanks/aircraft/armored cars (post-1900, cut by ruling)
 - ✅ Stacks moved province-to-province; adjacency derived from drawn borders (shared-border geometry + flagged passes/rivers/straits with penalties wired into movement/battles), pathfinding, sea links + blockade interdiction
-- 🟡 Generals with traits (named pool; officer-pop origin abstracted), IG affiliation/popularity/coup flag; admirals simplified
+- 🟡 Generals with traits (named pool of 35, era-gated both ends: nobody commands before max(rank year, birth+18) or after death year; invalid assignments pruned on load/tick, so no Carol I in 1836; officer-pop origin abstracted), IG affiliation/popularity/coup flag; admirals simplified. Pool thins late-game for some nations (no named British general after Raglan d.1855) — expansion is a future flavor task
 - 🟡 Fog of war/recon: partial (composition visible; recon modifiers in battle)
 - ✅ Daily province combat: front width by terrain, front/back rows, dice + modifiers, strength/org, rout/retreat, entrenchment, battle report explaining modifiers
 - ✅ Supply limits, over-limit + tropical disease attrition, reinforcement from home pops/goods; 🟡 supply lines (distance/port/rail factor, no depot objects)
@@ -67,6 +67,10 @@ Legend: ✅ implemented · 🟡 approximated/simplified · ❌ missing/deferred
 
 ## Spec §12 UI
 - ✅ Map layers (political/culture/terrain/population/industry/military), military screen, live battle view + report, production/construction, market with military shortage highlight, politics (IGs/laws/movements/elections), diplomatic play screen, war overview (warscore/war support by IG/peace builder), outliner with supply warnings, observer mode + History watch, region jumps, save/load
+- ✅ Mobile (round 3): map-first full-screen, panels as draggable bottom sheet (peek/half/full), condensed top bar + ☰ overflow (save/load/restart/text size/help/observer), scroll-strip map modes/region jumps, ≥44px targets, safe-area insets, 16px inputs (no iOS focus zoom), modals as bottom sheets, tables horizontally scrollable, label density reduced at phone zoom, tick budget caps days/interval so top speed stays responsive
+- ✅ Touch input: one-finger pan, pinch zoom centred on pinch (+ midpoint pan), tap select, tap-tap move orders, long-press province = full panel, double-tap zoom, enlarged army-counter hit areas, no hover dependence
+- ✅ Laptop: adaptive side-panel width, collapsible panel/outliner, top bar fits 1024px up, Compact/Comfortable text scale (persisted), full keyboard set (Space, 1–5, ,/., +/−, R, 0, M, [ ], O, Ctrl/Cmd+S, ?, Esc), wheel zoom on cursor, right-click move, resize/orientation reflow with camera preserved
+- ✅ PWA: manifest + icons + theme colour, home-screen installable. ❌ No service worker/offline: deliberate — avoids serving stale code after deploys on GitHub Pages; needs connection to load
 
 ## Flavor coverage (separate axis)
 - Romania: 43 provinces with history notes, 33-event arc 1836–1900, journals/objectives, decisions, language notes
@@ -76,6 +80,6 @@ Legend: ✅ implemented · 🟡 approximated/simplified · ❌ missing/deferred
 - ❌ Post-1900 flavor gated sandbox-only (13 events)
 
 ## QA
-- Unit/soak tests: `npm test` (161 tests at last full run, round 2)
+- Unit/soak tests: `npm test` (170 tests, round 3)
 - Observer dry runs 1836–1900, seeded: docs/QA_OBSERVER_RUNS.md
-- Browser QA: Playwright click-through, screenshots in docs/qa/
+- Browser QA: Playwright click-through incl. responsive matrix (tools/browser-qa-responsive.mjs), screenshots in docs/qa/screenshots/, round reports docs/QA_REPORT*.md

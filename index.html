@@ -2,8 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b2118">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pax Industria">
 <title>Pax Industria — The World, 1836–1900</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <meta name="description" content="Pax Industria (working title; repo: Victoria-Ian): a browser grand-strategy game, 1836-1900. Victoria 3 economy and politics with Victoria 2 military, on a graded-density world map. Flagship campaign: unite Wallachia and Moldavia into Romania.">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -131,14 +139,19 @@
         </div>
 
         <div id="mapLegend" aria-live="polite"></div>
-        <div id="moveHint" hidden>Move mode: click a destination province for the selected army. Esc cancels.</div>
+        <div id="moveHint" hidden>Move mode: tap or click a destination province for the selected army. Esc cancels.</div>
         <div id="battleCard" hidden></div>
         <div id="historyWatch" hidden aria-label="History watch checklist"></div>
         <div id="outliner" hidden aria-label="Outliner: armies, fleets, battles and warnings"></div>
-        <div id="mapHint">Drag to pan · wheel to zoom · R for Romania · click a province · select an army, then right-click (or Move) to march</div>
+        <div id="mapHint">Drag to pan · wheel/pinch to zoom · R for Romania · tap/click a province · select an army, then Move and tap/click (or right-click) to march</div>
       </section>
 
       <aside id="sidePanel" aria-label="Panels">
+        <button type="button" id="sheetHandle" data-action="sheet-toggle"
+          aria-label="Expand or collapse panel sheet" title="Drag or tap to resize panel">
+          <span class="sheet-grip" aria-hidden="true"></span>
+          <span id="sheetTitle">Panels</span>
+        </button>
         <nav id="panelTabs" role="tablist">
           <button type="button" role="tab" data-action="tab" data-tab="province">Province</button>
           <button type="button" role="tab" data-action="tab" data-tab="economy">Economy</button>

@@ -486,7 +486,7 @@ export const NATIONS = {
     'A mountain theocracy of clans that the Ottomans never fully subdued. Small, poor and fiercely independent in practice.',
     [obj('mne_hold', 'Hold Cetinje', (s, n) => own(s, n, 'cetinje'))],
     { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 200, prestige: 14 }),
-  WAL: N('Wallachia', '#2a6e9e', 'bucharest', 'Alexandru Ghica', 'Principality (Ottoman suzerainty)',
+  WAL: N('Wallachia', '#1f4e9c', 'bucharest', 'Alexandru Ghica', 'Principality (Ottoman suzerainty)',
     'Featured start. Wallachia (Țara Românească, "the Romanian Land") is a grain-rich Danubian principality under Ottoman suzerainty and Russian "protection": tribute flows to Istanbul, boyars dominate the land, and peasants owe labour dues. Your path runs through reform, union with Moldavia, independence, and eventually Transylvania, Bessarabia and Dobruja. Pronunciation: București = boo-koo-RESHT; boyar = boy-YAR.',
     [obj('wal_union', 'Unite with Moldavia: control București and Iași', (s, n) => ownsAll(s, n, ['bucharest', 'iasi'])),
      obj('wal_danube', 'Hold the Danube ports Brăila and Giurgiu', (s, n) => ownsAll(s, n, ['braila', 'giurgiu'])),
@@ -683,43 +683,52 @@ export const NATIONS = {
 };
 
 // ---- Generals (pool; later-era names included for long games) ----
-const G = (name, nation, attack, defense, trait, nations, from = 1836) => ({ name, nation, attack, defense, trait, nations: nations || [nation], from }); // from = first year assignable (Carol I was 3 in 1836)
+// Era gates (military.js): assignable only when
+//   max(from, born + 18) <= year <= died   (commanding in the death year is
+// allowed; there is no retirement age - Wellington was 67 and Radetzky 70
+// in 1836 and both historically still held high command then).
+// `from` = first year of plausible army-level command/rank, which is
+// usually later than born+18 (e.g. Carol I, b.1839, from his 1866 accession).
+const G = (name, nation, attack, defense, trait, nations, from, born, died) =>
+  ({ name, nation, attack, defense, trait, nations: nations || [nation], from: from ?? 1836, born, died });
 export const GENERALS = {
-  wellington: G('Duke of Wellington', 'GBR', 4, 6, 'Defensive master'),
-  napier: G('Charles Napier', 'GBR', 5, 3, 'Aggressive'),
-  raglan: G('Lord Raglan', 'GBR', 2, 3, 'Cautious'),
-  soult: G('Marshal Soult', 'FRA', 4, 4, 'Organizer'),
-  bugeaud: G('Thomas Bugeaud', 'FRA', 5, 4, 'Colonial warfare'),
-  macmahon: G('Patrice de MacMahon', 'FRA', 4, 3, 'Brave', null, 1855),
-  bazaine: G('Francois Bazaine', 'FRA', 2, 4, 'Entrencher', null, 1855),
-  wrangel: G('Friedrich von Wrangel', 'PRU', 4, 3, 'Cavalryman'),
-  moltke: G('Helmuth von Moltke', 'PRU', 6, 5, 'Strategist', ['PRU', 'GER'], 1857),
-  roon: G('Albrecht von Roon', 'PRU', 3, 4, 'Reformer', ['PRU', 'GER'], 1859),
-  radetzky: G('Joseph Radetzky', 'AUS', 5, 5, 'Old soldier'),
-  haynau: G('Julius von Haynau', 'AUS', 4, 2, 'Ruthless', null, 1848),
-  benedek: G('Ludwig von Benedek', 'AUS', 3, 3, 'Unlucky', null, 1859),
-  paskevich: G('Ivan Paskevich', 'RUS', 4, 4, 'Siege specialist'),
-  gorchakov: G('Mikhail Gorchakov', 'RUS', 3, 4, 'Cautious'),
-  totleben: G('Eduard Totleben', 'RUS', 2, 6, 'Fortification engineer', null, 1854),
-  skobelev: G('Mikhail Skobelev', 'RUS', 6, 3, 'White General', null, 1873),
-  omar_pasha: G('Omar Pasha', 'OTT', 5, 4, 'Reformer', null, 1853),
-  osman_pasha: G('Osman Pasha', 'OTT', 3, 6, 'Lion of Plevna', null, 1870),
-  espartero: G('Baldomero Espartero', 'SPA', 4, 3, 'Political general'),
-  narvaez: G('Ramon Narvaez', 'SPA', 3, 3, 'Iron hand'),
-  la_marmora: G('Alfonso La Marmora', 'SAR', 3, 4, 'Organizer', ['SAR', 'ITA'], 1848),
-  garibaldi: G('Giuseppe Garibaldi', 'SAR', 6, 2, 'Guerrilla hero', ['SAR', 'ITA', 'SIC', 'PAP'], 1848),
-  ibrahim_pasha: G('Ibrahim Pasha', 'EGY', 5, 4, 'Modernizer'),
-  bernadotte: G('Charles XIV John', 'SWE', 4, 4, 'Former marshal'),
-  kolokotronis: G('Theodoros Kolokotronis', 'GRE', 4, 4, 'Mountain fighter'),
-  magheru: G('Gheorghe Magheru', 'WAL', 4, 4, '1848 revolutionary', ['WAL', 'ROM'], 1848),
-  florescu: G('Ioan Emanoil Florescu', 'WAL', 3, 4, 'Army organizer', ['WAL', 'ROM'], 1859),
-  carol_i: G('Carol I', 'ROM', 4, 5, 'Soldier-king', ['ROM', 'WAL', 'MOL'], 1866),
-  averescu: G('Alexandru Averescu', 'ROM', 5, 4, 'Maneuverist', ['ROM'], 1895),
-  prezan: G('Constantin Prezan', 'ROM', 3, 5, 'Staff chief', ['ROM'], 1895),
-  grigorescu: G('Eremia Grigorescu', 'ROM', 4, 6, 'Defender of Marasesti', ['ROM'], 1895),
-  culcer: G('Ioan Culcer', 'ROM', 3, 3, 'Steady', ['ROM'], 1890),
-  leopold_bel: G('Leopold I', 'BEL', 2, 4, 'Diplomat-king'),
-  chazal: G('Pierre Chazal', 'BEL', 3, 4, 'Reformer'),
+  wellington: G('Duke of Wellington', 'GBR', 4, 6, 'Defensive master', null, 1836, 1769, 1852),
+  napier: G('Charles Napier', 'GBR', 5, 3, 'Aggressive', null, 1836, 1782, 1853),
+  raglan: G('Lord Raglan', 'GBR', 2, 3, 'Cautious', null, 1836, 1788, 1855),
+  soult: G('Marshal Soult', 'FRA', 4, 4, 'Organizer', null, 1836, 1769, 1851),
+  bugeaud: G('Thomas Bugeaud', 'FRA', 5, 4, 'Colonial warfare', null, 1836, 1784, 1849),
+  macmahon: G('Patrice de MacMahon', 'FRA', 4, 3, 'Brave', null, 1855, 1808, 1893),
+  bazaine: G('Francois Bazaine', 'FRA', 2, 4, 'Entrencher', null, 1855, 1811, 1888),
+  wrangel: G('Friedrich von Wrangel', 'PRU', 4, 3, 'Cavalryman', null, 1836, 1784, 1877),
+  moltke: G('Helmuth von Moltke', 'PRU', 6, 5, 'Strategist', ['PRU', 'GER'], 1857, 1800, 1891),
+  roon: G('Albrecht von Roon', 'PRU', 3, 4, 'Reformer', ['PRU', 'GER'], 1859, 1803, 1879),
+  radetzky: G('Joseph Radetzky', 'AUS', 5, 5, 'Old soldier', null, 1836, 1766, 1858),
+  haynau: G('Julius von Haynau', 'AUS', 4, 2, 'Ruthless', null, 1848, 1786, 1853),
+  benedek: G('Ludwig von Benedek', 'AUS', 3, 3, 'Unlucky', null, 1859, 1804, 1881),
+  paskevich: G('Ivan Paskevich', 'RUS', 4, 4, 'Siege specialist', null, 1836, 1782, 1856),
+  // Mikhail Dmitrievich Gorchakov (Crimean War commander), not his cousin
+  // Alexander the diplomat (1798-1883).
+  gorchakov: G('Mikhail Gorchakov', 'RUS', 3, 4, 'Cautious', null, 1836, 1793, 1861),
+  totleben: G('Eduard Totleben', 'RUS', 2, 6, 'Fortification engineer', null, 1854, 1818, 1884),
+  skobelev: G('Mikhail Skobelev', 'RUS', 6, 3, 'White General', null, 1873, 1843, 1882),
+  omar_pasha: G('Omar Pasha', 'OTT', 5, 4, 'Reformer', null, 1853, 1806, 1871),
+  osman_pasha: G('Osman Pasha', 'OTT', 3, 6, 'Lion of Plevna', null, 1870, 1832, 1900),
+  espartero: G('Baldomero Espartero', 'SPA', 4, 3, 'Political general', null, 1836, 1793, 1879),
+  narvaez: G('Ramon Narvaez', 'SPA', 3, 3, 'Iron hand', null, 1836, 1800, 1868),
+  la_marmora: G('Alfonso La Marmora', 'SAR', 3, 4, 'Organizer', ['SAR', 'ITA'], 1848, 1804, 1878),
+  garibaldi: G('Giuseppe Garibaldi', 'SAR', 6, 2, 'Guerrilla hero', ['SAR', 'ITA', 'SIC', 'PAP'], 1848, 1807, 1882),
+  ibrahim_pasha: G('Ibrahim Pasha', 'EGY', 5, 4, 'Modernizer', null, 1836, 1789, 1848),
+  bernadotte: G('Charles XIV John', 'SWE', 4, 4, 'Former marshal', null, 1836, 1763, 1844),
+  kolokotronis: G('Theodoros Kolokotronis', 'GRE', 4, 4, 'Mountain fighter', null, 1836, 1770, 1843),
+  magheru: G('Gheorghe Magheru', 'WAL', 4, 4, '1848 revolutionary', ['WAL', 'ROM'], 1848, 1804, 1880),
+  florescu: G('Ioan Emanoil Florescu', 'WAL', 3, 4, 'Army organizer', ['WAL', 'ROM'], 1859, 1819, 1893),
+  carol_i: G('Carol I', 'ROM', 4, 5, 'Soldier-king', ['ROM', 'WAL', 'MOL'], 1866, 1839, 1914),
+  averescu: G('Alexandru Averescu', 'ROM', 5, 4, 'Maneuverist', ['ROM'], 1895, 1859, 1938),
+  prezan: G('Constantin Prezan', 'ROM', 3, 5, 'Staff chief', ['ROM'], 1895, 1861, 1943),
+  grigorescu: G('Eremia Grigorescu', 'ROM', 4, 6, 'Defender of Marasesti', ['ROM'], 1895, 1863, 1919),
+  culcer: G('Ioan Culcer', 'ROM', 3, 3, 'Steady', ['ROM'], 1890, 1853, 1928),
+  leopold_bel: G('Leopold I', 'BEL', 2, 4, 'Diplomat-king', null, 1836, 1790, 1865),
+  chazal: G('Pierre Chazal', 'BEL', 3, 4, 'Reformer', null, 1836, 1808, 1892),
 };
 // Balkan successor formables (created via sim.formNation / events)
 NATIONS.BUL = N('Bulgaria', '#4aa83a', 'sofia', '—', 'Principality / Kingdom',

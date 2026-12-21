@@ -512,12 +512,60 @@ function removeArmy(state, army) {
   delete state.armies[army.id];
 }
 
+// Era gate for named generals: assignable only when
+//   max(from, born + 18) <= year <= died
+// Commanding in the death year is allowed; there is deliberately no
+// retirement age (Wellington, 67 in 1836, and Radetzky, 70, both held
+// high command then) - death is the hard upper bound, so Wellington
+// (1769-1852) cannot lead an army in 1890 and Carol I (b.1839) cannot
+// lead one in 1836. Missing born/died (legacy data) imposes no bound.
+export function generalEraOk(g, year) {
+  if (!g) return false;
+  if (year < (g.from || 1836)) return false;
+  if (isNum(g.born) && year < g.born + 18) return false;
+  if (isNum(g.died) && year > g.died) return false;
+  return true;
+}
+// Human-readable reason a general cannot command in `year`, or null.
+export function generalUnavailableReason(g, year) {
+  if (!g) return 'General not found.';
+  if (isNum(g.died) && year > g.died)
+    return `${g.name} died in ${g.died} and cannot command in ${year}.`;
+  if (isNum(g.born) && year < g.born + 18)
+    return `${g.name} was born in ${g.born} and is only ${Math.max(0, year - g.born)} in ${year} - too young to command (of age from ${g.born + 18}).`;
+  if (year < (g.from || 1836))
+    return `${g.name} is not yet of an age or rank to command (available from ${g.from}).`;
+  return null;
+}
+// Relieve any assigned general who is out of era (too young, not yet of
+// rank, or dead) or unknown - e.g. an old save with Carol I commanding a
+// Wallachian army in 1836, or Wellington still in post in 1853+. Called
+// from initArmies (save load / first setup) and every tickMilitary, so a
+// general who dies in post is relieved the following year at the latest.
+// Returns [{ armyId, generalId, reason }]; notifies only for the player.
+export function pruneInvalidGenerals(state) {
+  ensure(state);
+  const year = yearOf(state);
+  const pruned = [];
+  for (const army of Object.values(state.armies)) {
+    if (!army.general) continue;
+    const g = GENERALS[army.general];
+    const reason = !g ? `unknown general '${army.general}'` : generalUnavailableReason(g, year);
+    if (!reason) continue;
+    pruned.push({ armyId: army.id, generalId: army.general, reason });
+    if (army.nation === state.player && g)
+      notify(state, `${g.name} is relieved of command of ${army.name}: ${reason}`, 'military');
+    army.general = null;
+  }
+  return pruned;
+}
 export function availableGenerals(state, nationId) {
   ensure(state);
+  const year = yearOf(state);
   const assigned = new Set(Object.values(state.armies).map(a => a.general).filter(Boolean));
   return Object.entries(GENERALS)
     .filter(([id, g]) => (g.nation === nationId || (g.nations || []).includes(nationId)) && !assigned.has(id)
-      && yearOf(state) >= (g.from || 1836)) // era gate: no Carol I (b.1839) in 1836
+      && generalEraOk(g, year))
     .map(([id, g]) => ({ id, ...g }))
     .sort((a, b) => ((b.attack || 0) + (b.defense || 0)) - ((a.attack || 0) + (a.defense || 0)));
 }
@@ -529,7 +577,8 @@ export function assignGeneral(state, armyId, generalId) {
   const g = GENERALS[generalId];
   if (!g) return { ok: false, msg: 'General not found.' };
   if (g.nation && g.nation !== army.nation && !(g.nations || []).includes(army.nation)) return { ok: false, msg: `${g.name} does not serve ${nationName(state, army.nation)}.` };
-  if (yearOf(state) < (g.from || 1836)) return { ok: false, msg: `${g.name} is not yet of an age or rank to command (available from ${g.from}).` };
+  const reason = generalUnavailableReason(g, yearOf(state));
+  if (reason) return { ok: false, msg: reason };
   for (const a of Object.values(state.armies)) if (a.general === generalId && a.id !== armyId) a.general = null;
   army.general = generalId;
   return { ok: true, msg: `${g.name} takes command of ${army.name}.` };
@@ -539,7 +588,7 @@ function generalMod(state, armies, kind) {
   let best = 0, found = false;
   for (const a of armies) {
     const g = a.general && GENERALS[a.general];
-    if (!g) continue;
+    if (!g || !generalEraOk(g, yearOf(state))) continue; // dead/unborn generals give no bonus
     let v = isNum(g[kind]) ? g[kind] : 0;
     if (v > 6) v = (v - 5) * 0.6; // tolerate 0..10 stat scales
     const trait = `${g.trait || ''}`.toLowerCase();
@@ -570,7 +619,10 @@ export function targetBrigades(state, nationId) {
 export function initArmies(state) {
   ensure(state);
   state._armiesInitialized = true;
-  if (Object.keys(state.armies).length) return { armies: Object.keys(state.armies).length, fleets: Object.keys(state.fleets).length };
+  if (Object.keys(state.armies).length) {
+    pruneInvalidGenerals(state); // old saves: relieve out-of-era generals
+    return { armies: Object.keys(state.armies).length, fleets: Object.keys(state.fleets).length };
+  }
   const inf = defaultUnitType('infantry'), cav = defaultUnitType('cavalry'),
         art = defaultUnitType('artillery'), grd = defaultUnitType('guard');
   state._seededArmies ||= {};
@@ -748,7 +800,7 @@ export function mergeArmies(state, armyId, otherId) {
   if (a.province !== b.province) return { ok: false, msg: 'Armies must be in the same province to merge.' };
   if (a.inBattle || b.inBattle) return { ok: false, msg: 'Cannot merge during battle.' };
   a.brigades.push(...b.brigades);
-  if (!a.general && b.general) a.general = b.general;
+  if (!a.general && b.general && generalEraOk(GENERALS[b.general], yearOf(state))) a.general = b.general;
   a.move = null;
   removeArmy(state, b);
   return { ok: true, msg: `Merged into ${a.name} (${a.brigades.length} brigades).`, armyId: a.id };
@@ -2005,6 +2057,7 @@ function seedFormedNationArmies(state) {
 export function tickMilitary(state) {
   ensure(state);
   if (!state._armiesInitialized && !Object.keys(state.armies).length) initArmies(state);
+  pruneInvalidGenerals(state); // generals who died / are out of era lose command
   if (state.day % 30 === 0) seedFormedNationArmies(state);
   tickMovement(state);
   tickBattles(state);

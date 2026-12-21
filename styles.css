@@ -503,3 +503,210 @@ table.data tr.shortage-row{background:rgba(163,51,39,.12)}
   .romanian-word{font-size:.88rem}
   .flavor-quote{font-size:.95rem}
 }
+
+/* ---------- round 3: mobile + laptop friendly ---------- */
+/* Laptop: panel scales with window instead of fixed 392px; UI text scale. */
+#sidePanel{width:clamp(340px,31vw,432px)}
+body.ui-comfortable #panelContent{font-size:1.03rem;line-height:1.58}
+body.ui-comfortable #panelTabs button{font-size:.9rem}
+body.ui-comfortable .btn{font-size:.95rem}
+#sheetHandle{display:none}
+.top-menu-btn{display:none}
+.top-overflow-items{display:contents}
+#panelTabs{scrollbar-width:none}
+#panelTabs::-webkit-scrollbar{display:none}
+@media (max-width:1180px){
+  #sidePanel{width:348px}
+  .top-stats{gap:.55rem}
+  .top-stat.hide-narrow{display:none}
+  #mapHint{display:none}
+}
+@media (max-width:1024px){
+  #sidePanel{width:332px}
+  .top-nation{font-size:1rem}
+  .top-controls .btn{padding:.3rem .42rem}
+}
+
+/* Phone portrait/landscape + small tablets: map-first, bottom sheet. */
+@media (max-width:860px), (max-height:520px) and (pointer:coarse){
+  html,body{height:100%;overscroll-behavior:none}
+  body{font-size:16px}
+  button,.btn{min-height:44px}
+  .btn-small{min-height:44px;padding:.35rem .65rem}
+  select,input[type="text"],input[type="search"]{font-size:16px;min-height:44px}
+  input[type="range"]{height:44px}
+  .peace-goal{min-height:44px;display:flex;align-items:center}
+  .peace-goal input{width:22px;height:22px;flex:none}
+
+  /* nation select: one column, thumb-sized, safe areas */
+  #nationSelect{padding:calc(1rem + env(safe-area-inset-top)) calc(.85rem + env(safe-area-inset-right))
+    calc(2rem + env(safe-area-inset-bottom)) calc(.85rem + env(safe-area-inset-left))}
+  .select-head h1{font-size:2.35rem}
+  .select-intro{font-size:.96rem;line-height:1.5;text-align:left}
+  .select-actions .btn{flex:1;min-height:50px;font-size:1rem}
+  .nation-search{flex-direction:column;align-items:stretch;gap:.35rem}
+  .nation-search input[type="search"]{height:50px}
+  .featured-grid,.nation-grid{grid-template-columns:1fr}
+  .nation-card .card-body{padding:.9rem}
+  .card-briefing{font-size:.95rem}
+
+  /* game: map fills everything under a condensed top bar */
+  #gameScreen{height:100dvh}
+  #topbar{
+    flex-wrap:wrap;gap:.25rem .5rem;row-gap:.2rem;
+    padding:calc(.3rem + env(safe-area-inset-top)) calc(.55rem + env(safe-area-inset-right))
+      .35rem calc(.55rem + env(safe-area-inset-left));
+  }
+  .flag-chip{width:22px;height:16px}
+  .top-nation{font-size:1rem;max-width:32vw;overflow:hidden;text-overflow:ellipsis}
+  .top-date{font-size:.85rem}
+  .top-stats{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+    gap:.8rem;padding-bottom:.1rem;-webkit-overflow-scrolling:touch}
+  .top-stats::-webkit-scrollbar{display:none}
+  .top-stat{font-size:.8rem}
+  .top-controls{margin-left:auto;flex-wrap:nowrap;gap:.25rem}
+  .top-controls .btn{min-height:44px;padding:.3rem .5rem;font-size:.85rem}
+  .speed-group .btn{min-width:2.35rem;padding:.3rem .3rem}
+  .top-menu-btn{display:inline-block;min-width:44px;font-size:1.05rem}
+  .top-overflow-items{
+    display:none;position:fixed;z-index:120;
+    top:calc(3.4rem + env(safe-area-inset-top));right:calc(.5rem + env(safe-area-inset-right));
+    flex-direction:column;gap:.3rem;padding:.5rem;min-width:210px;
+    background:linear-gradient(180deg,#3a2d1e,#2b2118);border:1px solid var(--gold);
+    border-radius:8px;box-shadow:var(--shadow);
+  }
+  body.top-menu-open .top-overflow-items{display:flex}
+  .top-overflow-items .btn{width:100%;text-align:left;min-height:48px}
+  #warBanner{font-size:.82rem;padding:.3rem .6rem;max-height:5.2rem;overflow-y:auto}
+  #warBanner .btn{min-height:44px}
+
+  #layout{position:relative;flex-direction:row}
+  #mapWrap{position:absolute;inset:0;min-height:0}
+  #map{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  #mapModes,#regionJumps{
+    max-width:calc(100% - 4.4rem);flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;left:calc(.45rem + env(safe-area-inset-left));
+  }
+  #mapModes::-webkit-scrollbar,#regionJumps::-webkit-scrollbar{display:none}
+  #mapModes{top:.45rem}
+  #regionJumps{top:3.55rem;bottom:auto}
+  .mode-btn,#regionJumps button{min-height:44px;padding:.45rem .7rem;font-size:.85rem;flex:none}
+  #zoomControls{right:calc(.45rem + env(safe-area-inset-right));top:.45rem}
+  #zoomControls button{width:48px;height:48px;font-size:1.2rem}
+  #mapLegend,#mapHint{display:none}
+  #moveHint{top:6.9rem;font-size:.88rem;padding:.55rem 1rem;max-width:94vw;white-space:normal;text-align:center}
+
+  /* bottom sheet: peek (handle+tabs) / half / full, drag or tap handle */
+  #sidePanel{
+    --sheet-h:118px;
+    position:absolute;left:0;right:0;bottom:0;top:auto;width:100%;max-height:none;
+    height:calc(var(--sheet-h) + env(safe-area-inset-bottom));
+    border-left:0;border-top:2px solid var(--panel-edge);border-radius:14px 14px 0 0;
+    box-shadow:0 -6px 22px rgba(43,33,24,.4);z-index:40;
+    transition:height .22s ease;
+  }
+  body.sheet-half #sidePanel{--sheet-h:48dvh}
+  body.sheet-full #sidePanel{--sheet-h:86dvh}
+  body.sheet-dragging #sidePanel{transition:none}
+  #sheetHandle{
+    display:flex;align-items:center;justify-content:center;gap:.6rem;flex:none;
+    min-height:44px;width:100%;background:transparent;border:0;color:var(--ink-soft);
+    font-variant:small-caps;letter-spacing:.05em;font-size:.9rem;touch-action:none;
+    padding:.2rem 1rem 0;
+  }
+  .sheet-grip{width:52px;height:5px;border-radius:99px;background:var(--panel-edge);flex:none}
+  #panelTabs{flex-wrap:nowrap;overflow-x:auto;padding:.15rem .4rem 0;-webkit-overflow-scrolling:touch}
+  #panelTabs button{flex:none;min-height:44px;padding:.45rem .65rem;font-size:.88rem}
+  #collapseBtn{display:none}
+  #panelContent{
+    font-size:.97rem;line-height:1.55;padding:.8rem .9rem calc(1.6rem + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  }
+  #expandBtn{
+    top:auto;bottom:calc(1rem + env(safe-area-inset-bottom));right:0;z-index:41;
+    min-height:52px;padding:.6rem .9rem;font-size:1rem;border-radius:8px 0 0 8px;
+  }
+  table.data{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;
+    font-size:.86rem}
+  table.data thead,table.data tbody{display:table;width:100%;min-width:340px}
+  .bar-row{grid-template-columns:96px 1fr 50px}
+  .form-grid{grid-template-columns:1fr}
+  .btn-row .btn{flex:1 1 auto}
+  .inspect-bar select{min-height:48px}
+
+  #outliner,#historyWatch{
+    width:min(302px,86vw);max-height:42dvh;font-size:.84rem;
+    bottom:calc(var(--sheet-h,118px) + 3.2rem);top:auto;
+  }
+  body.sheet-half #outliner,body.sheet-half #historyWatch,
+  body.sheet-full #outliner,body.sheet-full #historyWatch{bottom:calc(48dvh + .6rem)}
+  #outliner{left:calc(.45rem + env(safe-area-inset-left))}
+  #historyWatch{right:calc(.45rem + env(safe-area-inset-right))}
+  .outliner-row{min-height:44px;align-items:center}
+  #battleCard{
+    left:.5rem;right:.5rem;width:auto;bottom:calc(var(--sheet-h,118px) + 3.4rem);
+    max-height:44dvh;overflow-y:auto;font-size:.94rem;
+  }
+  body.sheet-half #battleCard,body.sheet-full #battleCard{bottom:calc(48dvh + .6rem)}
+  #toasts{bottom:calc(var(--sheet-h,118px) + 1rem);width:min(560px,94vw)}
+  body.sheet-half #toasts,body.sheet-full #toasts{bottom:calc(48dvh + .8rem)}
+
+  /* modals become bottom sheets; choices are big tap targets */
+  #modalOverlay{padding:0;align-items:flex-end}
+  .modal{
+    max-width:none;max-height:92dvh;border-radius:14px 14px 0 0;border-bottom:0;
+    padding:1.1rem 1.05rem calc(1.2rem + env(safe-area-inset-bottom));font-size:1rem;
+    -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  }
+  .modal h2{font-size:1.35rem}
+  .modal .choice-btn{min-height:56px;padding:.75rem .9rem}
+  .modal .btn{min-height:50px}
+}
+/* Landscape phones: short viewport, keep top bar to one compact row. */
+@media (max-height:520px) and (pointer:coarse){
+  #topbar{flex-wrap:nowrap}
+  .top-stats{order:0;flex-basis:auto;max-width:26vw}
+  .top-stats .top-stat:not(:first-child){display:none}
+  body.sheet-half #sidePanel{--sheet-h:64dvh}
+  body.sheet-full #sidePanel{--sheet-h:94dvh}
+  #regionJumps{top:auto;bottom:calc(var(--sheet-h,118px) + .5rem)}
+  #moveHint{top:.5rem}
+  .modal{max-height:96dvh}
+}
+/* Any touch device: comfortable targets even on tablet/desktop touch. */
+@media (pointer:coarse){
+  .mode-btn,#regionJumps button{min-height:44px}
+  #panelTabs button{min-height:44px}
+  .outliner-row{min-height:44px}
+}
+.army-counter .army-hit{stroke:none;pointer-events:all}
+
+/* Round 3 fixes from first screenshot pass */
+#sidePanel { overflow: hidden; }
+#panelTabs { flex: none; }
+#panelContent { flex: 1 1 auto; min-height: 0; }
+@media (max-width: 860px), (max-height: 520px) and (pointer: coarse) {
+  #sidePanel { --sheet-h: 102px; }
+  #toasts { bottom: calc(102px + env(safe-area-inset-bottom) + 76px); }
+  body.sheet-half #toasts { bottom: calc(48dvh + 76px); }
+  body.sheet-full #toasts { bottom: calc(86dvh + 10px); }
+  .hw-head { padding: 2px 4px 2px 10px; }
+}
+@media (max-height: 520px) and (pointer: coarse) {
+  #regionJumps { bottom: auto; top: 118px; }
+  #toasts { bottom: calc(102px + env(safe-area-inset-bottom) + 64px); }
+}
+
+/* Round 3 map/UI audit fixes */
+#map.zoom-world:not([data-mode="military"]) .army-counter.foreign { display: none; }
+.terrain-relief { opacity: .32; }
+.terrain-relief.hills { opacity: .18; }
+#map[data-mode="terrain"] .terrain-relief { opacity: .55; }
+#map[data-mode="terrain"] .terrain-relief.hills { opacity: .3; }
+.outliner-row { flex-wrap: wrap; }
+.outliner-row .muted { white-space: normal; text-align: left; }
+#toasts { bottom: 2.7rem; pointer-events: none; }
+@media (max-width: 860px), (max-height: 520px) and (pointer: coarse) {
+  body.sheet-half #outliner, body.sheet-full #outliner,
+  body.sheet-half #historyWatch, body.sheet-full #historyWatch { display: none !important; }
+}
