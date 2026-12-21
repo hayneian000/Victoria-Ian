@@ -1,0 +1,3209 @@
+// Victoria-Ian UI: map rendering, panels, game loop, modals.
+// Codes against docs/SPEC.md APIs. Every optional API is typeof-guarded so a
+// missing/renamed function degrades to a toast instead of a hard crash.
+// No DOM access at module top level: importing this file in Node is safe.
+
+const SAVE_KEY = 'victoria-ian-save';
+const SPEED_DAYS_PER_SEC = [0, 2, 5, 10, 18, 30]; // index = speed 0..5
+const FEATURED = ['WAL', 'MOL'];
+// 1836 flavour majors: the European powers plus USA/QIN/JPN. Formables
+// (GER/ITA/ROM/...) are never listed here; they appear only once alive.
+const GREAT_POWERS = ['GBR', 'FRA', 'PRU', 'AUS', 'RUS', 'OTT', 'SPA', 'USA', 'QIN', 'JPN'];
+const MAJOR_CAPITAL_NATIONS = new Set([...GREAT_POWERS, 'WAL', 'MOL', 'BRA', 'MEX', 'EGY', 'ETH', 'IRN']);
+// Nation-select region buckets. Unknown ids fall back to capital lon/lat.
+const REGION_NATIONS = {
+  americas: new Set(['USA', 'MEX', 'TEX', 'BRA', 'ARG', 'CHL', 'PER', 'BOL', 'PRY', 'URY', 'COL', 'VEN', 'ECU', 'CAN', 'CSA', 'GTM', 'CRI', 'NIC', 'HND', 'SLV', 'DOM', 'HTI', 'CUB', 'PRG']),
+  asia: new Set(['QIN', 'JPN', 'IND', 'PRI', 'SIA', 'IRN', 'AFG', 'KOR', 'VIE', 'BUR', 'NPL', 'BTN', 'TIB', 'MNG', 'KHM', 'LAO', 'MYS', 'IDN', 'PHL', 'LKA', 'BKH', 'KHI']),
+  africa: new Set(['ETH', 'ZUL', 'TRV', 'MOR', 'SOK', 'LBR', 'EGY', 'TUN', 'ALG', 'LBY', 'SDN', 'OMA', 'SAU', 'YEM', 'IRQ', 'SYR', 'JOR', 'LEB', 'ISR', 'PAL', 'KUW', 'QAT', 'BHR', 'UAE', 'MAD', 'MOZ', 'AGO', 'ZAN', 'MLI', 'NGR', 'GHA', 'SEN', 'CIV', 'CMR', 'CON', 'KEN', 'UGA', 'TZA', 'RWA', 'BDI', 'SOM', 'ERI', 'DJI', 'BEN', 'BFA', 'NER', 'TCD', 'CAF', 'GAB', 'ZMB', 'ZWE', 'BWA', 'NAM', 'SWZ', 'LSO', 'MWI', 'MRT', 'GIN', 'SLE', 'TGO']),
+  europe: new Set(['GBR', 'FRA', 'PRU', 'AUS', 'RUS', 'OTT', 'SPA', 'POR', 'NLD', 'BEL', 'SWE', 'DEN', 'SWI', 'SAR', 'SIC', 'PAP', 'TUS', 'BAV', 'SAX', 'HAN', 'WUR', 'GRE', 'SRB', 'MNE', 'WAL', 'MOL', 'NOR', 'FIN', 'POL', 'LUX', 'AND', 'MON', 'LIE', 'SMR', 'CYP', 'MLT', 'ISL', 'IRE', 'CRO', 'BIH', 'SVK', 'CZE', 'HUN', 'UKR', 'BLR', 'LTU', 'LVA', 'EST', 'GEO', 'ARM', 'AZE']),
+};
+// Never offered at nation select: uncolonized peoples + formables, unless
+// one is actually alive with land in a loaded game.
+const UNPLAYABLE_NATIONS = new Set(['UNC', 'CSA', 'TPG', 'MAH', 'ROM', 'GER', 'ITA', 'BUL', 'ALB']);
+/* World map space: 1800x900, x=(lon+168)/360*1800, y=(72-lat)/135*900.
+   (lon -168..192, lat 72..-63; the Americas sit left, Asia right.) */
+const MAP_W = 1800; const MAP_H = 900;
+const MIN_ZOOM = 0.55; const MAX_ZOOM = 32;
+const lonToX = (lon) => (lon + 168) / 360 * MAP_W;
+const latToY = (lat) => (72 - lat) / 135 * MAP_H;
+const xToLon = (x) => x / MAP_W * 360 - 168;
+const yToLat = (y) => 72 - y / MAP_H * 135;
+// Region jump boxes in lon/lat; converted through the projection above.
+const REGION_BOXES = {
+  world: { lon: [-168, 192], lat: [-63, 72], label: 'World' },
+  romania: { lon: [19, 31], lat: [42.3, 49.8], label: 'Romania' },
+  europe: { lon: [-13, 46], lat: [34, 71], label: 'Europe' },
+  americas: { lon: [-170, -32], lat: [-42, 68], label: 'Americas' },
+  asia: { lon: [42, 182], lat: [-12, 72], label: 'Asia' },
+  africa: { lon: [-20, 56], lat: [-36, 38], label: 'Africa' },
+};
+const ROMANIAN_OWNERS = new Set(['WAL', 'MOL', 'ROM']);
+const PROFESSION_COLORS = {
+  farmers: '#8aa653', laborers: '#b08954', craftsmen: '#c97b3f', clerks: '#5b7fa6',
+  capitalists: '#8e5aa8', aristocrats: '#a8432f', bureaucrats: '#4a7a8c',
+  soldiers: '#6b4e2e', clergy: '#d9c26a', slaves: '#555555',
+};
+const CULTURE_COLORS = {
+  romanian: '#2e6fb0', hungarian: '#4a8c4a', german_saxon: '#8c8c8c', german: '#7a7a7a',
+  szekler: '#6aa84f', jewish: '#c9a227', roma: '#a86a9e', ukrainian: '#d9b83f',
+  bulgarian: '#3f8c6a', turkish: '#a8432f', greek: '#3f6fb0', serbian: '#7a3f8c',
+  polish: '#c04a6a', russian: '#5a8c5a', french: '#3f4a9e', italian: '#2e8c5a',
+  spanish: '#c98a2e', british: '#9e2e3f', dutch: '#e07b2e', swedish: '#2e6a9e',
+  austrian: '#b0a08c', czech: '#8c6a4a', croatian: '#6a4a8c', slovak: '#9e8c4a',
+  american: '#3f5a9e', mexican: '#2e7a4a', brazilian: '#3a9e5a', argentine: '#6ab0d8',
+  chilean: '#a83a3a', peruvian: '#c04a3a', colombian: '#d8b83f', venezuelan: '#7a3a8c',
+  canadian: '#b03a3a', texan: '#8c5a2e', chinese: '#c9a227', han: '#c9a227', manchu: '#7a6a3a',
+  japanese: '#b03a4a', korean: '#4a7ab0', indian: '#e07b2e', sikh: '#e09a2e', bengali: '#4a9e6a',
+  persian: '#2e8c7a', afghan: '#5a7a4a', siamese: '#c95a7a', thai: '#c95a7a', vietnamese: '#8c9e3a',
+  burmese: '#a86a3a', arab: '#c9b078', egyptian: '#b08c4a', ethiopian: '#4a8c4a', amhara: '#5a9e5a',
+  zulu: '#6a4a2e', sokoto: '#3a6a5a', moroccan: '#a83a2e', native_american: '#9e6a3a',
+  indigenous: '#8c7a5a', african: '#7a5a3a', maori: '#3a7a6a', aboriginal: '#a85a2e',
+  portuguese: '#3a7a5a', norwegian: '#3a5a8c', danish: '#b04a4a', finnish: '#5a8ab0',
+};
+const TERRAIN_COLORS = {
+  plains: '#cfe0a8', farmland: '#d8e2a0', hills: '#c9b078', mountains: '#9a8a7a',
+  forest: '#7fa86a', marsh: '#9ab8a0', desert: '#e6d29a', steppe: '#dcc98f',
+  coast: '#bcd8c8', urban: '#c8a888', jungle: '#4a7a44', tundra: '#c8d0c0',
+  savanna: '#dcc27a', rainforest: '#3f7a4a', wetlands: '#8ab8a0', highlands: '#b8a078',
+};
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/* ---------------- generic helpers ---------------- */
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+export const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+export function fmt(v, digits = 0) {
+  if (!isNum(v)) return '—';
+  return v.toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+export function fmtSigned(v, digits = 0) {
+  if (!isNum(v)) return '—';
+  return (v > 0 ? '+' : '') + fmt(v, digits);
+}
+// Values that may be 0..1 or 0..100 depending on module -> percent 0..100.
+export const pct = (v) => (!isNum(v) ? 0 : clamp(Math.abs(v) <= 1.5 ? v * 100 : v, 0, 100));
+export const titleCase = (s) => String(s || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+// Normalize object-map or array collections to [id, value] pairs.
+export function entriesOf(coll) {
+  if (!coll) return [];
+  if (Array.isArray(coll)) return coll.map((v, i) => [String(v?.id ?? i), v]);
+  if (typeof coll === 'object') return Object.entries(coll);
+  return [];
+}
+export function getOf(coll, id) {
+  if (!coll || id == null) return undefined;
+  if (Array.isArray(coll)) return coll.find((v) => v && String(v.id) === String(id));
+  return coll[id];
+}
+function shade(hex, f) { // f<1 darker, >1 lighter
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return hex || '#b8a888';
+  const n = parseInt(m[1], 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+    .map((c) => clamp(Math.round(f < 1 ? c * f : c + (255 - c) * (f - 1)), 0, 255));
+  return '#' + ch.map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+function scaleColor(v, lo, hi, cLo, cHi) { // log-ish interpolation between two hex colors
+  const t = clamp((Math.log1p(Math.max(0, v)) - Math.log1p(lo)) /
+    Math.max(0.001, Math.log1p(hi) - Math.log1p(lo)), 0, 1);
+  const parse = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const a = parse(cLo); const b = parse(cHi);
+  return '#' + a.map((c, i) => Math.round(c + (b[i] - c) * t).toString(16).padStart(2, '0')).join('');
+}
+
+/* ---------------- UI state ---------------- */
+const G = {
+  api: null, state: null, paused: true, speed: 2,
+  selectedProvince: null, selectedArmy: null, selectedBattle: null,
+  mapMode: 'political', activeTab: 'province', moveMode: false,
+  view: { x: 0, y: 0, k: 1 }, gdpHistory: [], knownWarIds: new Set(),
+  modalOpen: false, gameOverShown: false, tickAcc: 0, lastMapRender: 0,
+  lastPanelRender: 0, panelDirty: true, diplomacyTarget: null, warGoalType: 'annex_state',
+  warGoalState: '', tradeForm: { good: '', partner: '', importing: true },
+  provEls: new Map(), // provinceId -> {poly, overlay, label}
+  drag: null, loopTimer: null, warnedNoEngine: false,
+  inspectedNation: null, historyCollapsed: false, lastHistoryRender: 0,
+  lastLogCount: 0, gdpNation: null, nationSearch: '', activeRegion: null,
+  viewAnim: null, lastZoomK: 0, armySig: '', battleSig: '', legendMode: null,
+  peaceSelection: {}, outlinerCollapsed: false, lastOutlinerRender: 0, outlinerSig: '',
+  provCache: null, provCacheKey: '', defCache: null, defCacheSrc: null,
+};
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
+
+/* ---------------- data accessors (defensive) ---------------- */
+const data = () => G.api?.data || {};
+const sim = () => G.api?.sim || {};
+const mil = () => G.api?.military || {};
+const ev = () => G.api?.events || {};
+const diplo = () => G.api?.diplomacy || {};
+const nationDef = (id) => getOf(data().NATIONS, id) || {};
+const nationState = (id) => (G.state ? getOf(G.state.nations, id) : undefined) || {};
+const nationName = (id) => nationState(id).name || nationDef(id).name || id || '—';
+const nationColor = (id) => nationState(id).color || nationDef(id).color || '#b8a888';
+function provinceDefs() {
+  const src = data().PROVINCES;
+  if (G.defCache && G.defCacheSrc === src) return G.defCache;
+  G.defCache = entriesOf(src).map(([id, p]) => ({ id, ...p }));
+  G.defCacheSrc = src;
+  return G.defCache;
+}
+const provinceDef = (id) => getOf(data().PROVINCE_BY_ID, id) || getOf(data().PROVINCES, id) || {};
+function provinceState(id) { return (G.state ? getOf(G.state.provinces, id) : undefined) || {}; }
+// Merged view: static def under live state.
+function prov(id) {
+  const d = provinceDef(id); const s = provinceState(id);
+  return { ...d, ...s, id: String(id), owner: s.owner || d.owner1836 || d.owner,
+    controller: s.controller || s.owner || d.owner1836 || d.owner,
+    x: isNum(s.x) ? s.x : d.x, y: isNum(s.y) ? s.y : d.y,
+    name: s.name || d.name || String(id) };
+}
+function invalidateProvCache() { G.provCache = null; G.provCacheKey = ''; }
+// Merged province list, cached per state/day (owners & pops move weekly;
+// refreshAll/tickDays invalidate explicitly so actions show immediately).
+function allProvinces() {
+  const key = G.state ? `${G.state.day ?? 0}|${G.state.date?.y}-${G.state.date?.m}-${G.state.date?.d}` : 'defs';
+  if (G.provCache && G.provCacheKey === key && G.provCacheState === G.state) return G.provCache;
+  const ids = new Set(provinceDefs().map((p) => String(p.id)));
+  if (G.state) for (const [id] of entriesOf(G.state.provinces)) ids.add(String(id));
+  G.provCache = [...ids].map(prov).filter((p) => isNum(p.x) && isNum(p.y));
+  G.provCacheKey = key; G.provCacheState = G.state;
+  return G.provCache;
+}
+function provincesOfNation(nationId) {
+  if (G.state && typeof sim().provincesOf === 'function') {
+    try {
+      const r = sim().provincesOf(G.state, nationId);
+      if (Array.isArray(r) && r.length) return r.map((p) => (typeof p === 'string' ? prov(p) : prov(p.id)));
+    } catch { /* fall through */ }
+  }
+  return allProvinces().filter((p) => p.owner === nationId);
+}
+function armiesList() { return G.state ? entriesOf(G.state.armies).map(([id, a]) => ({ id, ...a })) : []; }
+function fleetsList() { return G.state ? entriesOf(G.state.fleets).map(([id, f]) => ({ id, ...f })) : []; }
+function warsList() { return G.state && Array.isArray(G.state.wars) ? G.state.wars : []; }
+function battlesList() { return G.state ? entriesOf(G.state.battles).map(([id, b]) => ({ id, ...b })) : []; }
+function cultureShares(p) {
+  if (p.cultures && typeof p.cultures === 'object' && Object.keys(p.cultures).length) return p.cultures;
+  if (p.culture) return { [p.culture]: 1 };
+  return {};
+}
+function majorityCulture(p) {
+  const s = cultureShares(p);
+  let best = null; let bestV = -1;
+  for (const [k, v] of Object.entries(s)) if (isNum(v) && v > bestV) { best = k; bestV = v; }
+  return best;
+}
+function isRomanianProvince(p) {
+  if (ROMANIAN_OWNERS.has(p.owner) || p.romanian || p.region === 'romania') return true;
+  const share = cultureShares(p).romanian;
+  return isNum(share) && share >= 0.25;
+}
+function buildingLevels(p) {
+  return Object.values(p.buildings || {}).reduce((sum, b) => sum + (isNum(b?.level) ? b.level : 0), 0);
+}
+function fallbackStats(nationId) {
+  const provs = G.state ? provincesOfNation(nationId)
+    : provinceDefs().filter((p) => (p.owner1836 || p.owner) === nationId);
+  const n = nationState(nationId); const d = nationDef(nationId);
+  const pop = provs.reduce((s, p) => s + (isNum(p.pop) ? p.pop : 0), 0);
+  const industry = provs.reduce((s, p) => s + buildingLevels(p), 0);
+  const brigades = armiesList().filter((a) => a.nation === nationId)
+    .reduce((s, a) => s + (a.brigades?.length || 0), 0);
+  const prestige = isNum(n.prestige) ? n.prestige : (isNum(d.prestige) ? d.prestige : 0);
+  return {
+    id: nationId, name: nationName(nationId), pop,
+    gdp: isNum(n.gdp) ? n.gdp : Math.round(pop * 0.6 + industry * 40),
+    treasury: isNum(n.treasury) ? n.treasury : (d.treasury ?? 0),
+    weeklyBalance: isNum(n.weeklyBalance) ? n.weeklyBalance : 0,
+    prestige, militaryScore: brigades * 3, industryScore: industry * 2,
+    totalScore: prestige + industry * 2 + brigades * 3,
+    sol: isNum(n.solAvg) ? n.solAvg : 10, radicals: isNum(n.radicals) ? n.radicals : 0,
+    literacy: isNum(n.literacy) ? n.literacy : 0, provinces: provs.length, brigades, industry,
+  };
+}
+function stats(nationId) {
+  if (G.state && typeof sim().nationStats === 'function') {
+    try {
+      const s = sim().nationStats(G.state, nationId);
+      if (s && typeof s === 'object') return { ...fallbackStats(nationId), ...s, id: nationId };
+    } catch { /* fallback below */ }
+  }
+  return fallbackStats(nationId);
+}
+function rankings() {
+  if (G.state && typeof sim().rankings === 'function') {
+    try {
+      const r = sim().rankings(G.state);
+      if (Array.isArray(r) && r.length) {
+        return r.map((s, i) => ({ ...fallbackStats(s.id || s.nation), ...s, id: s.id || s.nation, rank: s.rank || i + 1 }))
+          .filter((row) => row.id !== 'UNC' && row.provinces > 0)
+          .map((row, i) => ({ ...row, rank: i + 1 }));
+      }
+    } catch { /* fallback below */ }
+  }
+  const ids = entriesOf(data().NATIONS).map(([id]) => id)
+    .filter((id) => id !== 'UNC' && (!G.state || nationState(id).alive !== false));
+  return ids.map((id) => stats(id)).filter((row) => row.provinces > 0)
+    .sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0))
+    .map((s, i) => ({ ...s, rank: i + 1 }));
+}
+function dateText() {
+  if (!G.state) return '1 January 1836';
+  if (typeof sim().dateString === 'function') {
+    try { const s = sim().dateString(G.state); if (s) return String(s); } catch { /* fallback */ }
+  }
+  const d = G.state.date || { y: 1836, m: 1, d: 1 };
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December'];
+  return `${d.d} ${months[clamp((d.m || 1) - 1, 0, 11)]} ${d.y}`;
+}
+function relation(a, b) {
+  const r = G.state?.relations || {};
+  const v = r[`${a}|${b}`] ?? r[`${b}|${a}`];
+  return isNum(v) ? v : 0;
+}
+function atWarWith(a, b) {
+  if (typeof mil().atWar === 'function') {
+    try { return !!mil().atWar(G.state, a, b); } catch { /* fallback */ }
+  }
+  return warsList().some((w) =>
+    (w.attackers?.includes(a) && w.defenders?.includes(b)) ||
+    (w.attackers?.includes(b) && w.defenders?.includes(a)));
+}
+
+
+/* ---------------- world systems: colonization / slavery / migration / Suez
+   All shapes are probed defensively: the sim may expose these as state
+   fields (state.suezOpen, state.migrationStats, province.colonization...),
+   per-nation fields, or API functions. Missing data renders as a muted
+   "not yet" note, never a crash. */
+function isUncolonized(p) {
+  if (!p) return false;
+  return p.owner === 'UNC' || p.uncolonized === true || p.colonizable === true ||
+    nationDef(p.owner).uncolonized === true;
+}
+function colonizationEntry(provinceId) {
+  // Find an in-progress colonization of this province, wherever it lives.
+  const pools = [G.state?.colonizationQueue, G.state?.colonies, G.state?.colonization,
+    nationState(focusNation()).colonizationQueue, nationState(focusNation()).colonies];
+  for (const pool of pools) {
+    for (const [, e] of entriesOf(pool)) {
+      if (e && String(e.province ?? e.provinceId ?? e.target ?? '') === String(provinceId)) return e;
+    }
+  }
+  const p = prov(provinceId);
+  if (p.colonization && typeof p.colonization === 'object') return p.colonization;
+  if (p.colony && typeof p.colony === 'object') return p.colony;
+  return null;
+}
+function colonizationInfo(p) {
+  const entry = colonizationEntry(p.id);
+  const player = focusNation();
+  let cost = entry?.cost ?? p.colonizationCost ?? p.colonyCost;
+  let resistance = entry?.resistance ?? p.nativeResistance ?? p.resistance ?? p.colonizationResistance;
+  for (const [fn, set] of [[sim().colonizationCost, (v) => { cost = v; }],
+    [sim().colonizationResistance, (v) => { resistance = v; }]]) {
+    if (typeof fn === 'function') {
+      try { const v = fn(G.state, player, p.id); if (isNum(v)) set(v); } catch { /* keep field value */ }
+    }
+  }
+  let progress = entry?.progress;
+  if (isNum(progress) && isNum(entry?.months) && entry.months > 0) progress /= entry.months;
+  else if (isNum(progress) && isNum(entry?.cost) && entry.cost > 0 && progress > 1.5) progress /= entry.cost;
+  if (!isNum(cost) && isUncolonized(p)) {
+    cost = Math.round(160 + (p.pop || 0) * 0.09 + (resistance ?? p.resistance ?? 30) * 3.2);
+  }
+  return { entry, cost: isNum(cost) ? cost : null,
+    resistance: isNum(resistance) ? resistance : null,
+    progress: isNum(progress) ? clamp(progress <= 1.5 ? progress : progress / 100, 0, 1) : null,
+    by: entry?.nation || entry?.owner || entry?.colonizer || null };
+}
+function slaveryInfo(nationId) {
+  const n = nationState(nationId);
+  const group = getOf(data().LAW_GROUPS, 'slavery');
+  const lawId = n.laws?.slavery || n.slaveryLaw || nationDef(nationId).startingLaws?.slavery || null;
+  const laws = Array.isArray(group?.laws) ? group.laws : entriesOf(group?.laws).map(([id, l]) => ({ id, ...l }));
+  const law = laws.find((l) => String(l.id) === String(lawId));
+  let slaves = 0; let pop = 0;
+  for (const prov2 of provincesOfNation(nationId)) {
+    pop += isNum(prov2.pop) ? prov2.pop : 0;
+    slaves += isNum(prov2.professions?.slaves) ? prov2.professions.slaves : 0;
+  }
+  const abolished = !!lawId && /abol|free|no[_-]?slav|emancipat/i.test(String(lawId)) &&
+    (pop === 0 || slaves / pop < 0.02);
+  return { lawId, lawName: law?.name || (lawId ? titleCase(lawId) : null),
+    hasLawData: !!group || !!lawId, slaves, pop,
+    slaveShare: pop > 0 ? slaves / pop : 0, abolished };
+}
+function migrationInfo(nationId) {
+  const statsObj = (G.state && (G.state.migrationStats || G.state.migration)) || {};
+  const per = (statsObj.byNation && statsObj.byNation[nationId]) || statsObj[nationId] ||
+    (statsObj.byDestination || statsObj.bySource
+      ? { immigrants: statsObj.byDestination?.[nationId] || 0,
+          emigrants: statsObj.bySource?.[nationId] || 0 } : null) ||
+    nationState(nationId).migration || nationState(nationId).migrationStats || {};
+  const imm = isNum(per.immigrants) ? per.immigrants : isNum(per.in) ? per.in : isNum(per.inflow) ? per.inflow : null;
+  const emi = isNum(per.emigrants) ? per.emigrants : isNum(per.out) ? per.out : isNum(per.outflow) ? per.outflow : null;
+  const net = isNum(per.net) ? per.net : (imm != null && emi != null ? imm - emi : null);
+  // Top destinations: explicit list, else derive from byNation nets / flows.
+  let tops = [];
+  const rawTops = statsObj.topDestinations || statsObj.destinations || statsObj.byDestination;
+  if (Array.isArray(rawTops)) {
+    tops = rawTops.map((t) => (typeof t === 'string'
+      ? { id: t, amount: null }
+      : { id: t.nation || t.id || t.destination || t.to,
+          amount: isNum(t.amount) ? t.amount : isNum(t.net) ? t.net : isNum(t.immigrants) ? t.immigrants : isNum(t.in) ? t.in : null }))
+      .filter((t) => t.id);
+  } else if (rawTops && typeof rawTops === 'object') {
+    tops = Object.entries(rawTops).map(([id, amount]) => ({ id, amount: isNum(amount) ? amount : null }));
+  }
+  if (!tops.length && statsObj.byNation) {
+    tops = Object.entries(statsObj.byNation).map(([id, v]) => ({
+      id, amount: isNum(v?.net) ? v.net : (isNum(v?.in) && isNum(v?.out) ? v.in - v.out : v?.in ?? null),
+    })).filter((t) => isNum(t.amount));
+  }
+  if (!tops.length && Array.isArray(statsObj.flows)) {
+    const agg = {};
+    for (const f of statsObj.flows) {
+      const to = f.to || f.destination || f.nation;
+      if (to && isNum(f.amount)) agg[to] = (agg[to] || 0) + f.amount;
+    }
+    tops = Object.entries(agg).map(([id, amount]) => ({ id, amount }));
+  }
+  tops = tops.filter((t) => t.id !== 'UNC').sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1)).slice(0, 5);
+  let total = isNum(statsObj.totalImmigrants) ? statsObj.totalImmigrants
+    : isNum(statsObj.total) ? statsObj.total
+    : isNum(statsObj.totalMoved) ? statsObj.totalMoved
+    : isNum(statsObj.volume) ? statsObj.volume : null;
+  if (total == null && statsObj.byNation) {
+    const pos = Object.values(statsObj.byNation)
+      .reduce((sum, v) => sum + Math.max(0, isNum(v?.net) ? v.net : 0), 0);
+    if (pos > 0) total = pos;
+  }
+  return { hasData: !!(G.state && (G.state.migrationStats || G.state.migration ||
+      nationState(nationId).migration || nationState(nationId).migrationStats)),
+    immigrants: imm, emigrants: emi, net, topDestinations: tops, total };
+}
+function suezInfo() {
+  const st = G.state || {};
+  const proj = (Array.isArray(st.megaprojects)
+      ? st.megaprojects.find((m) => m.id === 'suez') : null) ||
+    (st.megaprojects && (st.megaprojects.suez || st.megaprojects.SUEZ)) ||
+    (st.suez && typeof st.suez === 'object' ? st.suez : null) || st.suezProject || {};
+  const open = st.suezOpen === true || proj.open === true || proj.complete === true ||
+    proj.status === 'open' || proj.status === 'complete';
+  const owner = st.suezOwner || proj.owner || proj.builder || proj.nation ||
+    (open ? provinceState('suez').owner : null) || null;
+  let progress = isNum(proj.progress) ? proj.progress : null;
+  if (isNum(progress) && isNum(proj.months) && proj.months > 0) progress /= proj.months;
+  else if (isNum(progress) && isNum(proj.cost) && proj.cost > 0 && progress > 1.5) progress /= proj.cost;
+  if (isNum(progress)) progress = clamp(progress <= 1.5 ? progress : progress / 100, 0, 1);
+  return { open, owner, progress,
+    building: !open && (progress != null && progress > 0 || proj.status === 'building' || !!owner),
+    hasData: 'suezOpen' in st || !!st.suez || !!st.megaprojects || !!st.suezProject };
+}
+function eventFiredMatching(re) {
+  const fired = Array.isArray(G.state?.firedEvents) ? G.state.firedEvents : [];
+  if (fired.some((id) => re.test(String(id)))) return true;
+  const log = Array.isArray(G.state?.eventLog) ? G.state.eventLog : [];
+  return log.some((e) => re.test(String(e.id || '')) || re.test(String(e.title || '')));
+}
+function africaColonization() {
+  const inAfrica = (p) => { const lon = xToLon(p.x); const lat = yToLat(p.y);
+    return lon >= -20 && lon <= 56 && lat >= -36 && lat <= 38; };
+  const baseline = provinceDefs().filter((p) => isNum(p.x) && inAfrica(p) &&
+    ((p.owner1836 || p.owner) === 'UNC' || p.uncolonized));
+  const now = allProvinces().filter(inAfrica);
+  const uncNow = now.filter((p) => isUncolonized(p)).length;
+  const pctColonized = baseline.length
+    ? clamp(Math.round(100 * (1 - baseline.filter((p) => isUncolonized(prov(p.id))).length / baseline.length)), 0, 100)
+    : (now.length ? Math.round(100 * (now.length - uncNow) / now.length) : null);
+  return { baselineUncolonized: baseline.length, uncolonizedNow: uncNow,
+    africanProvinces: now.length, pctColonized };
+}
+
+
+/* ---------------- Pax Industria systems (spec §6/§9/§12)
+   Diplomatic plays, war support, front orders, movements/elections are
+   built in parallel modules; every shape below is probed defensively and
+   every control is absent unless its API actually exists. Assumed
+   diplomacy.js signatures (coordinator to confirm):
+     startPlay(state, initiator, target, goal) -> {ok,msg,playId}
+     backPlay(state, playId, nation, side)     side: 'initiator'|'target'
+     backDown(state, playId, nation) -> {ok,msg}
+     setFrontOrder(state, armyId, order)       order: defend|advance|hold|manual
+   tickPlays is NOT called from the UI (engine owns the daily tick). */
+const GAME_END_YEAR = 1900;
+function playsList() {
+  const raw = G.state?.plays || G.state?.diplomaticPlays || G.state?.diplomacy?.plays;
+  return entriesOf(raw).map(([id, play]) => ({ id: play?.id ?? id, ...play }))
+    .filter((play) => play && !play.resolved &&
+      (!play.phase || play.phase === 'escalation') && play.status !== 'resolved');
+}
+function playSides(play) {
+  const initiator = play.initiator || play.attacker || play.from || play.nation;
+  const target = play.target || play.defender || play.to;
+  const backersOf = (side) => {
+    const pools = [play.backers, play.supporters, play[side + 'Backers'], play[side + 'Supporters']];
+    const out = [];
+    for (const pool of pools) {
+      if (Array.isArray(pool)) {
+        for (const b of pool) {
+          if (typeof b === 'string') { if (pool === play[side + 'Backers'] || pool === play[side + 'Supporters']) out.push(b); }
+          else if (b && (b.side === side || b.supports === side)) out.push(b.nation || b.id);
+        }
+      } else if (pool && typeof pool === 'object') {
+        for (const [nation, s2] of Object.entries(pool)) {
+          if (s2 === side || s2?.side === side) out.push(nation);
+        }
+      }
+    }
+    return [...new Set(out.filter(Boolean))];
+  };
+  const explicit = (key) => (Array.isArray(play[key]) ? play[key] : []);
+  return {
+    initiator, target,
+    initiatorSide: [...new Set([initiator, ...explicit('initiatorSide'), ...explicit('attackers'), ...backersOf('initiator')].filter(Boolean))],
+    targetSide: [...new Set([target, ...explicit('targetSide'), ...explicit('defenders'), ...backersOf('target')].filter(Boolean))],
+  };
+}
+function playGoals(play) {
+  const goals = [];
+  if (play.goal) goals.push(play.goal);
+  if (play.primaryGoal) goals.push(play.primaryGoal);
+  if (Array.isArray(play.goals)) goals.push(...play.goals);
+  if (Array.isArray(play.warGoals)) goals.push(...play.warGoals);
+  if (play.backers && typeof play.backers === 'object') {
+    for (const b of Object.values(play.backers)) if (b?.goal) goals.push(b.goal);
+  }
+  return goals.filter(Boolean).map((g) => (typeof g === 'string' ? { type: g } : g));
+}
+function goalText(g) {
+  for (const mod of [diplo(), mil()]) {
+    if (typeof mod.goalLabel === 'function') {
+      try { const t = mod.goalLabel(G.state, g); if (t) return String(t); } catch { /* fall through */ }
+    }
+  }
+  return `${nationName(g.nation)}: ${titleCase(g.type || 'goal')}${g.state ? ' — ' + g.state : ''}${g.target ? ' vs ' + nationName(g.target) : ''}`;
+}
+function playEscalation(play) {
+  let v = isNum(play.escalation) ? play.escalation
+    : isNum(play.escalationProgress) ? play.escalationProgress
+    : isNum(play.progress) ? play.progress : null;
+  if (v == null && isNum(play.deadlineDay) && isNum(play.startDay) && play.deadlineDay > play.startDay) {
+    v = clamp((G.state.day - play.startDay) / (play.deadlineDay - play.startDay), 0, 1) * 100;
+  }
+  if (v == null) return null;
+  return clamp(v <= 1.5 ? v * 100 : v, 0, 100);
+}
+function mobilizationOf(nationId) {
+  const armies = armiesList().filter((a) => a.nation === nationId);
+  return { mobilized: !!nationState(nationId).mobilized,
+    brigades: armies.reduce((sum, a) => sum + (a.brigades?.length || 0), 0),
+    reserves: armies.reduce((sum, a) => sum + (a.brigades || []).filter((b) => b.reserve).length, 0) };
+}
+// War support: real field if the sim provides one, else derived from war
+// exhaustion (100 = fresh). IG split likewise probed, else estimated from
+// IG approval and labelled as an estimate in the UI.
+function warSupportOf(nationId, war = null) {
+  if (typeof diplo().warSupport === 'function') {
+    try {
+      const v = diplo().warSupport(G.state, nationId, war);
+      if (isNum(v)) return { value: clamp(v, 0, 100), estimated: false };
+    } catch { /* fall through */ }
+  }
+  const n = nationState(nationId);
+  const direct = war?.support?.[nationId] ?? war?.warSupport?.[nationId] ??
+    n.warSupport ?? n.support;
+  if (isNum(direct)) return { value: clamp(direct <= 1.5 ? direct * 100 : direct, 0, 100), estimated: false };
+  if (isNum(n.warExhaustion)) {
+    const exh = n.warExhaustion <= 1.5 ? n.warExhaustion * 100 : n.warExhaustion;
+    return { value: clamp(100 - exh, 0, 100), estimated: true };
+  }
+  return { value: null, estimated: true };
+}
+function igWarSupport(nationId, war = null) {
+  if (typeof diplo().igWarSupport === 'function') {
+    try {
+      const ig = diplo().igWarSupport(G.state, nationId, war);
+      if (ig && typeof ig === 'object' && Object.keys(ig).length) {
+        return { estimated: false, rows: Object.entries(ig)
+          .filter(([, v]) => isNum(v)).map(([k, v]) => ({ ig: k, value: clamp(v, 0, 100) })) };
+      }
+    } catch { /* fall through */ }
+  }
+  const n = nationState(nationId);
+  const direct = war?.igSupport?.[nationId] || war?.igWarSupport?.[nationId] ||
+    n.igWarSupport || n.warSupportByIg;
+  if (direct && typeof direct === 'object') {
+    return { estimated: false, rows: Object.entries(direct)
+      .filter(([, v]) => isNum(v))
+      .map(([ig, v]) => ({ ig, value: clamp(v <= 1.5 ? v * 100 : v, 0, 100) })) };
+  }
+  const overall = warSupportOf(nationId, war).value ?? 100;
+  return { estimated: true, rows: entriesOf(n.igs).map(([ig, v]) => {
+    const approval = isNum(v.approval) ? (Math.abs(v.approval) <= 1.5 ? v.approval * 100 : v.approval) : 0;
+    const armed = /armed|military/.test(ig) ? 12 : /trade_union|labor/.test(ig) ? -12 : 0;
+    return { ig, value: clamp(overall + approval * 0.35 + armed, 0, 100) };
+  }) };
+}
+function frontOrderSetter() {
+  for (const mod of [diplo(), mil(), sim()]) {
+    for (const name of ['setFrontOrder', 'setArmyOrder', 'frontOrder', 'assignFrontOrder']) {
+      if (typeof mod[name] === 'function') return mod[name];
+    }
+  }
+  return null;
+}
+const FRONT_ORDERS = [['defend', 'Defend'], ['advance', 'Advance'], ['hold', 'Hold Line'], ['manual', 'Manual']];
+function armyFrontOrder(a) {
+  const raw = a.frontOrder || a.order || a.front_order || a.stance;
+  const v = String(raw || 'manual').toLowerCase().replace(/[\s-]+/g, '_');
+  if (v.startsWith('defend')) return 'defend';
+  if (v.startsWith('advance') || v === 'attack') return 'advance';
+  if (v.startsWith('hold')) return 'hold';
+  return 'manual';
+}
+function supplyWarnings(nationId) {
+  const warnings = [];
+  const byProv = new Map();
+  for (const a of armiesList().filter((x) => x.nation === nationId)) {
+    const key = String(a.province);
+    if (!byProv.has(key)) byProv.set(key, []);
+    byProv.get(key).push(a);
+  }
+  for (const [provId, list] of byProv) {
+    const p = prov(provId);
+    const brigades = list.reduce((sum, a) => sum + (a.brigades?.length || 0), 0);
+    let limit = null;
+    if (typeof mil().supplyLimit === 'function') {
+      try { limit = mil().supplyLimit(G.state, provinceState(provId), nationId); } catch { limit = null; }
+    }
+    if (isNum(limit) && brigades > limit) {
+      warnings.push({ kind: 'supply', province: provId,
+        text: `⚠ Supply: ${brigades} brigades in ${p.name} exceed its supply limit (${fmt(limit, 1)}) — attrition` });
+    }
+    for (const a of list) {
+      const org = (a.brigades || []).length
+        ? a.brigades.reduce((sum, b) => sum + (isNum(b.org) ? b.org : 100), 0) / a.brigades.length : 100;
+      if (a.shattered) warnings.push({ kind: 'shattered', province: provId, army: a.id,
+        text: `⚠ ${a.name || 'Army'} is shattered in ${p.name}` });
+      else if (org < 35 && !a.inBattle) warnings.push({ kind: 'org', province: provId, army: a.id,
+        text: `⚠ ${a.name || 'Army'} organisation low (${fmt(org)}) in ${p.name}` });
+    }
+  }
+  for (const f of fleetsList()) {
+    if (f.blockading && prov(f.blockading).owner === nationId) {
+      warnings.push({ kind: 'blockade', province: f.blockading,
+        text: `⚠ ${nationName(f.nation)} blockades ${prov(f.blockading).name}` });
+    }
+  }
+  return warnings;
+}
+
+/* ---------------- observer mode ----------------
+   Observer mode is simply state.player === null: every nation is AI-run and
+   the UI inspects a "focus" nation instead of commanding one. Panels render
+   for focusNation(); action controls are disabled with OBSERVER_MSG until
+   the player takes control of the inspected nation. */
+const OBSERVER_MSG = 'Observer mode — take control to act';
+function isObserver() { return !!G.state && !G.state.player; }
+function nationExists(id) {
+  return !!id && !!getOf(G.state?.nations, id) && nationState(id).alive !== false;
+}
+function focusNation() {
+  if (!G.state) return null;
+  if (G.state.player) return G.state.player;
+  if (G.inspectedNation !== 'UNC' && nationExists(G.inspectedNation)) return G.inspectedNation;
+  const rows = rankings();
+  return (rows.find((r) => r.provinces > 0) || rows[0])?.id || null;
+}
+const obsAttr = () => (isObserver() ? ` disabled title="${OBSERVER_MSG}"` : '');
+function setInspected(id) {
+  if (id === 'UNC' || !nationExists(id)) return;
+  G.inspectedNation = id;
+  G.gdpHistory = []; G.gdpNation = id;
+  renderTop(); renderHistoryWatch(true);
+  G.panelDirty = true; renderPanel(true);
+}
+function inspectBar() {
+  if (!isObserver()) return '';
+  const focus = focusNation();
+  const rows = rankings().filter((r) => r.provinces > 0);
+  const options = (rows.length ? rows : rankings()).map((r) =>
+    `<option value="${esc(r.id)}" ${r.id === focus ? 'selected' : ''}>#${r.rank} ${esc(nationName(r.id))}</option>`).join('');
+  return `<div class="inspect-bar">
+    <label for="inspect-nation">👁 Inspecting</label>
+    <select id="inspect-nation" data-bind="inspect-nation" aria-label="Nation to inspect">${options}</select>
+    <button type="button" class="btn btn-small btn-gold" data-action="take-control" data-nation="${esc(focus || '')}">
+      Take control of ${esc(nationName(focus))}</button>
+    <span class="muted">All nations are AI-run. Click any province or army to inspect its owner.</span>
+  </div>`;
+}
+function nationAliveWithLand(id) {
+  return nationExists(id) && provincesOfNation(id).length > 0;
+}
+function suzerainOfNation(id) {
+  if (typeof mil().suzerainOf === 'function') {
+    try { return mil().suzerainOf(G.state, id) || null; } catch { /* fall through */ }
+  }
+  return nationState(id).suzerain || nationState(id).overlord || null;
+}
+// Headline-outcomes scoreboard: doubles as the in-browser dry-run checklist
+// and is exposed to QA as window.__game.observerOutcomes().
+
+// World-history outcomes for the History watch / observer dry runs. Every
+// field degrades to null/false when the underlying nation or system is not
+// in the data yet, so QA can distinguish "didn't happen" from "not modelled".
+function worldOutcomes(rows, rankOf, formed) {
+  const has = (id) => !!getOf(data().NATIONS, id) || !!getOf(G.state?.nations, id);
+  const year = G.state.date?.y ?? null;
+  // American Civil War: CSA on the map, a flag, an event, or a USA-CSA war.
+  const csa = has('CSA') ? formed('CSA') : { formed: false, alive: false, provinces: 0, rank: null };
+  const cwFlag = G.state.civilWar;
+  const cwOccurred = csa.formed || cwFlag === true || cwFlag?.occurred === true ||
+    eventFiredMatching(/civil[_ ]?war|secession/i) ||
+    warsList().some((w) => [...(w.attackers || []), ...(w.defenders || [])].includes('CSA'));
+  const cwOngoing = warsList().some((w) => {
+    const sides = [...(w.attackers || []), ...(w.defenders || [])];
+    return sides.includes('CSA') && sides.includes('USA');
+  });
+  let cwWinner = G.state.civilWarWinner || cwFlag?.winner || null;
+  if (!cwWinner && cwOccurred && !cwOngoing) {
+    if (csa.formed && isNum(year) && year >= 1870) cwWinner = 'CSA';
+    else if (!csa.formed && nationAliveWithLand('USA')) cwWinner = 'USA';
+  }
+  // USA Pacific coast: owns a province on the Pacific seaboard.
+  const pacific = has('USA') ? provincesOfNation('USA').filter((p) => {
+    const lon = xToLon(p.x); const lat = yToLat(p.y);
+    return (lon <= -117 && lat >= 30 && lat <= 50) ||
+      /california|oregon|washington|san francisco|los angeles|seattle|portland|san diego/i.test(p.name || '');
+  }) : [];
+  // Texas annexed: TEX gone and its land (or a Texas province) is American.
+  const texCapital = nationDef('TEX').capital || nationState('TEX').capital;
+  const texasAnnexed = has('TEX') && has('USA')
+    ? (!nationAliveWithLand('TEX') &&
+       ((texCapital && prov(texCapital).owner === 'USA') ||
+        provincesOfNation('USA').some((p) => /texas|houston|austin|san antonio|dallas/i.test(p.name || ''))))
+    : null;
+  const braSlavery = has('BRA') ? slaveryInfo('BRA') : null;
+  const japanTechs = (nationState('JPN').techs || []).length;
+  const japanRank = rankOf('JPN');
+  const qing = has('QIN') ? formed('QIN') : { formed: false, alive: false, provinces: 0, rank: null };
+  const taiping = eventFiredMatching(/taiping/i) || nationAliveWithLand('TPG');
+  const mig = migrationInfo(focusNation());
+  const suez = suezInfo();
+  return {
+    civilWar: { occurred: has('CSA') || has('USA') ? cwOccurred : null,
+      ongoing: cwOngoing, winner: cwWinner, csa },
+    usaPacificCoast: { reached: has('USA') ? pacific.length > 0 : null,
+      provinces: pacific.map((p) => p.name) },
+    texasAnnexed,
+    texas: has('TEX') ? formed('TEX') : null,
+    brazilAbolition: braSlavery
+      ? { abolished: braSlavery.abolished || eventFiredMatching(/brazil.*abol|abol.*brazil/i),
+          law: braSlavery.lawId, slaves: Math.round(braSlavery.slaves) }
+      : null,
+    japan: has('JPN') ? { ...formed('JPN'),
+      greatPower: nationAliveWithLand('JPN') && isNum(japanRank) && japanRank <= 8,
+      techs: japanTechs,
+      modernized: eventFiredMatching(/meiji|japan.*modern|modern.*japan/i) || japanTechs >= 12 } : null,
+    qing: has('QIN') ? { ...qing, survives: qing.formed, taiping } : null,
+    taiping: { occurred: taiping, formed: nationAliveWithLand('TPG') },
+    suez,
+    africaColonization: africaColonization(),
+    ethiopia: has('ETH') ? { ...formed('ETH'), alive: nationAliveWithLand('ETH') } : null,
+    immigration: { total: mig.total, topDestinations: mig.topDestinations,
+      hasData: mig.hasData },
+  };
+}
+function observerOutcomes() {
+  if (!G.state) return null;
+  const rows = rankings();
+  const rankOf = (id) => rows.find((r) => r.id === id)?.rank ?? null;
+  const formed = (id) => ({
+    formed: nationAliveWithLand(id),
+    alive: nationExists(id),
+    provinces: provincesOfNation(id).length,
+    rank: rankOf(id),
+  });
+  const balkanBaseline = provinceDefs()
+    .filter((p) => p.region === 'balkans' && (p.owner1836 || p.owner) === 'OTT');
+  const balkanNow = balkanBaseline.filter((p) => prov(p.id).owner === 'OTT').length;
+  const rom = formed('ROM');
+  const romSuzerain = rom.formed ? suzerainOfNation('ROM') : null;
+  const gpStatus = {};
+  for (const id of ['GBR', 'FRA', 'AUS', 'RUS', 'OTT', 'USA', 'QIN', 'JPN']) {
+    const rank = rankOf(id);
+    gpStatus[id] = { alive: nationExists(id), provinces: provincesOfNation(id).length,
+      rank, greatPower: nationAliveWithLand(id) && isNum(rank) && rank <= 8 };
+  }
+  return {
+    date: dateText(), year: G.state.date?.y ?? null, day: G.state.day ?? null,
+    observer: isObserver(), player: G.state.player || null, inspected: focusNation(),
+    germany: formed('GER'),
+    italy: formed('ITA'),
+    romania: { ...rom, independent: rom.formed && !romSuzerain, suzerain: romSuzerain },
+    ottomanBalkans: {
+      baseline1836: balkanBaseline.length, current: balkanNow,
+      pctRemaining: balkanBaseline.length
+        ? Math.round(100 * balkanNow / balkanBaseline.length) : null,
+    },
+    ottoman: formed('OTT'),
+    greatPowers: rows.filter((r) => r.provinces > 0).slice(0, 8).map((r) => r.id),
+    gpStatus,
+    ...worldOutcomes(rows, rankOf, formed),
+    wars: warsList().map((w) => ({ id: w.id, attackers: [...(w.attackers || [])],
+      defenders: [...(w.defenders || [])], startDay: w.startDay ?? null })),
+    warsCount: warsList().length,
+    world: {
+      pop: allProvinces().reduce((sum, p) => sum + (isNum(p.pop) ? p.pop : 0), 0),
+      gdp: rows.filter((r) => r.provinces > 0)
+        .reduce((sum, r) => sum + (isNum(r.gdp) ? r.gdp : 0), 0),
+    },
+  };
+}
+function renderHistoryWatch(force = false) {
+  const el = $('#historyWatch'); if (!el) return;
+  if (!isObserver()) { el.hidden = true; return; }
+  const now = performance.now();
+  if (!force && now - G.lastHistoryRender < 800) return;
+  G.lastHistoryRender = now;
+  const o = observerOutcomes(); if (!o) { el.hidden = true; return; }
+  el.hidden = false;
+  const mark = (done) => (done ? '<span class="hw-done">✓</span>' : '<span class="hw-open">○</span>');
+  const formedLine = (label, f, coreId) => `<li>${mark(f.formed)} <b>${label}</b> — ${f.formed
+    ? `formed · ${fmt(f.provinces)} provinces · rank #${f.rank ?? '—'}`
+    : `not yet (${esc(nationName(coreId))} leads the way)`}</li>`;
+  const gpLine = (id) => {
+    const g = o.gpStatus[id];
+    return `<li>${mark(g.greatPower)} ${esc(nationName(id))} — ${!g.alive || g.provinces === 0
+      ? 'gone from the map' : `rank #${g.rank ?? '—'}${g.greatPower ? ' · Great Power' : ' · no longer a Great Power'}`}</li>`;
+  };
+  const collapsed = G.historyCollapsed;
+  el.innerHTML = `
+    <div class="hw-head"><b>👁 History watch</b><span class="muted">${esc(o.date)} · to 1900</span>
+      <button type="button" class="btn btn-small" data-action="history-toggle"
+        aria-expanded="${!collapsed}" title="${collapsed ? 'Expand' : 'Collapse'}">${collapsed ? '▸' : '▾'}</button></div>
+    ${collapsed ? '' : `<ul class="hw-list">
+      ${formedLine('German unification', o.germany, 'PRU')}
+      ${formedLine('Italian unification', o.italy, 'SAR')}
+      ${formedLine('Romanian unification', o.romania, 'WAL')}
+      <li>${mark(o.romania.independent)} <b>Romanian independence</b> — ${o.romania.independent
+        ? 'free of Ottoman suzerainty'
+        : o.romania.formed ? `still under ${esc(nationName(o.romania.suzerain || 'OTT'))} suzerainty`
+        : 'the principalities still pay tribute'}</li>
+      <li>${mark(isNum(o.ottomanBalkans.pctRemaining) && o.ottomanBalkans.pctRemaining <= 50)}
+        <b>Ottoman Balkans</b> — ${fmt(o.ottomanBalkans.current)}/${fmt(o.ottomanBalkans.baseline1836)}
+        provinces left (${fmt(o.ottomanBalkans.pctRemaining)}% of 1836)</li>
+      ${['AUS', 'RUS', 'FRA', 'GBR'].map(gpLine).join('')}
+    </ul>
+    <div class="hw-section"><b>World</b><ul class="hw-list">
+      <li>${mark(o.civilWar.occurred)} <b>American Civil War</b> — ${o.civilWar.occurred == null
+        ? 'not modelled yet' : !o.civilWar.occurred ? 'the Union still holds, untested'
+        : o.civilWar.ongoing ? 'raging now' : `fought · winner: ${o.civilWar.winner ? esc(nationName(o.civilWar.winner)) : 'undecided'}`}</li>
+      <li>${mark(o.usaPacificCoast.reached)} <b>USA to the Pacific</b> — ${o.usaPacificCoast.reached == null
+        ? 'not modelled yet' : o.usaPacificCoast.reached ? esc(o.usaPacificCoast.provinces.slice(0, 3).join(', ')) : 'still an Atlantic republic'}</li>
+      <li>${mark(o.texasAnnexed)} <b>Texas annexed</b> — ${o.texasAnnexed == null
+        ? 'not modelled yet' : o.texasAnnexed ? 'the Lone Star joins the Union'
+        : o.texas?.formed ? 'still an independent republic' : 'not (yet) American'}</li>
+      <li>${mark(o.brazilAbolition?.abolished)} <b>Brazil abolishes slavery</b> — ${!o.brazilAbolition
+        ? 'not modelled yet' : o.brazilAbolition.abolished ? 'abolished'
+        : `${fmt(o.brazilAbolition.slaves)}k enslaved${o.brazilAbolition.law ? ' · ' + esc(titleCase(o.brazilAbolition.law)) : ''}`}</li>
+      <li>${mark(o.japan?.greatPower || o.japan?.modernized)} <b>Japan</b> — ${!o.japan
+        ? 'not modelled yet' : !o.japan.alive ? 'gone from the map'
+        : `rank #${o.japan.rank ?? '—'}${o.japan.greatPower ? ' · Great Power' : ''} · ${o.japan.modernized ? 'modernized' : 'not yet modernized'} (${fmt(o.japan.techs)} techs)`}</li>
+      <li>${mark(o.qing?.survives)} <b>Qing China</b> — ${!o.qing ? 'not modelled yet'
+        : o.qing.survives ? `survives · rank #${o.qing.rank ?? '—'}${o.qing.taiping ? ' · Taiping rising happened' : ''}`
+        : 'fallen'}</li>
+      <li>${mark(o.suez.open)} <b>Suez Canal</b> — ${o.suez.open
+        ? `open${o.suez.owner ? ' · held by ' + esc(nationName(o.suez.owner)) : ''}`
+        : o.suez.building ? `under construction${isNum(o.suez.progress) ? ' · ' + fmt(o.suez.progress * 100) + '%' : ''}${o.suez.owner ? ' by ' + esc(nationName(o.suez.owner)) : ''}`
+        : 'not yet dug'}</li>
+      <li>${mark(isNum(o.africaColonization.pctColonized) && o.africaColonization.pctColonized >= 50)}
+        <b>Africa colonized</b> — ${isNum(o.africaColonization.pctColonized)
+          ? `${fmt(o.africaColonization.pctColonized)}% of 1836 uncolonized land taken (${fmt(o.africaColonization.uncolonizedNow)} provinces still uncolonized)`
+          : 'no uncolonized baseline yet'}</li>
+      <li>${mark(o.ethiopia?.alive)} <b>Ethiopia</b> — ${!o.ethiopia ? 'not modelled yet'
+        : o.ethiopia.alive ? `independent · ${fmt(o.ethiopia.provinces)} provinces` : 'conquered'}</li>
+      <li>${mark(isNum(o.immigration.total) && o.immigration.total > 0)} <b>Immigration</b> — ${isNum(o.immigration.total)
+        ? `${fmt(o.immigration.total)}k moved${o.immigration.topDestinations.length ? ' · top: ' + o.immigration.topDestinations.slice(0, 3).map((t) => esc(nationName(t.id))).join(', ') : ''}`
+        : 'no migration recorded yet'}</li>
+    </ul></div>
+    <div class="hw-section"><b>Great Powers</b><br>${o.greatPowers.map((id, i) =>
+      `${i + 1}. ${esc(nationName(id))}`).join(' · ') || '—'}</div>
+    <div class="hw-section"><b>Wars (${fmt(o.warsCount)})</b><br>${o.wars.length
+      ? o.wars.map((w) => `⚔ ${w.attackers.map(nationName).map(esc).join(', ')} vs ${w.defenders.map(nationName).map(esc).join(', ')}`).join('<br>')
+      : 'The world is at peace.'}</div>
+    <div class="btn-row"><button type="button" class="btn btn-small btn-gold" data-action="take-control"
+      data-nation="${esc(o.inspected || '')}">Take control of ${esc(nationName(o.inspected))}</button></div>`}`;
+}
+function takeControl(id) {
+  const target = id || focusNation();
+  if (!G.state || target === 'UNC' || !nationExists(target)) { toast('That nation cannot be taken over.', true); return; }
+  G.state.player = target;
+  G.inspectedNation = target;
+  G.moveMode = false; updateMoveHint();
+  G.gdpHistory = []; G.gdpNation = target;
+  toast(`You now rule ${nationName(target)}. The AI hands over the seals of office.`);
+  refreshAll();
+  fitNationView(target, true);
+  checkPendingEvent();
+}
+function releaseControl() {
+  if (!G.state || isObserver()) return;
+  G.inspectedNation = G.state.player;
+  G.state.player = null;
+  G.moveMode = false; updateMoveHint();
+  toast('Observer mode — every nation is AI-run again. Watch history unfold.');
+  refreshAll();
+  resolveObserverEvent();
+}
+
+/* ---------------- toasts, modal, action plumbing ---------------- */
+function toast(msg, isError = false) {
+  if (!msg) return;
+  const box = $('#toasts'); if (!box) return;
+  const el = document.createElement('div');
+  el.className = 'toast' + (isError ? ' error' : '');
+  el.textContent = String(msg);
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+  while (box.children.length > 4) box.firstChild.remove();
+}
+// Call a sim/military/events function; normalize {ok,msg} | string | bool | id.
+function callApi(fn, args, successMsg) {
+  if (typeof fn !== 'function') { toast('That system is not available yet.', true); return { ok: false }; }
+  let r;
+  try { r = fn(...args); } catch (e) { toast(`Error: ${e.message || e}`, true); return { ok: false }; }
+  if (r && typeof r === 'object' && 'ok' in r) {
+    toast(r.msg || (r.ok ? successMsg : 'That cannot be done.'), !r.ok);
+    return r;
+  }
+  if (typeof r === 'string') { toast(successMsg || r); return { ok: true, msg: r, value: r }; }
+  if (r === false) { toast('That cannot be done.', true); return { ok: false }; }
+  if (successMsg) toast(successMsg);
+  return { ok: true, value: r };
+}
+function openModal(html) {
+  const overlay = $('#modalOverlay');
+  overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  overlay.hidden = false;
+  G.modalOpen = true;
+}
+function closeModal() {
+  const overlay = $('#modalOverlay');
+  overlay.hidden = true; overlay.innerHTML = '';
+  G.modalOpen = false;
+}
+function refreshAll() {
+  invalidateProvCache();
+  renderTop(); renderMapDynamic(); renderWarBanner(); renderHistoryWatch(true); renderOutliner(true);
+  G.panelDirty = true; renderPanel(true);
+}
+
+/* ---------------- nation select ---------------- */
+function difficultyTag(id, s) {
+  if (FEATURED.includes(id)) return '<span class="tag">Featured · guided</span>';
+  if (GREAT_POWERS.includes(id)) return '<span class="tag gp">Great Power</span><span class="tag easy">Easier</span>';
+  if ((s.pop || 0) > 12000) return '<span class="tag easy">Large</span>';
+  if ((s.pop || 0) > 2500) return '<span class="tag">Medium</span>';
+  return '<span class="tag hard">Hard</span>';
+}
+function nationRegion(id) {
+  for (const [region, set] of Object.entries(REGION_NATIONS)) if (set.has(id)) return region;
+  const cap = provinceDef(nationDef(id).capital);
+  if (isNum(cap.x) && isNum(cap.y)) {
+    const lon = xToLon(cap.x); const lat = yToLat(cap.y);
+    if (lon < -30) return 'americas';
+    if (lon > 60 || (lon > 42 && lat < 42)) return 'asia';
+    if (lat < 32 && lon > -20 && lon < 60) return 'africa';
+    return 'europe';
+  }
+  return 'europe'; // never drop a playable nation off the select screen
+}
+function playableNationIds() {
+  return entriesOf(data().NATIONS).map(([id]) => id).filter((id) => {
+    const aliveInGame = !!G.state && nationAliveWithLand(id);
+    if (UNPLAYABLE_NATIONS.has(id)) return aliveInGame;
+    if (nationDef(id).playable === false || nationDef(id).uncolonized) return aliveInGame;
+    // Formables have no 1836 provinces; a loaded game where one exists is
+    // the only time it should be offered.
+    if (!aliveInGame && fallbackStats(id).provinces === 0) return false;
+    return true;
+  });
+}
+function nationCard(id, featured = false) {
+  const d = nationDef(id); const s = fallbackStats(id);
+  const objectives = (Array.isArray(d.objectives) ? d.objectives : []).slice(0, featured ? 4 : 3)
+    .map((o) => `<li>${esc(typeof o === 'string' ? o : (o.label || o.id || ''))}</li>`).join('');
+  const leader = d.leader ? `${esc(d.leader)}${d.govType ? ' · ' + esc(d.govType) : ''}` : esc(d.govType || '');
+  return `<button type="button" class="nation-card${featured ? ' featured' : ''}" data-action="start-nation" data-nation="${esc(id)}"
+    data-search="${esc(`${d.name || id} ${id} ${d.leader || ''} ${d.govType || ''}`.toLowerCase())}">
+    <div class="card-band" style="background:${esc(d.color || '#b8a888')}"></div>
+    <div class="card-body">
+      <h3>${esc(d.name || id)}${difficultyTag(id, s)}</h3>
+      ${leader ? `<div class="card-sub">${leader}</div>` : ''}
+      ${d.briefing ? `<p class="card-briefing">${esc(d.briefing)}</p>` : ''}
+      <div class="card-stats">
+        <span>Pop <b>${fmt(s.pop)}k</b></span><span>GDP <b>£${fmt(s.gdp)}k</b></span>
+        <span>Provinces <b>${fmt(s.provinces)}</b></span><span>Prestige <b>${fmt(s.prestige)}</b></span>
+        <span>Treasury <b>£${fmt(s.treasury)}k</b></span>
+      </div>
+      ${objectives ? `<ul class="card-objectives">${objectives}</ul>` : ''}
+    </div></button>`;
+}
+function renderNationSelect() {
+  const q = (G.nationSearch || '').trim().toLowerCase();
+  const matches = (id) => !q ||
+    `${nationDef(id).name || id} ${id} ${nationDef(id).leader || ''} ${nationDef(id).govType || ''}`
+      .toLowerCase().includes(q);
+  const ids = playableNationIds().filter(matches);
+  const byPop = (a, b) => (fallbackStats(b).pop || 0) - (fallbackStats(a).pop || 0);
+  const featured = FEATURED.filter((id) => ids.includes(id));
+  const gps = GREAT_POWERS.filter((id) => ids.includes(id) && !featured.includes(id));
+  const placed = new Set([...featured, ...gps]);
+  const sections = {
+    featured: featured,
+    greatPowers: gps,
+    europe: ids.filter((id) => !placed.has(id) && nationRegion(id) === 'europe').sort(byPop),
+    americas: ids.filter((id) => !placed.has(id) && nationRegion(id) === 'americas').sort(byPop),
+    asia: ids.filter((id) => !placed.has(id) && nationRegion(id) === 'asia').sort(byPop),
+    africa: ids.filter((id) => !placed.has(id) && nationRegion(id) === 'africa').sort(byPop),
+  };
+  const grids = { featured: '#featuredNations', greatPowers: '#greatPowerGrid',
+    europe: '#europeGrid', americas: '#americasGrid', asia: '#asiaGrid', africa: '#africaGrid' };
+  let shown = 0;
+  for (const [section, list] of Object.entries(sections)) {
+    shown += list.length;
+    const grid = $(grids[section]);
+    if (grid) grid.innerHTML = list.map((id) => nationCard(id, section === 'featured')).join('');
+    const wrap = document.querySelector(`[data-nation-section="${section}"]`);
+    if (wrap) wrap.hidden = list.length === 0;
+  }
+  if (!ids.length && !q) {
+    const grid = $('#featuredNations');
+    if (grid) grid.innerHTML = '<p class="empty-note">Nation data is still loading…</p>';
+    const wrap = document.querySelector('[data-nation-section="featured"]');
+    if (wrap) wrap.hidden = false;
+  }
+  const empty = $('#nationSearchEmpty');
+  if (empty) empty.hidden = !(q && shown === 0);
+  const search = $('#nationSearch');
+  if (search && search.value !== G.nationSearch) search.value = G.nationSearch;
+}
+
+/* ---------------- game start / save / load ---------------- */
+function enterGame() {
+  $('#nationSelect').hidden = true;
+  $('#gameScreen').hidden = false;
+  G.paused = true; G.gameOverShown = false; G.gdpHistory = []; G.gdpNation = null;
+  G.knownWarIds = new Set(warsList().map((w) => w.id));
+  G.lastLogCount = Array.isArray(G.state.eventLog) ? G.state.eventLog.length : 0;
+  // Observer saves restore the inspected nation; fresh observer games open
+  // inspecting the top-ranked power. Player games focus the player.
+  G.inspectedNation = nationExists(G.state.uiInspected) ? G.state.uiInspected : null;
+  const focus = focusNation();
+  G.inspectedNation = focus;
+  G.selectedProvince = nationState(focus).capital || nationDef(focus).capital ||
+    provincesOfNation(focus)[0]?.id || null;
+  G.selectedArmy = null; G.selectedBattle = null; G.moveMode = false;
+  G.outlinerCollapsed = isObserver(); // history watch already fills the right side
+  buildMap();
+  initialView(false); // observer: world fit; WAL/MOL: Romania; else own lands
+  refreshAll();
+  startLoop();
+}
+function startGame(nationId) {
+  const observer = nationId === 'OBSERVER' || nationId === null || nationId === undefined;
+  if (typeof sim().createGame !== 'function') { toast('Simulation module not loaded yet.', true); return false; }
+  try {
+    G.state = sim().createGame(observer ? null : nationId);
+  } catch (e) {
+    if (!observer) { toast(`Could not start: ${e.message}`, true); return false; }
+    // Older sim builds reject a null player: start as Wallachia, then hand
+    // every nation to the AI by clearing the player before entering.
+    try { G.state = sim().createGame('WAL'); }
+    catch (e2) { toast(`Could not start: ${e2.message}`, true); return false; }
+  }
+  if (!G.state) { toast('Could not create the game.', true); return false; }
+  G.state.player = observer ? null : (G.state.player || nationId);
+  delete G.state.uiInspected;
+  if (typeof mil().initArmies === 'function' && armiesList().length === 0) {
+    try { mil().initArmies(G.state); } catch { /* armies may be created by createGame */ }
+  }
+  closeModal();
+  enterGame();
+  toast(observer
+    ? 'Observer mode, 1836. Space to unpause — will Germany, Italy and Romania unify? Will the Civil War come, Japan modernize, Suez open?'
+    : `${nationName(nationId)}, 1836. Space to unpause — the century is yours.`);
+  return true;
+}
+function saveGame() {
+  if (!G.state) { toast('No game in progress to save.', true); return; }
+  try {
+    G.state.uiInspected = G.inspectedNation; // so observer saves reopen on the same nation
+    let json;
+    if (typeof sim().serialize === 'function') {
+      const r = sim().serialize(G.state);
+      json = typeof r === 'string' ? r : JSON.stringify(r);
+    } else json = JSON.stringify(G.state);
+    localStorage.setItem(SAVE_KEY, json);
+    toast(`Saved — ${isObserver() ? 'Observer' : nationName(G.state.player)}, ${dateText()}.`);
+  } catch (e) { toast(`Save failed: ${e.message}`, true); }
+}
+function loadGame() {
+  let json = null;
+  try { json = localStorage.getItem(SAVE_KEY); } catch { /* storage unavailable */ }
+  if (!json) { toast('No saved game found in this browser.', true); return; }
+  try {
+    let state;
+    if (typeof sim().deserialize === 'function') state = sim().deserialize(json);
+    else state = JSON.parse(json);
+    if (typeof state === 'string') state = JSON.parse(state);
+    if (!state || !state.nations) throw new Error('save data is not a game state');
+    state.player = state.player || null; // observer saves carry player: null
+    G.state = state;
+    closeModal();
+    enterGame();
+    toast(`Loaded — ${isObserver() ? 'Observer' : nationName(G.state.player)}, ${dateText()}.`);
+  } catch (e) { toast(`Load failed: ${e.message}`, true); }
+}
+function restartToSelect() {
+  G.state = null; G.paused = true; G.selectedArmy = null; G.selectedProvince = null;
+  G.inspectedNation = null; renderHistoryWatch(true); renderOutliner(true);
+  closeModal();
+  $('#gameScreen').hidden = true;
+  $('#nationSelect').hidden = false;
+  renderNationSelect();
+  window.scrollTo(0, 0);
+}
+
+/* ---------------- top bar & war banner ---------------- */
+let lastTopHtml = '';
+function renderTop() {
+  const bar = $('#topbar'); if (!bar || !G.state) return;
+  const speedBtns = [1, 2, 3, 4, 5].map((n) =>
+    `<button type="button" class="btn${G.speed === n && !G.paused ? ' active' : ''}" data-action="speed" data-speed="${n}" title="Speed ${n}">${n}</button>`).join('');
+  const controls = (extra) => `
+    <div class="top-controls">
+      <button type="button" class="btn" data-action="toggle-pause" title="Pause / play (space)">${G.paused ? '▶ Play' : '⏸ Pause'}</button>
+      <span class="speed-group" role="group" aria-label="Game speed">${speedBtns}</span>
+      ${extra}
+      <button type="button" class="btn" data-action="save">Save</button>
+      <button type="button" class="btn" data-action="load">Load</button>
+      <button type="button" class="btn" data-action="restart">Restart</button>
+      <button type="button" class="btn" data-action="help">Help</button>
+    </div>`;
+  let html;
+  if (isObserver()) {
+    const rows = rankings().filter((r) => r.provinces > 0);
+    const worldPop = allProvinces().reduce((sum, p) => sum + (isNum(p.pop) ? p.pop : 0), 0);
+    const worldGdp = rows.reduce((sum, r) => sum + (isNum(r.gdp) ? r.gdp : 0), 0);
+    const focus = focusNation();
+    html = `
+    <span class="flag-chip observer-chip" aria-hidden="true">👁</span>
+    <span class="top-nation">Observer</span>
+    <span class="top-date">${esc(dateText())}${G.paused ? ' · ⏸ paused' : ''}</span>
+    <div class="top-stats">
+      <span class="top-stat" title="World population">World pop <b>${fmt(worldPop)}k</b></span>
+      <span class="top-stat" title="World GDP">World GDP <b>£${fmt(worldGdp)}k</b></span>
+      <span class="top-stat" title="Wars in progress">Wars <b>${fmt(warsList().length)}</b></span>
+      <span class="top-stat hide-narrow" title="Top Great Power">Top GP <b>${esc(rows[0] ? nationName(rows[0].id) : '—')}</b></span>
+      <span class="top-stat hide-narrow" title="Nation shown in the panels">Inspecting <b>${esc(nationName(focus))}</b></span>
+    </div>
+    ${controls(`<button type="button" class="btn btn-gold" data-action="take-control" data-nation="${esc(focus || '')}"
+      title="Stop observing and rule this nation">Take control of ${esc(nationName(focus))}</button>`)}`;
+  } else {
+    const player = G.state.player;
+    const st = stats(player);
+    const rank = isNum(st.rank) ? st.rank : (rankings().find((r) => r.id === player)?.rank ?? '—');
+    const bal = st.weeklyBalance;
+    html = `
+    <span class="flag-chip" style="background:${esc(nationColor(player))}" aria-hidden="true"></span>
+    <span class="top-nation">${esc(nationName(player))}</span>
+    <span class="top-date">${esc(dateText())}${G.paused ? ' · ⏸ paused' : ''}</span>
+    <div class="top-stats">
+      <span class="top-stat" title="Treasury">£ <b>${fmt(st.treasury)}k</b>
+        <span class="${bal < 0 ? 'neg' : 'pos'}">(${fmtSigned(bal, 1)}/wk)</span></span>
+      <span class="top-stat" title="Gross domestic product">GDP <b>£${fmt(st.gdp)}k</b></span>
+      <span class="top-stat" title="Prestige and rank">Prestige <b>${fmt(st.prestige)}</b> (#${rank})</span>
+      <span class="top-stat hide-narrow" title="Population">Pop <b>${fmt(st.pop)}k</b></span>
+      <span class="top-stat hide-narrow" title="Radicals">Radicals <b>${fmt(pct(st.radicals))}%</b></span>
+      <span class="top-stat hide-narrow" title="Literacy">Literacy <b>${fmt(pct(st.literacy))}%</b></span>
+    </div>
+    ${controls('<button type="button" class="btn" data-action="release-control" title="Release control and watch as observer (all nations AI)">👁 Observer</button>')}`;
+  }
+  if (html !== lastTopHtml) { bar.innerHTML = html; lastTopHtml = html; }
+}
+function playerWars() {
+  if (!G.state || isObserver()) return [];
+  const p = G.state.player;
+  return warsList().filter((w) => w.attackers?.includes(p) || w.defenders?.includes(p));
+}
+function renderWarBanner() {
+  const banner = $('#warBanner'); if (!banner) return;
+  const myPlays = G.state?.player
+    ? playsList().filter((play) => { const sd = playSides(play);
+        return sd.initiatorSide.includes(G.state.player) || sd.targetSide.includes(G.state.player); })
+    : [];
+  if (myPlays.length && !playerWars().length) {
+    banner.hidden = false;
+    banner.innerHTML = myPlays.map((play) => {
+      const { initiator, target } = playSides(play);
+      const escPct = playEscalation(play);
+      return `<span>🎭 Diplomatic play: ${esc(nationName(initiator))} vs ${esc(nationName(target))}${escPct != null ? ` · escalation ${fmt(escPct)}%` : ''}</span>`;
+    }).join('') + '<button type="button" class="btn" data-action="open-diplomacy">Open play</button>';
+    return;
+  }
+  if (isObserver()) {
+    const wars = warsList();
+    if (!wars.length) { banner.hidden = true; banner.innerHTML = ''; return; }
+    banner.hidden = false;
+    const shown = wars.slice(0, 3).map((w) =>
+      `<span>${(w.attackers || []).map(nationName).map(esc).join(', ')} ⚔ ${(w.defenders || []).map(nationName).map(esc).join(', ')}</span>`).join('');
+    banner.innerHTML = `<b>⚔ Wars in the world:</b>${shown}${wars.length > 3 ? `<span>…and ${wars.length - 3} more</span>` : ''}
+      <button type="button" class="btn" data-action="open-war">All wars</button>`;
+    return;
+  }
+  const wars = playerWars();
+  if (!wars.length) { banner.hidden = true; banner.innerHTML = ''; return; }
+  const p = G.state.player;
+  banner.hidden = false;
+  banner.innerHTML = `<b>⚔ At war:</b>` + wars.map((w) => {
+    const enemies = [...(w.attackers || []), ...(w.defenders || [])].filter((id) => id !== p);
+    const score = isNum(w.score?.[p]) ? w.score[p] : 0;
+    return `<span>${enemies.map(nationName).map(esc).join(', ')} (warscore ${fmtSigned(score)})</span>
+      <button type="button" class="btn" data-action="open-war" data-war="${esc(w.id)}">War overview &amp; peace</button>`;
+  }).join('');
+}
+
+/* ---------------- map ---------------- */
+function hexPoints(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i + Math.PI / 6;
+    pts.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+function provinceRadius(p, provs) {
+  let nearest = Infinity;
+  for (const q of provs) {
+    if (q.id === p.id) continue;
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < nearest) nearest = d;
+  }
+  if (!Number.isFinite(nearest)) nearest = 40;
+  // Dense Romania tiles are a few world units apart; sparse Asia/Africa
+  // tiles must be large. Radius follows nearest-neighbour distance.
+  return clamp(nearest * 0.60, 2.0, 46);
+}
+function buildMap() {
+  const svg = $('#map'); if (!svg) return;
+  const provs = allProvinces();
+  const capitals = new Set(entriesOf(data().NATIONS)
+    .map(([id]) => nationState(id).capital || nationDef(id).capital).filter(Boolean).map(String));
+  G.provEls.clear();
+  svg.setAttribute('viewBox', `0 0 ${MAP_W} ${MAP_H}`);
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  let html = `<defs>
+    <pattern id="occupationStripes" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="rgba(255,246,221,0)"></rect>
+      <rect width="3.2" height="7" fill="rgba(43,33,24,.5)"></rect>
+    </pattern>
+    <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7a2e22"></path>
+    </marker>
+  </defs><g id="mapWorld">`;
+  // Larger (sparser) tiles first so dense Romanian tiles draw on top.
+  const sized = provs.map((p) => ({ p, r: provinceRadius(p, provs) })).sort((a, b) => b.r - a.r);
+  for (const { p, r } of sized) {
+    const pts = hexPoints(p.x, p.y, r);
+    const romanian = isRomanianProvince(p);
+    const capital = capitals.has(String(p.id));
+    const unc = isUncolonized(p);
+    html += `<polygon class="province${unc ? ' uncolonized' : ''}" data-province="${esc(p.id)}" points="${pts}"><title>${esc(p.name)}${unc ? ' — uncolonized' : ''}</title></polygon>
+      <polygon class="occupied-overlay" data-occupied="${esc(p.id)}" points="${pts}" fill="url(#occupationStripes)" hidden></polygon>`;
+    if (capital) html += `<text class="capital-star" x="${p.x}" y="${p.y - r * 0.42}">★</text>`;
+    if (p.fort) html += `<text class="map-icon" x="${p.x + r * 0.52}" y="${p.y - r * 0.3}">♜</text>`;
+    if (p.port || p.coastal) html += `<text class="map-icon" x="${p.x - r * 0.58}" y="${p.y + r * 0.62}">⚓</text>`;
+    // Label tiers, culled by zoom class in CSS: major capitals at world
+    // zoom, all capitals at region zoom, Romanian + large provinces when
+    // close, everything only at detail zoom. No label soup.
+    const major = capital && MAJOR_CAPITAL_NATIONS.has(p.owner);
+    const tier = major ? 'label-major' : capital ? 'label-capital'
+      : romanian ? 'label-romanian' : r >= 20 ? 'label-large' : 'label-minor';
+    html += `<text class="prov-label ${tier}${romanian ? ' romanian' : ''}${capital ? ' capital' : ''}"
+      data-label="${esc(p.id)}" x="${p.x}" y="${p.y}">${esc(p.name)}</text>`;
+  }
+  html += `<g id="moveArrows"></g><g id="armyLayer"></g><g id="battleLayer"></g></g>`;
+  svg.innerHTML = html;
+  const overlays = new Map($$('[data-occupied]', svg).map((el) => [el.dataset.occupied, el]));
+  for (const el of $$('[data-province]', svg)) {
+    G.provEls.set(el.dataset.province,
+      { poly: el, overlay: overlays.get(el.dataset.province), fill: null, selected: false });
+  }
+  G.armySig = ''; G.battleSig = ''; G.legendMode = null; G.lastZoomK = 0;
+  applyView();
+  renderMapDynamic();
+}
+function applyView() {
+  const world = $('#mapWorld'); const svg = $('#map');
+  if (!world || !svg) return;
+  const { x, y, k } = G.view;
+  world.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
+  // Zoom tiers drive label culling; --invk keeps labels/icons/army counters
+  // a constant screen size however deep the zoom (Romania is ~20x world).
+  svg.classList.toggle('zoom-world', k < 1.35);
+  svg.classList.toggle('zoom-region', k >= 1.35 && k < 7);
+  svg.classList.toggle('zoom-close', k >= 7 && k < 16);
+  svg.classList.toggle('zoom-detail', k >= 16);
+  svg.classList.toggle('zoom-low', k < 1.35); // legacy class names
+  svg.classList.toggle('zoom-mid', k >= 1.35 && k < 16);
+  svg.classList.toggle('zoom-high', k >= 16);
+  if (!G.lastZoomK || Math.abs(k - G.lastZoomK) / G.lastZoomK > 0.01) {
+    G.lastZoomK = k;
+    svg.style.setProperty('--invk', String(1 / k));
+    svg.style.setProperty('--army-scale', String(clamp(1.35 / k, 0.05, 1.6)));
+  }
+}
+function visibleSize() {
+  // Size of the letterboxed viewport in viewBox units (meet: one axis is
+  // exactly MAP_W/MAP_H, the other may overflow into the letterbox).
+  const svg = $('#map'); const rect = svg?.getBoundingClientRect();
+  if (!rect || !rect.width || !rect.height) return { w: MAP_W, h: MAP_H };
+  const scale = Math.min(rect.width / MAP_W, rect.height / MAP_H) || 1;
+  return { w: rect.width / scale, h: rect.height / scale };
+}
+function viewForBox(box, padFrac = 0.04) {
+  const x0 = lonToX(box.lon[0]); const x1 = lonToX(box.lon[1]);
+  const y0 = latToY(box.lat[1]); const y1 = latToY(box.lat[0]);
+  const bw = Math.max(1, x1 - x0); const bh = Math.max(1, y1 - y0);
+  const vis = visibleSize();
+  const k = clamp(Math.min(vis.w / bw, vis.h / bh) * (1 - padFrac), MIN_ZOOM, MAX_ZOOM);
+  return { k, x: MAP_W / 2 - (x0 + x1) / 2 * k, y: MAP_H / 2 - (y0 + y1) / 2 * k };
+}
+function animateViewTo(target, region = null) {
+  if (G.viewAnim) cancelAnimationFrame(G.viewAnim);
+  G.activeRegion = region;
+  $$('#regionJumps [data-region]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.region === region));
+  const from = { ...G.view }; const start = performance.now(); const dur = 560;
+  const step = (now) => {
+    const t = clamp((now - start) / dur, 0, 1);
+    const e = 1 - Math.pow(1 - t, 3);
+    G.view = { x: from.x + (target.x - from.x) * e,
+      y: from.y + (target.y - from.y) * e,
+      k: Math.exp(Math.log(from.k) + (Math.log(target.k) - Math.log(from.k)) * e) };
+    applyView();
+    G.viewAnim = t < 1 ? requestAnimationFrame(step) : null;
+  };
+  G.viewAnim = requestAnimationFrame(step);
+}
+function jumpToRegion(region, animate = true) {
+  const box = REGION_BOXES[region] || REGION_BOXES.world;
+  const target = region === 'world' ? { x: 0, y: 0, k: 1 } : viewForBox(box);
+  if (region === 'romania' && target.k > 17) {
+    // Cap the close-up so the whole Romanian theatre (and neighbours) fits.
+    const cx = (lonToX(box.lon[0]) + lonToX(box.lon[1])) / 2;
+    const cy = (latToY(box.lat[0]) + latToY(box.lat[1])) / 2;
+    target.k = 17; target.x = MAP_W / 2 - cx * 17; target.y = MAP_H / 2 - cy * 17;
+  }
+  if (animate) animateViewTo(target, region);
+  else {
+    G.activeRegion = region; G.view = target; applyView();
+    $$('#regionJumps [data-region]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.region === region));
+  }
+}
+function fitNationView(nationId, animate = true) {
+  if (FEATURED.includes(nationId) || nationId === 'ROM') { jumpToRegion('romania', animate); return; }
+  const provs = provincesOfNation(nationId);
+  if (!provs.length) { jumpToRegion('world', animate); return; }
+  const xs = provs.map((p) => p.x); const ys = provs.map((p) => p.y);
+  const padX = Math.max(30, (Math.max(...xs) - Math.min(...xs)) * 0.35);
+  const padY = Math.max(24, (Math.max(...ys) - Math.min(...ys)) * 0.35);
+  const box = { lon: [xToLon(Math.min(...xs) - padX), xToLon(Math.max(...xs) + padX)],
+    lat: [yToLat(Math.max(...ys) + padY), yToLat(Math.min(...ys) - padY)] };
+  const target = viewForBox(box);
+  target.k = clamp(target.k, 0.9, 10); // small minors: close, not microscopic
+  // Re-centre after clamping k.
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  target.x = MAP_W / 2 - cx * target.k; target.y = MAP_H / 2 - cy * target.k;
+  if (animate) animateViewTo(target, null);
+  else { G.view = target; G.activeRegion = null; applyView(); }
+}
+function initialView(animate = false) {
+  // Observer: whole world. WAL/MOL: Romania close-up. Anyone else: their
+  // own territory framed (USA wide, a Balkan minor close).
+  if (isObserver() || !G.state?.player) jumpToRegion('world', animate);
+  else fitNationView(G.state.player, animate);
+}
+function zoomBy(factor, cx = MAP_W / 2, cy = MAP_H / 2) {
+  if (G.viewAnim) { cancelAnimationFrame(G.viewAnim); G.viewAnim = null; }
+  const oldK = G.view.k;
+  const k = clamp(oldK * factor, MIN_ZOOM, MAX_ZOOM);
+  G.view.x = cx - (cx - G.view.x) * (k / oldK);
+  G.view.y = cy - (cy - G.view.y) * (k / oldK);
+  G.view.k = k;
+  applyView();
+}
+function centerOnProvince(id, k = null) {
+  if (!id) { jumpToRegion('world'); return; }
+  const p = prov(id);
+  if (!isNum(p.x)) return;
+  const kk = clamp(k ?? Math.max(G.view.k, 4), MIN_ZOOM, MAX_ZOOM);
+  animateViewTo({ k: kk, x: MAP_W / 2 - p.x * kk, y: MAP_H / 2 - p.y * kk }, null);
+}
+function provinceFill(p, ctx = null) {
+  switch (G.mapMode) {
+    case 'terrain': return TERRAIN_COLORS[String(p.terrain || '').toLowerCase()] || '#cbbd96';
+    case 'population': return scaleColor(p.pop || 0, 20, 2500, '#f0e6c8', '#7a2e22');
+    case 'industry': return scaleColor(buildingLevels(p), 0, 30, '#e8e2cc', '#26354d');
+    case 'military': {
+      const n = ctx?.brigadesByProv?.get(String(p.id)) ||
+        armiesList().filter((a) => String(a.province) === String(p.id))
+          .reduce((sum, a) => sum + (a.brigades?.length || 0), 0);
+      return n ? scaleColor(n, 1, 24, '#e8c9a0', '#7a2e22') : '#ddd2b2';
+    }
+    case 'culture': {
+      const c = majorityCulture(p);
+      return CULTURE_COLORS[c] || '#b8a888';
+    }
+    default: { // political: controller tint over owner color
+      if (isUncolonized(p)) return '#d8cdb2'; // pale, unclaimed-looking
+      const base = nationColor(p.owner);
+      return p.controller && p.controller !== p.owner ? shade(nationColor(p.controller), 1.25) : base;
+    }
+  }
+}
+const MAP_LEGENDS = {
+  political: 'Political — owner colour; pale tint + stripes = occupied; pale dashed = uncolonized. ★ capital · ♜ fort · ⚓ port.',
+  culture: () => 'Culture — majority culture: ' + Object.entries(CULTURE_COLORS).slice(0, 12)
+    .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
+  terrain: () => 'Terrain: ' + Object.entries(TERRAIN_COLORS)
+    .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
+  population: 'Population — pale = sparse, dark red = dense (thousands of pops).',
+  industry: 'Industry — total building levels; dark navy = industrial heartland.',
+  military: 'Military — brigades present; dark red = large concentration.',
+};
+function renderMapDynamic() {
+  if (!G.state) return;
+  G.lastMapRender = performance.now();
+  let ctx = null;
+  if (G.mapMode === 'military') {
+    const brigadesByProv = new Map();
+    for (const a of armiesList()) {
+      const key = String(a.province);
+      brigadesByProv.set(key, (brigadesByProv.get(key) || 0) + (a.brigades?.length || 0));
+    }
+    ctx = { brigadesByProv };
+  }
+  // ~330 provinces: only touch the DOM where fill/selection actually changed.
+  for (const p of allProvinces()) {
+    const els = G.provEls.get(String(p.id));
+    if (!els?.poly) continue;
+    const fill = provinceFill(p, ctx);
+    if (els.fill !== fill) { els.fill = fill; els.poly.setAttribute('fill', fill); }
+    const selected = String(G.selectedProvince) === String(p.id);
+    if (els.selected !== selected) { els.selected = selected; els.poly.classList.toggle('selected', selected); }
+    const occupied = !!(p.controller && p.controller !== p.owner);
+    if (els.overlay && els.overlay.hidden === occupied) els.overlay.hidden = !occupied;
+  }
+  if (G.legendMode !== G.mapMode) {
+    G.legendMode = G.mapMode;
+    $$('#mapModes .mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === G.mapMode));
+    const legend = $('#mapLegend');
+    if (legend) {
+      const l = MAP_LEGENDS[G.mapMode];
+      legend.innerHTML = typeof l === 'function' ? l() : esc(l || '');
+    }
+  }
+  renderArmiesAndBattles();
+}
+function renderArmiesAndBattles() {
+  const armyLayer = $('#armyLayer'); const battleLayer = $('#battleLayer'); const arrowLayer = $('#moveArrows');
+  if (!armyLayer) return;
+  const byProvince = new Map();
+  for (const a of armiesList()) {
+    const key = String(a.province);
+    if (!byProvince.has(key)) byProvince.set(key, []);
+    byProvince.get(key).push(a);
+  }
+  let armyHtml = ''; let arrowHtml = '';
+  for (const [provId, list] of byProvince) {
+    const p = prov(provId);
+    if (!isNum(p.x)) continue;
+    list.forEach((a, i) => {
+      const brigades = a.brigades || [];
+      const strength = brigades.reduce((s, b) => s + (isNum(b.strength) ? b.strength : 3000), 0);
+      const maxStr = Math.max(1, brigades.length * 3000);
+      const org = brigades.length
+        ? brigades.reduce((s, b) => s + (isNum(b.org) ? b.org : 100), 0) / brigades.length : 100;
+      const spread = 34 / Math.max(1, G.view.k); // counters are screen-sized
+      const cx = p.x + (i - (list.length - 1) / 2) * spread;
+      const cy = p.y + spread * 0.75;
+      const sel = String(G.selectedArmy) === String(a.id);
+      armyHtml += `<g class="army-counter${sel ? ' selected' : ''}" data-army="${esc(a.id)}">
+        <title>${esc(a.name || 'Army')} — ${esc(nationName(a.nation))}, ${brigades.length} brigades, org ${fmt(org)}</title>
+        <rect x="${cx - 11}" y="${cy - 8}" width="22" height="15" fill="${esc(nationColor(a.nation))}"></rect>
+        <text x="${cx}" y="${cy + 3}" font-size="10">${brigades.length}</text>
+        <rect class="str-bg" x="${cx - 11}" y="${cy + 8}" width="22" height="3"></rect>
+        <rect class="str-fill" x="${cx - 11}" y="${cy + 8}" width="${(22 * clamp(strength / maxStr, 0, 1)).toFixed(1)}" height="3"></rect>
+      </g>`;
+      const path = a.move?.path;
+      if (Array.isArray(path) && path.length) {
+        const dest = prov(path[path.length - 1]);
+        if (isNum(dest.x)) {
+          arrowHtml += `<line class="move-arrow" x1="${cx}" y1="${cy}" x2="${dest.x}" y2="${dest.y}" marker-end="url(#arrowHead)"></line>`;
+        }
+      }
+    });
+  }
+  // Skip DOM writes when nothing visible changed (throttled loop calls this
+  // several times a second; armies only move daily).
+  const armySig = armyHtml.length + '|' + arrowHtml.length + '|' +
+    armiesList().map((a) => `${a.id}:${a.province}:${a.brigades?.length || 0}:${a.move?.path?.length || 0}`).join(',');
+  if (armySig !== G.armySig) {
+    G.armySig = armySig;
+    armyLayer.innerHTML = armyHtml;
+    if (arrowLayer) arrowLayer.innerHTML = arrowHtml;
+  }
+  if (battleLayer) {
+    const battles = battlesList();
+    const battleSig = battles.map((b) => `${b.id}:${b.province}`).join(',');
+    if (battleSig !== G.battleSig) {
+      G.battleSig = battleSig;
+      battleLayer.innerHTML = battles.map((b) => {
+        const p = prov(b.province);
+        if (!isNum(p.x)) return '';
+        return `<text class="battle-marker" data-battle="${esc(b.id)}" x="${p.x}" y="${p.y}">⚔<title>Battle of ${esc(p.name)}</title></text>`;
+      }).join('');
+    }
+  }
+}
+function selectProvince(id, { openPanel = true } = {}) {
+  G.selectedProvince = id;
+  if (isObserver() && prov(id).owner !== 'UNC' && nationExists(prov(id).owner)) {
+    G.inspectedNation = prov(id).owner;
+    renderTop(); renderHistoryWatch(true);
+  }
+  const battle = battlesList().find((b) => String(b.province) === String(id));
+  G.selectedBattle = battle ? battle.id : null;
+  renderMapDynamic(); renderBattleCard();
+  if (openPanel) { G.activeTab = 'province'; }
+  G.panelDirty = true; renderPanel(true);
+}
+function selectArmy(id) {
+  G.selectedArmy = id;
+  const army = armiesList().find((a) => String(a.id) === String(id));
+  if (army) {
+    G.selectedProvince = army.province;
+    if (isObserver() && nationExists(army.nation)) {
+      G.inspectedNation = army.nation;
+      renderTop(); renderHistoryWatch(true);
+    }
+  }
+  renderMapDynamic();
+  G.panelDirty = true; renderPanel(true);
+}
+function orderSelectedArmyTo(destId) {
+  if (isObserver()) { toast(OBSERVER_MSG, true); G.moveMode = false; updateMoveHint(); return; }
+  if (!G.selectedArmy) { toast('Select one of your armies first.', true); return; }
+  const army = armiesList().find((a) => String(a.id) === String(G.selectedArmy));
+  if (!army) { toast('That army no longer exists.', true); G.selectedArmy = null; return; }
+  if (army.nation !== G.state.player) { toast('You can only move your own armies.', true); return; }
+  if (String(army.province) === String(destId)) { toast('The army is already there.'); return; }
+  const r = callApi(mil().orderMove, [G.state, army.id, destId],
+    `${army.name || 'Army'} marching to ${prov(destId).name}.`);
+  G.moveMode = false; updateMoveHint();
+  if (r.ok) refreshAll();
+}
+function updateMoveHint() { const h = $('#moveHint'); if (h) h.hidden = !G.moveMode; }
+function svgPoint(evt) {
+  const svg = $('#map'); const rect = svg.getBoundingClientRect();
+  // viewBox 1800x900 with meet: compute letterboxed scale.
+  const scale = Math.min(rect.width / MAP_W, rect.height / MAP_H);
+  const ox = (rect.width - MAP_W * scale) / 2; const oy = (rect.height - MAP_H * scale) / 2;
+  return { x: (evt.clientX - rect.left - ox) / scale, y: (evt.clientY - rect.top - oy) / scale };
+}
+function wireMap() {
+  const svg = $('#map'); if (!svg || svg.dataset.wired) return;
+  svg.dataset.wired = '1';
+  svg.addEventListener('pointerdown', (e) => {
+    if (G.viewAnim) { cancelAnimationFrame(G.viewAnim); G.viewAnim = null; }
+    G.drag = { x: e.clientX, y: e.clientY, vx: G.view.x, vy: G.view.y, moved: false };
+    svg.setPointerCapture?.(e.pointerId);
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!G.drag) return;
+    const rect = svg.getBoundingClientRect();
+    const scale = Math.min(rect.width / MAP_W, rect.height / MAP_H) || 1;
+    const dx = (e.clientX - G.drag.x) / scale; const dy = (e.clientY - G.drag.y) / scale;
+    if (Math.abs(e.clientX - G.drag.x) + Math.abs(e.clientY - G.drag.y) > 5) {
+      G.drag.moved = true; svg.classList.add('dragging');
+    }
+    if (G.drag.moved) { G.view.x = G.drag.vx + dx; G.view.y = G.drag.vy + dy; applyView(); }
+  });
+  svg.addEventListener('pointerup', (e) => {
+    const wasDrag = G.drag?.moved;
+    G.drag = null; svg.classList.remove('dragging');
+    if (wasDrag || e.button !== 0) return;
+    const battleEl = e.target.closest?.('[data-battle]');
+    if (battleEl) {
+      G.selectedBattle = battleEl.dataset.battle;
+      const b = battlesList().find((x) => String(x.id) === String(G.selectedBattle));
+      if (b) G.selectedProvince = b.province;
+      renderMapDynamic(); renderBattleCard(); G.panelDirty = true; renderPanel(true);
+      return;
+    }
+    const armyEl = e.target.closest?.('[data-army]');
+    if (armyEl) { selectArmy(armyEl.dataset.army); return; }
+    const provEl = e.target.closest?.('[data-province]');
+    if (provEl) {
+      if (G.moveMode && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
+      else selectProvince(provEl.dataset.province);
+    }
+  });
+  svg.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const provEl = e.target.closest?.('[data-province]');
+    if (provEl && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
+    else if (provEl) selectProvince(provEl.dataset.province);
+  });
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const pt = svgPoint(e);
+    zoomBy(e.deltaY < 0 ? 1.18 : 1 / 1.18, pt.x, pt.y); // cursor point stays fixed
+  }, { passive: false });
+  svg.addEventListener('dblclick', (e) => {
+    const provEl = e.target.closest?.('[data-province]');
+    if (provEl) centerOnProvince(provEl.dataset.province, clamp(G.view.k * 1.7, 1, MAX_ZOOM));
+  });
+}
+function renderBattleCard() {
+  const card = $('#battleCard'); if (!card) return;
+  const b = battlesList().find((x) => String(x.id) === String(G.selectedBattle));
+  if (!b) { card.hidden = true; if (card.innerHTML) card.innerHTML = ''; return; }
+  const p = prov(b.province);
+  const side = (ids) => (ids || []).map((id) => armiesList().find((a) => String(a.id) === String(id)))
+    .filter(Boolean);
+  const att = side(b.attackerArmies); const def = side(b.defenderArmies);
+  const brig = (list) => list.reduce((s, a) => s + (a.brigades?.length || 0), 0);
+  const names = (list) => [...new Set(list.map((a) => nationName(a.nation)))].join(', ') || '—';
+  card.hidden = false;
+  const html = `<h3>⚔ Battle of ${esc(p.name)}</h3>
+    <div><b>Attackers:</b> ${esc(names(att))} — ${brig(att)} brigades, org ${fmt(b.attOrg)}, casualties ${fmt(b.attCasualties)}</div>
+    <div><b>Defenders:</b> ${esc(names(def))} — ${brig(def)} brigades, org ${fmt(b.defOrg)}, casualties ${fmt(b.defCasualties)}</div>
+    ${(b.modifiers || []).length ? `<div class="muted">Modifiers: ${b.modifiers.map(esc).join(' · ')}</div>` : ''}
+    <div class="btn-row">
+      <button type="button" class="btn btn-small btn-gold" data-action="battle-report" data-battle="${esc(b.id)}">Battle report</button>
+      <button type="button" class="btn btn-small" data-action="close-battle">Close</button></div>`;
+  if (card.innerHTML !== html) card.innerHTML = html;
+}
+
+
+
+function explainModifier(m) {
+  const t = String(m).toLowerCase();
+  if (t.includes('river')) return 'Attackers crossing a river fight at a penalty until they force the far bank.';
+  if (t.includes('fort')) return 'Fortifications multiply the defender: siege guns or numbers are needed.';
+  if (t.includes('pass') || t.includes('mountain')) return 'Narrow frontage in the passes: only a few brigades can fight at once, so quality beats quantity.';
+  if (t.includes('dice')) return 'The daily dice: fortune favours neither side for long.';
+  if (t.includes('general')) return 'General skill shifts every daily roll.';
+  if (t.includes('terrain') || t.includes('forest') || t.includes('hill') || t.includes('marsh')) return 'Terrain favours the defender who chose the ground.';
+  if (t.includes('tech')) return 'Better weapons and doctrine tell in every exchange.';
+  if (t.includes('entrench')) return 'Entrenched defenders are hard to shift without artillery.';
+  if (t.includes('home') || t.includes('defen')) return 'Defending home soil stiffens resistance.';
+  return '';
+}
+function battleReportHtml(b) {
+  const p = prov(b.province);
+  const side = (ids) => (ids || []).map((id) => armiesList().find((a) => String(a.id) === String(id))).filter(Boolean);
+  const att = side(b.attackerArmies); const def = side(b.defenderArmies);
+  const sideHtml = (label, list, org, casualties) => {
+    const byType = {};
+    for (const a of list) for (const br of a.brigades || []) byType[br.type] = (byType[br.type] || 0) + 1;
+    const generals = list.map((a) => getOf(data().GENERALS, a.general)?.name).filter(Boolean);
+    return `<div class="play-side"><h4>${label}</h4>
+      <div>${[...new Set(list.map((a) => nationName(a.nation)))].join(', ') || '—'}</div>
+      <div class="muted">${Object.entries(byType).map(([t, c]) =>
+        `${c}× ${esc(getOf(data().UNIT_TYPES, t)?.name || titleCase(t))}${/artillery|gun/.test(t) ? ' (back row)' : ''}`).join(' · ') || 'no brigades'}</div>
+      <div class="muted">General${generals.length > 1 ? 's' : ''}: ${generals.map(esc).join(', ') || 'none'}</div>
+      ${barRow('Organisation', clamp(org || 0, 0, 100), fmt(org), (org || 0) < 35 ? 'bad' : 'good')}
+      <div class="muted">Casualties so far: ${fmt(casualties)} men</div></div>`;
+  };
+  let width = null;
+  if (typeof mil().frontWidth === 'function') {
+    try { width = mil().frontWidth(G.state, provinceState(b.province),
+      [...new Set(att.map((a) => a.nation))], [...new Set(def.map((a) => a.nation))]); } catch { width = null; }
+  }
+  const geo = [p.terrain ? titleCase(p.terrain) : '', p.fort ? `fort ${p.fort}` : '',
+    p.pass ? `pass: ${p.pass}` : '', p.river ? `river: ${p.river}` : ''].filter(Boolean).join(' · ');
+  return `<div class="card selected-card"><h4>⚔ Battle report — ${esc(p.name)}</h4>
+    ${geo ? `<div class="muted">${esc(geo)}${isNum(width) ? ` · combat width ${fmt(width)} brigades in the front line, the rest wait in reserve` : ''}</div>` : ''}
+    <div class="play-sides">
+      ${sideHtml('Attackers', att, b.attOrg, b.attCasualties)}
+      ${sideHtml('Defenders', def, b.defOrg, b.defCasualties)}
+    </div>
+    ${(b.modifiers || []).length ? `<div class="panel-section"><h3>Why it is going this way</h3>
+      <ul class="modifier-list">${b.modifiers.map((m) => `<li><b>${esc(m)}</b>${explainModifier(m) ? ` — ${esc(explainModifier(m))}` : ''}</li>`).join('')}</ul></div>`
+      : '<div class="muted">No modifiers recorded yet — the first daily rolls will explain themselves here.</div>'}
+  </div>`;
+}
+
+/* ---------------- outliner (spec §12) ---------------- */
+function renderOutliner(force = false) {
+  const el = $('#outliner'); if (!el) return;
+  if (!G.state) { el.hidden = true; return; }
+  const now = performance.now();
+  if (!force && now - G.lastOutlinerRender < 900) return;
+  G.lastOutlinerRender = now;
+  const focus = focusNation();
+  const armies = armiesList().filter((a) => a.nation === focus);
+  const fleets = fleetsList().filter((f) => f.nation === focus);
+  const battles = battlesList();
+  const warnings = supplyWarnings(focus);
+  const plays = playsList();
+  const sig = [focus, G.outlinerCollapsed, armies.map((a) => `${a.id}:${a.province}:${a.brigades?.length}:${a.inBattle ? 1 : 0}`).join(','),
+    fleets.map((f) => `${f.id}:${f.province}:${f.blockading || ''}`).join(','),
+    battles.map((b) => b.id).join(','), warnings.map((w) => w.text).join('|'),
+    plays.map((pl) => pl.id).join(',')].join('#');
+  if (!force && sig === G.outlinerSig) { el.hidden = false; return; }
+  G.outlinerSig = sig;
+  el.hidden = false;
+  const collapsed = G.outlinerCollapsed;
+  const armyRow = (a) => {
+    const org = (a.brigades || []).length
+      ? a.brigades.reduce((sum, b) => sum + (isNum(b.org) ? b.org : 100), 0) / a.brigades.length : 100;
+    return `<button type="button" class="outliner-row" data-action="outliner-army" data-army="${esc(a.id)}">
+      <span>${a.inBattle ? '⚔' : '♟'} ${esc(a.name || 'Army')}</span>
+      <span class="muted">${esc(prov(a.province).name)} · ${a.brigades?.length || 0} brig · org ${fmt(org)}${a.move ? ' · marching' : ''}</span></button>`;
+  };
+  el.innerHTML = `
+    <div class="hw-head"><b>☰ Outliner</b><span class="muted">${esc(nationName(focus))}</span>
+      <button type="button" class="btn btn-small" data-action="outliner-toggle"
+        aria-expanded="${!collapsed}" title="${collapsed ? 'Expand' : 'Collapse'}">${collapsed ? '▸' : '▾'}</button></div>
+    ${collapsed ? '' : `
+    ${warnings.length ? `<div class="outliner-section warnings"><b>Warnings (${warnings.length})</b>
+      ${warnings.slice(0, 6).map((w) => `<button type="button" class="outliner-row warn" data-action="outliner-province"
+        data-province="${esc(w.province)}"><span>${esc(w.text)}</span></button>`).join('')}</div>` : ''}
+    ${plays.length ? `<div class="outliner-section"><b>Diplomatic plays (${plays.length})</b>
+      ${plays.map((play) => { const sd = playSides(play); const e = playEscalation(play);
+        return `<button type="button" class="outliner-row" data-action="open-diplomacy">
+          <span>🎭 ${esc(nationName(sd.initiator))} vs ${esc(nationName(sd.target))}</span>
+          <span class="muted">${e != null ? 'escalation ' + fmt(e) + '%' : ''}</span></button>`; }).join('')}</div>` : ''}
+    <div class="outliner-section"><b>Armies (${armies.length})</b>
+      ${armies.length ? armies.slice(0, 12).map(armyRow).join('') +
+        (armies.length > 12 ? `<div class="muted">…and ${armies.length - 12} more in the Military panel</div>` : '')
+        : '<div class="muted">No armies.</div>'}</div>
+    <div class="outliner-section"><b>Fleets (${fleets.length})</b>
+      ${fleets.length ? fleets.map((f) => `<button type="button" class="outliner-row" data-action="outliner-province"
+        data-province="${esc(f.province)}"><span>⚓ Fleet at ${esc(prov(f.province).name)}</span>
+        <span class="muted">${fmt(f.ships)} ships${f.blockading ? ' · blockading ' + esc(prov(f.blockading).name) : ''}</span></button>`).join('')
+        : '<div class="muted">No fleets.</div>'}</div>
+    <div class="outliner-section"><b>Battles (${battles.length})</b>
+      ${battles.length ? battles.map((b) => `<button type="button" class="outliner-row" data-action="outliner-battle"
+        data-battle="${esc(b.id)}"><span>⚔ ${esc(prov(b.province).name)}</span>
+        <span class="muted">casualties ${fmt((b.attCasualties || 0) + (b.defCasualties || 0))}</span></button>`).join('')
+        : '<div class="muted">No battles.</div>'}</div>`}`;
+}
+
+/* ---------------- panels: shared bits ---------------- */
+function barRow(label, valuePct, display, cls = '') {
+  return `<div class="bar-row"><span>${esc(label)}</span>
+    <span class="bar-track"><span class="bar-fill ${cls}" style="display:block;width:${clamp(valuePct, 0, 100).toFixed(1)}%"></span></span>
+    <span>${esc(display)}</span></div>`;
+}
+function panelShell(title, sub, body) {
+  return `${inspectBar()}<h2 class="panel-title">${esc(title)}</h2>${sub ? `<div class="panel-sub">${sub}</div>` : ''}${body}`;
+}
+function renderPanel(force = false) {
+  const content = $('#panelContent'); if (!content || !G.state) return;
+  if (!force && !G.panelDirty) return;
+  const active = document.activeElement;
+  if (!force && active && content.contains(active) &&
+      ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return; // don't yank focus
+  $$('#panelTabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === G.activeTab));
+  const renderers = {
+    province: provincePanel, economy: economyPanel, construction: constructionPanel,
+    politics: politicsPanel, technology: technologyPanel, military: militaryPanel,
+    diplomacy: diplomacyPanel, ledger: ledgerPanel, log: logPanel,
+  };
+  const scrollTop = content.scrollTop;
+  try { content.innerHTML = (renderers[G.activeTab] || provincePanel)(); }
+  catch (e) { content.innerHTML = `<p class="empty-note">Panel error: ${esc(e.message)}</p>`; }
+  content.scrollTop = scrollTop;
+  G.panelDirty = false;
+  G.lastPanelRender = performance.now();
+}
+
+/* ---------------- province panel ---------------- */
+function provincePanel() {
+  const id = G.selectedProvince;
+  if (!id) return panelShell('Province', '', '<p class="empty-note">Click a province on the map.</p>');
+  const p = prov(id);
+  const player = focusNation();
+  const mine = p.owner === player;
+  const romanian = isRomanianProvince(p);
+  const cultures = Object.entries(cultureShares(p)).sort((a, b) => b[1] - a[1]);
+  const profs = Object.entries(p.professions || {}).filter(([, v]) => isNum(v) && v > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const profTotal = profs.reduce((s, [, v]) => s + v, 0) || 1;
+  const resources = Object.entries(p.resources || {}).filter(([, v]) => isNum(v) && v > 0);
+  const buildings = Object.entries(p.buildings || {});
+  const armiesHere = armiesList().filter((a) => String(a.province) === String(id));
+  const battle = battlesList().find((b) => String(b.province) === String(id));
+  const neighbors = (() => {
+    if (typeof data().neighborsOf === 'function') {
+      try { const n = data().neighborsOf(id); if (Array.isArray(n)) return n; } catch { /* ignore */ }
+    }
+    return [];
+  })();
+  const geoBits = [
+    p.terrain ? `Terrain: <b>${esc(titleCase(p.terrain))}</b>` : '',
+    p.fort ? `Fort level <b>${esc(p.fort)}</b>` : '',
+    p.port ? 'Port ⚓' : (p.coastal ? 'Coastal' : ''),
+    p.pass ? `Carpathian pass: <b>${esc(p.pass)}</b> — narrow front, strong defence` : '',
+    (p.passes || []).length ? `Passes: <b>${p.passes.map(esc).join(', ')}</b>` : '',
+    p.river ? `River: <b>${esc(p.river)}</b> — crossing attackers suffer` : '',
+    (p.rivers || []).length ? `Rivers: <b>${p.rivers.map(esc).join(', ')}</b>` : '',
+  ].filter(Boolean).join(' · ');
+
+  const buildingRows = buildings.map(([bid, b]) => {
+    const def = getOf(data().BUILDINGS, bid) || {};
+    const pms = Array.isArray(def.pms) ? def.pms : [];
+    const pmSelect = mine && !isObserver() && pms.length
+      ? `<select data-bind="pm" data-province="${esc(id)}" data-building="${esc(bid)}" aria-label="Production method">
+          ${pms.map((pm) => `<option value="${esc(pm.id)}" ${String(b.pm) === String(pm.id) ? 'selected' : ''}>${esc(pm.name || pm.id)}</option>`).join('')}
+        </select>` : esc(pms.find((pm) => String(pm.id) === String(b.pm))?.name || b.pm || '—');
+    return `<tr><td><b>${esc(def.name || titleCase(bid))}</b><br><span class="muted">level ${fmt(b.level)}</span></td>
+      <td>${pmSelect}</td><td class="num">${fmt(b.employment)}k</td>
+      <td class="num ${isNum(b.profit) && b.profit < 0 ? 'neg' : 'pos'}">${fmtSigned(b.profit, 1)}</td></tr>`;
+  }).join('');
+
+  const buildMenu = mine ? `<div class="panel-section"><h3>Build here</h3>
+    <div class="btn-row">${entriesOf(data().BUILDINGS).map(([bid, def]) => {
+      const locked = def.tech && !(nationState(player).techs || []).includes(def.tech);
+      return `<button type="button" class="btn btn-small" data-action="build" data-province="${esc(id)}"
+        data-building="${esc(bid)}" ${locked ? `disabled title="Requires ${esc(getOf(data().TECHS, def.tech)?.name || def.tech)}"` : obsAttr()}>
+        ${esc(def.name || titleCase(bid))}${isNum(def.constructionCost) ? ` · £${fmt(def.constructionCost)}k` : ''}${locked ? ' 🔒' : ''}</button>`;
+    }).join('')}</div></div>` : '';
+
+  const recruitMenu = mine ? `<div class="panel-section"><h3>Recruit brigade</h3>
+    <div class="btn-row">${entriesOf(data().UNIT_TYPES).map(([uid, def]) => {
+      const locked = def.tech && !(nationState(player).techs || []).includes(def.tech);
+      return `<button type="button" class="btn btn-small" data-action="recruit" data-province="${esc(id)}"
+        data-unit="${esc(uid)}" ${locked ? 'disabled title="Technology required"' : obsAttr()}>
+        ${esc(def.name || titleCase(uid))}${isNum(def.cost) ? ` · £${fmt(def.cost)}k` : ''}${locked ? ' 🔒' : ''}</button>`;
+    }).join('')}</div>
+    ${p.port || p.coastal ? `<div class="btn-row"><button type="button" class="btn btn-small" data-action="recruit-fleet" data-province="${esc(id)}"${obsAttr()}>⚓ Recruit fleet here</button></div>` : ''}
+    </div>` : '';
+
+  const unc = isUncolonized(p);
+  const col = unc ? colonizationInfo(p) : null;
+  const megaproject = (id === 'suez' || id === 'panama') && typeof sim().startMegaproject === 'function'
+    ? id : null;
+  const megaprojectCard = megaproject && !suezInfo().open ? `<div class="card selected-card">
+    <h4>⛏ ${megaproject === 'suez' ? 'Suez' : 'Panama'} Canal megaproject</h4>
+    <div class="muted">${suezInfo().building && megaproject === 'suez'
+      ? `Under construction${isNum(suezInfo().progress) ? ' — ' + fmt(suezInfo().progress * 100) + '%' : ''}.`
+      : 'Digging a canal here would tax the trade of empires. You must hold this province (or Cairo/Alexandria for Suez) and fund years of construction.'}</div>
+    ${!(suezInfo().building && megaproject === 'suez') ? `<div class="btn-row">
+      <button type="button" class="btn btn-gold" data-action="start-megaproject" data-project="${megaproject}"${obsAttr()}>
+        Begin the ${megaproject === 'suez' ? 'Suez' : 'Panama'} Canal</button></div>` : ''}
+  </div>` : '';
+  const canColonizeApi = typeof sim().queueColonization === 'function';
+  const colonizationCard = unc ? `<div class="card selected-card"><h4>🏳 Uncolonized land</h4>
+    <div class="muted">No state rules here — ${fmt(p.pop)}k native pops${cultures.length
+      ? ` (${cultures.slice(0, 3).map(([k, v]) => `${esc(titleCase(k))} ${fmt(pct(v))}%`).join(', ')})` : ''}
+    govern themselves. Colonization means settlers, a garrison and a flag;
+    expect ${col.resistance != null ? `native resistance around <b>${fmt(col.resistance)}</b>` : 'native resistance'}
+    ${col.cost != null ? ` and a cost near <b>£${fmt(col.cost)}k</b>` : ''}.</div>
+    ${col.entry ? `<div class="progress"><div style="width:${fmt((col.progress || 0) * 100)}%"></div></div>
+      <div class="muted">Colonization by ${esc(col.by ? nationName(col.by) : 'a rival power')} — ${fmt((col.progress || 0) * 100)}% complete.</div>` : ''}
+    <div class="btn-row"><button type="button" class="btn btn-gold" data-action="colonize" data-province="${esc(id)}"
+      ${!canColonizeApi ? 'disabled title="Colonization system not available yet"' : obsAttr()}>
+      Colonize ${esc(p.name)}${col.cost != null ? ` (£${fmt(col.cost)}k)` : ''}</button></div>
+    ${isObserver() ? `<div class="muted">${OBSERVER_MSG}.</div>` : ''}
+  </div>` : '';
+
+  return panelShell(p.name,
+    `${unc ? 'Uncolonized' : esc(nationName(p.owner))}${p.controller !== p.owner && !unc ? ` · occupied by ${esc(nationName(p.controller))}` : ''}${p.state ? ` · state of ${esc(p.state)}` : ''}`,
+    `
+    ${colonizationCard}
+    ${megaprojectCard}
+    ${battle ? `<div class="card selected-card"><h4>⚔ Battle in progress</h4>
+      <div class="muted">Attacker casualties ${fmt(battle.attCasualties)} · defender ${fmt(battle.defCasualties)}
+      ${(battle.modifiers || []).length ? `<br>Modifiers: ${battle.modifiers.map(esc).join(' · ')}` : ''}</div></div>` : ''}
+    ${p.history ? `<div class="history-note"><span class="hist-head">${romanian ? '📜 History & geography' : '📜 Note'}</span>${esc(p.history)}</div>` : ''}
+    ${geoBits ? `<p class="muted">${geoBits}</p>` : ''}
+    <dl class="kv">
+      <dt>Population</dt><dd>${fmt(p.pop)}k</dd>
+      <dt>Standard of living</dt><dd>${fmt(p.sol, 1)}</dd>
+      <dt>Radicals / loyalists</dt><dd>${fmt(pct(p.radicals))}% / ${fmt(pct(p.loyalists))}%</dd>
+      <dt>Literacy</dt><dd>${fmt(pct(p.literacy))}%</dd>
+      <dt>Religion</dt><dd>${esc(titleCase(p.religion || '—'))}</dd>
+      ${isNum(p.occupation) && p.occupation > 0 ? `<dt>Occupation</dt><dd>${fmt(pct(p.occupation))}%</dd>` : ''}
+    </dl>
+    ${profs.length ? `<div class="panel-section"><h3>Professions</h3>
+      <div class="stacked">${profs.map(([k, v]) =>
+        `<div style="width:${(100 * v / profTotal).toFixed(1)}%;background:${PROFESSION_COLORS[k] || '#b8a888'}" title="${esc(titleCase(k))} ${fmt(v)}k"></div>`).join('')}</div>
+      <div class="legend-list">${profs.map(([k, v]) =>
+        `<span><span class="sw" style="display:inline-block;width:.7em;height:.7em;background:${PROFESSION_COLORS[k] || '#b8a888'}"></span> ${esc(titleCase(k))} ${fmt(v)}k</span>`).join('')}</div></div>` : ''}
+    ${cultures.length ? `<div class="panel-section"><h3>Cultures</h3>
+      ${cultures.map(([k, v]) => barRow(titleCase(k), pct(v), `${fmt(pct(v))}%`, k === 'romanian' ? 'navy' : '')).join('')}</div>` : ''}
+    ${resources.length ? `<div class="panel-section"><h3>Resources (RGO potential)</h3>
+      <div class="legend-list">${resources.map(([k, v]) =>
+        `<span>${esc(getOf(data().GOODS, k)?.name || titleCase(k))}: <b>${fmt(v, 1)}</b></span>`).join('')}</div></div>` : ''}
+    <div class="panel-section"><h3>Buildings</h3>
+      ${buildings.length ? `<table class="data"><thead><tr><th>Building</th><th>Method</th><th class="num">Jobs</th><th class="num">Profit/wk</th></tr></thead>
+        <tbody>${buildingRows}</tbody></table>` : '<p class="empty-note">No buildings yet. Farmers work the land as they always have.</p>'}
+    </div>
+    ${buildMenu}${recruitMenu}
+    ${armiesHere.length ? `<div class="panel-section"><h3>Armies here</h3>
+      ${armiesHere.map((a) => `<div class="card${String(G.selectedArmy) === String(a.id) ? ' selected-card' : ''}">
+        <h4>${esc(a.name || 'Army')} <span class="muted">(${esc(nationName(a.nation))})</span></h4>
+        <div class="muted">${a.brigades?.length || 0} brigades${a.general ? ` · ${esc(getOf(data().GENERALS, a.general)?.name || a.general)}` : ' · no general'}${a.move ? ' · marching' : ''}</div>
+        <div class="btn-row"><button type="button" class="btn btn-small" data-action="select-army" data-army="${esc(a.id)}">Select</button>
+        ${a.nation === player ? `<button type="button" class="btn btn-small" data-action="move-mode" data-army="${esc(a.id)}"${obsAttr()}>Move…</button>` : ''}</div>
+      </div>`).join('')}</div>` : ''}
+    ${neighbors.length ? `<div class="panel-section"><h3>Neighbours</h3>
+      <div class="btn-row">${neighbors.map((n) => {
+        const nid = typeof n === 'string' ? n : n.id;
+        return `<button type="button" class="btn btn-small" data-action="goto-province" data-province="${esc(nid)}">${esc(prov(nid).name)}</button>`;
+      }).join('')}</div></div>` : ''}
+    `);
+}
+
+
+function worldSystemsSection(player, { detailed = false } = {}) {
+  const slavery = slaveryInfo(player);
+  const mig = migrationInfo(player);
+  const suez = suezInfo();
+  const slaveryLine = slavery.hasLawData || slavery.slaves > 0
+    ? `<dt>Slavery law</dt><dd>${esc(slavery.lawName || '—')}${slavery.abolished ? ' ✓' : ''}</dd>
+       <dt>Enslaved pops</dt><dd>${fmt(slavery.slaves)}k (${fmt(slavery.slaveShare * 100, 1)}% of population)</dd>`
+    : '';
+  const migLines = mig.hasData || mig.net != null
+    ? `${mig.immigrants != null ? `<dt>Immigrants</dt><dd>${fmt(mig.immigrants)}k</dd>` : ''}
+       ${mig.emigrants != null ? `<dt>Emigrants</dt><dd>${fmt(mig.emigrants)}k</dd>` : ''}
+       <dt>Net migration</dt><dd class="${(mig.net || 0) < 0 ? 'neg' : 'pos'}">${mig.net != null ? fmtSigned(mig.net) + 'k' : '—'}</dd>`
+    : '<dt>Net migration</dt><dd>no movement recorded yet</dd>';
+  return `<div class="panel-section"><h3>Slavery, migration &amp; Suez</h3>
+    <dl class="kv">
+      ${slaveryLine}
+      ${migLines}
+      <dt>Suez Canal</dt><dd>${suez.open ? `open${suez.owner ? ' · held by ' + esc(nationName(suez.owner)) : ''}`
+        : suez.building ? `under construction${isNum(suez.progress) ? ' · ' + fmt(suez.progress * 100) + '%' : ''}${suez.owner ? ' by ' + esc(nationName(suez.owner)) : ''}`
+        : 'not yet dug'}</dd>
+    </dl>
+    ${mig.topDestinations.length ? `<div class="muted">Top migration destinations: ${
+      mig.topDestinations.map((t) => `${esc(nationName(t.id))}${isNum(t.amount) ? ` (${fmtSigned(t.amount)}k)` : ''}`).join(' · ')}</div>` : ''}
+    ${detailed ? `<p class="muted">Abolition, immigration and the canal are century-shaping
+      forces: slave economies grow rich and brittle, free-labour republics attract the
+      world's surplus people, and whoever holds Suez taxes the road to India.</p>` : ''}
+  </div>`;
+}
+
+/* ---------------- economy panel ---------------- */
+function sparkline(values) {
+  if (values.length < 2) return '<p class="empty-note">GDP chart appears as weeks pass.</p>';
+  const w = 340; const h = 56;
+  const min = Math.min(...values); const max = Math.max(...values);
+  const span = Math.max(1, max - min);
+  const pts = values.map((v, i) =>
+    `${(i / (values.length - 1) * w).toFixed(1)},${(h - 4 - (v - min) / span * (h - 10)).toFixed(1)}`).join(' ');
+  return `<svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="GDP history">
+    <polyline points="${pts}" fill="none" stroke="#a87c2a" stroke-width="2"></polyline></svg>
+    <div class="muted">GDP £${fmt(values[0])}k → £${fmt(values[values.length - 1])}k</div>`;
+}
+function economyPanel() {
+  const player = focusNation();
+  const n = nationState(player); const s = stats(player);
+  const market = entriesOf(G.state.market);
+  const isMilitaryGood = (gid, def) => def.category === 'military' ||
+    /arms|ammunition|artillery|uniform|ship|rifle|gun|shell/.test(gid);
+  const shortageOf = (m, base) => {
+    const demand = isNum(m.demand) ? m.demand : 0;
+    const supply = isNum(m.supply) ? m.supply : 0;
+    if (demand > 0 && supply <= 0) return 'none produced';
+    if (demand > supply * 1.25) return `demand ${fmt(demand / Math.max(supply, 0.01), 1)}× supply`;
+    if (isNum(m.price) && isNum(base) && m.price > base * 1.4) return `price ${fmt(m.price / base, 1)}× base`;
+    return null;
+  };
+  const shortages = market
+    .map(([gid, m]) => ({ gid, m, def: getOf(data().GOODS, gid) || {} }))
+    .filter(({ gid, def }) => isMilitaryGood(gid, def))
+    .map((x) => ({ ...x, why: shortageOf(x.m, isNum(x.m.basePrice) ? x.m.basePrice : x.def.basePrice) }))
+    .filter((x) => x.why);
+  const rows = market.map(([gid, m]) => {
+    const def = getOf(data().GOODS, gid) || {};
+    const base = isNum(m.basePrice) ? m.basePrice : def.basePrice;
+    const trend = isNum(m.price) && isNum(base)
+      ? (m.price > base * 1.05 ? '<span class="neg">▲</span>' : m.price < base * 0.95 ? '<span class="pos">▼</span>' : '■') : '';
+    const shortage = isMilitaryGood(gid, def) ? shortageOf(m, base) : null;
+    return `<tr${shortage ? ' class="shortage-row"' : ''}><td><b>${esc(def.name || titleCase(gid))}</b>${shortage ? ' <span class="tag hard">⚠ shortage</span>' : ''}<br><span class="muted">${esc(def.category || '')}${shortage ? ' · ' + esc(shortage) : ''}</span></td>
+      <td class="num">${fmt(m.price, 2)} ${trend}<br><span class="muted">base ${fmt(base, 2)}</span></td>
+      <td class="num">${fmt(m.supply, 1)}</td><td class="num">${fmt(m.demand, 1)}</td></tr>`;
+  }).join('');
+  const slider = (label, bind, value) => `<div class="slider-row">
+    <div class="slider-head"><label for="sl-${bind}">${label}</label><b id="sl-${bind}-val">${fmt(pct(value))}%</b></div>
+    <input type="range" id="sl-${bind}" min="0" max="100" step="1" value="${fmt(pct(value))}" data-bind="${bind}"${obsAttr()}>
+  </div>`;
+  const routes = Array.isArray(n.tradeRoutes) ? n.tradeRoutes : [];
+  const goods = entriesOf(data().GOODS);
+  const partners = entriesOf(data().NATIONS).filter(([id]) => id !== player);
+  if (!G.tradeForm.good && goods.length) G.tradeForm.good = goods[0][0];
+  if (!G.tradeForm.partner && partners.length) G.tradeForm.partner = partners[0][0];
+  return panelShell('Economy', `${esc(nationName(player))} · treasury £${fmt(s.treasury)}k · balance ${fmtSigned(s.weeklyBalance, 1)}/wk`,
+    `
+    <div class="panel-section"><h3>GDP</h3>${sparkline(G.gdpHistory)}</div>
+    ${worldSystemsSection(player, { detailed: true })}
+    <div class="panel-section"><h3>Budget</h3>
+      ${slider('Tax rate', 'tax', n.taxRate)}
+      ${slider('Tariffs', 'tariff', n.tariffRate)}
+      ${slider('Government spending', 'gov-spending', n.govSpending)}
+      <p class="muted">Taxes fund the state but anger pops; tariffs protect industry and raise prices;
+      spending pays bureaucrats, clergy and soldiers.</p>
+    </div>
+    <div class="panel-section"><h3>Trade routes</h3>
+      ${routes.length ? routes.map((r, i) => `<div class="card">
+        <b>${r.importing ? 'Import' : 'Export'} ${esc(getOf(data().GOODS, r.good)?.name || titleCase(r.good))}</b>
+        <span class="muted">${r.importing ? 'from' : 'to'} ${esc(nationName(r.partner))} · level ${fmt(r.level || 1)}</span>
+        <div class="btn-row"><button type="button" class="btn btn-small" data-action="delete-trade" data-index="${i}"${obsAttr()}>Close route</button></div>
+      </div>`).join('') : '<p class="empty-note">No trade routes. Landlocked principalities live or die by the Danube trade.</p>'}
+      <div class="form-grid">
+        <label for="trade-good">Good</label>
+        <select id="trade-good" data-bind="trade-good"${obsAttr()}>${goods.map(([gid, def]) =>
+          `<option value="${esc(gid)}" ${G.tradeForm.good === gid ? 'selected' : ''}>${esc(def.name || titleCase(gid))}</option>`).join('')}</select>
+        <label for="trade-partner">Partner</label>
+        <select id="trade-partner" data-bind="trade-partner"${obsAttr()}>${partners.map(([id]) =>
+          `<option value="${esc(id)}" ${G.tradeForm.partner === id ? 'selected' : ''}>${esc(nationName(id))}</option>`).join('')}</select>
+        <label for="trade-dir">Direction</label>
+        <select id="trade-dir" data-bind="trade-dir"${obsAttr()}>
+          <option value="import" ${G.tradeForm.importing ? 'selected' : ''}>Import</option>
+          <option value="export" ${!G.tradeForm.importing ? 'selected' : ''}>Export</option>
+        </select>
+      </div>
+      <div class="btn-row"><button type="button" class="btn" data-action="create-trade"${obsAttr()}>Open trade route</button></div>
+    </div>
+    ${shortages.length ? `<div class="card shortage-card"><h4>⚠ Military goods shortages</h4>
+      <div class="muted">${shortages.map((x) => `<b>${esc(x.def.name || titleCase(x.gid))}</b> (${esc(x.why)})`).join(' · ')}.
+      Wartime demand is outrunning your arsenals — brigades reinforce slower and cost more.
+      Build arms/artillery industry or open import routes before the next campaign.${(() => {
+        if (typeof diplo().equipmentShortageDetail === 'function') {
+          try {
+            const d = diplo().equipmentShortageDetail(G.state, player);
+            if (d && isNum(d.factor)) return ` Equipment factor: <b>${fmt(d.factor, 2)}×</b> combat effectiveness.`;
+          } catch { /* ignore */ }
+        }
+        return '';
+      })()}</div></div>` : ''}
+    <div class="panel-section"><h3>Market</h3>
+      ${rows ? `<table class="data"><thead><tr><th>Good</th><th class="num">Price</th><th class="num">Supply</th><th class="num">Demand</th></tr></thead>
+      <tbody>${rows}</tbody></table>` : '<p class="empty-note">Market data appears after the first week settles.</p>'}
+    </div>`);
+}
+
+/* ---------------- construction panel ---------------- */
+function constructionPanel() {
+  const player = focusNation();
+  const n = nationState(player);
+  const queue = Array.isArray(n.constructionQueue) ? n.constructionQueue : [];
+  const targetId = (G.selectedProvince && prov(G.selectedProvince).owner === player)
+    ? G.selectedProvince : (n.capital || nationDef(player).capital);
+  const target = targetId ? prov(targetId) : null;
+  return panelShell('Construction', target ? `Building in ${esc(target.name)} (select another ${isObserver() ? 'of its' : 'of your'} provinces to change)` : '',
+    `
+    <div class="panel-section"><h3>Queue (${queue.length})</h3>
+      ${queue.length ? queue.map((q, i) => {
+        const def = getOf(data().BUILDINGS, q.building) || {};
+        const progressPct = isNum(q.cost) && q.cost > 0 && isNum(q.progress)
+          ? clamp(q.progress / q.cost * 100, 0, 100) : pct(q.progress);
+        return `<div class="card"><h4>${esc(def.name || titleCase(q.building))} <span class="muted">in ${esc(prov(q.province).name)}</span></h4>
+          <div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
+          <div class="muted">${fmt(progressPct)}% · cost £${fmt(q.cost)}k</div>
+          <div class="btn-row"><button type="button" class="btn btn-small" data-action="cancel-construction" data-index="${i}"${obsAttr()}>Cancel</button></div>
+        </div>`;
+      }).join('') : '<p class="empty-note">Nothing under construction. Idle cranes build no industry.</p>'}
+    </div>
+    ${target ? `<div class="panel-section"><h3>Build in ${esc(target.name)}</h3>
+      ${entriesOf(data().BUILDINGS).map(([bid, def]) => {
+        const locked = def.tech && !(n.techs || []).includes(def.tech);
+        const existing = target.buildings?.[bid]?.level || 0;
+        const inputs = Object.entries(def.inputs || {}).map(([g, v]) => `${titleCase(g)} ${v}`).join(', ');
+        const outputs = Object.entries(def.outputs || {}).map(([g, v]) => `${titleCase(g)} ${v}`).join(', ');
+        return `<div class="card"><h4>${esc(def.name || titleCase(bid))}${existing ? ` <span class="muted">(level ${existing})</span>` : ''}</h4>
+          <div class="muted">${inputs ? `In: ${esc(inputs)} · ` : ''}${outputs ? `Out: ${esc(outputs)} · ` : ''}cost £${fmt(def.constructionCost)}k${locked ? ` · requires ${esc(getOf(data().TECHS, def.tech)?.name || def.tech)}` : ''}</div>
+          <div class="btn-row"><button type="button" class="btn btn-small" data-action="build" data-province="${esc(target.id)}"
+            data-building="${esc(bid)}" ${locked ? 'disabled title="Technology required"' : obsAttr()}>Queue construction</button></div></div>`;
+      }).join('')}
+    </div>` : ''}`);
+}
+
+/* ---------------- politics panel ---------------- */
+function objectivesHtml() {
+  const player = focusNation();
+  const d = nationDef(player);
+  const done = new Set(nationState(player).objectivesDone || []);
+  const flavor = getOf(ev().NATION_FLAVOR, player);
+  const objectives = (Array.isArray(d.objectives) && d.objectives.length)
+    ? d.objectives : (flavor?.objectives || []);
+  if (!objectives.length) return '<p class="empty-note">No journal objectives for this nation — write your own history.</p>';
+  return objectives.map((o) => {
+    const id = typeof o === 'string' ? o : o.id;
+    const label = typeof o === 'string' ? o : (o.label || o.id);
+    let isDone = done.has(id);
+    if (!isDone && o && typeof o.check === 'function') {
+      try { isDone = !!o.check(G.state, player); } catch { /* ignore */ }
+    }
+    return `<div class="${isDone ? 'objective-done' : 'objective-open'}">${isDone ? '✓' : '○'} ${esc(label)}</div>`;
+  }).join('');
+}
+function decisionsHtml() {
+  const player = focusNation();
+  let list = [];
+  if (typeof ev().availableDecisions === 'function') {
+    try { list = ev().availableDecisions(G.state, player) || []; } catch { list = []; }
+  }
+  if (!list.length) {
+    const flavor = getOf(ev().NATION_FLAVOR, player);
+    list = flavor?.decisions || [];
+  }
+  const taken = new Set(nationState(player).decisionsTaken || []);
+  const normalized = list.map((d) => (typeof d === 'string' ? { id: d, label: titleCase(d) } : d))
+    .filter((d) => d && d.id);
+  if (!normalized.length) return '<p class="empty-note">No decisions available right now.</p>';
+  return normalized.map((d) => {
+    let can = !taken.has(d.id);
+    if (typeof d.canTake === 'function') { try { can = can && !!d.canTake(G.state, player); } catch { can = false; } }
+    else if (typeof d.canTake === 'boolean') can = can && d.canTake;
+    return `<div class="card"><h4>${esc(d.label || titleCase(d.id))}${taken.has(d.id) ? ' <span class="objective-done">✓ taken</span>' : ''}</h4>
+      ${d.desc ? `<div class="muted">${esc(d.desc)}</div>` : ''}
+      <div class="btn-row"><button type="button" class="btn btn-small btn-gold" data-action="take-decision"
+        data-decision="${esc(d.id)}" ${can && !isObserver() ? '' : `disabled title="${isObserver() ? OBSERVER_MSG : 'Not available right now'}"`}>Take decision</button></div></div>`;
+  }).join('');
+}
+
+function movementsElectionsSection(player) {
+  const n = nationState(player);
+  // Real movement/election state if the sim provides it.
+  const rawMovements = n.movements || G.state.movements?.[player] || G.state.politicalMovements?.[player];
+  const movements = entriesOf(rawMovements).map(([id, m]) =>
+    (typeof m === 'string' ? { id, name: m }
+      : { id: m?.id ?? m?.type ?? id, name: m?.name || (m?.type ? titleCase(m.type) : null),
+          support: isNum(m?.strength) ? m.strength / 100 : m?.support, ...m }))
+    .filter((m) => m && (m.name || m.id));
+  const election = n.election || n.nextElection || G.state.elections?.[player] || null;
+  const parties = entriesOf(n.parties || election?.parties).map(([id, pt]) =>
+    (typeof pt === 'string' ? { id, name: pt }
+      : { id: pt?.id ?? id, voteShare: isNum(pt?.support) ? pt.support / 100 : pt?.voteShare, ...pt }))
+    .filter((pt) => pt && (pt.name || pt.id));
+  const votingLaw = n.laws?.voting || n.laws?.franchise || n.laws?.suffrage;
+  const votingGroup = getOf(data().LAW_GROUPS, 'voting');
+  const votingLaws = Array.isArray(votingGroup?.laws) ? votingGroup.laws : [];
+  const votingName = votingLaws.find((l) => String(l.id) === String(votingLaw))?.name ||
+    (votingLaw ? titleCase(votingLaw) : null);
+  const noElections = votingLaw && /no_voting|autocracy|none|hereditary/.test(String(votingLaw));
+  // Derived pressure (labelled): unhappy powerful IGs + radical pops are
+  // what movements are made of, even before the sim names them.
+  const pressure = entriesOf(n.igs)
+    .map(([ig, v]) => ({ ig, clout: pct(v.clout),
+      approval: isNum(v.approval) ? (Math.abs(v.approval) <= 1.5 ? v.approval * 100 : v.approval) : 0 }))
+    .filter((x) => x.approval < -15 && x.clout > 5)
+    .sort((a, b) => a.approval - b.approval);
+  const radicals = pct(n.radicals);
+  return `<div class="panel-section"><h3>Movements &amp; elections</h3>
+    ${movements.length ? movements.map((m) => `<div class="card"><h4>${esc(m.name || titleCase(m.id))}</h4>
+      <div class="muted">${m.goal || m.demand ? esc(m.goal || m.demand) + ' · ' : ''}${isNum(m.support) ? `support ${fmt(pct(m.support))}% · ` : ''}${isNum(m.radicalism) ? `radicalism ${fmt(pct(m.radicalism))}% · ` : ''}${m.ig ? esc(getOf(data().INTEREST_GROUPS, m.ig)?.name || titleCase(m.ig)) : ''}</div>
+      ${isNum(m.support) ? barRow('Support', pct(m.support), fmt(pct(m.support)) + '%', pct(m.support) > 40 ? 'bad' : '') : ''}
+    </div>`).join('')
+    : `<p class="muted">No organised political movement yet. Radical pops: <b>${fmt(radicals)}%</b> —
+      movements (Chartism, abolitionism, socialism, separatism) grow from radicals and unhappy interest groups.</p>
+      ${pressure.length ? pressure.map((x) => `<div>${esc(getOf(data().INTEREST_GROUPS, x.ig)?.name || titleCase(x.ig))}
+        <span class="muted">approval ${fmtSigned(x.approval)} · clout ${fmt(x.clout)}% — movement pressure building</span></div>`).join('') : ''}`}
+    <dl class="kv">
+      <dt>Franchise</dt><dd>${esc(votingName || '—')}</dd>
+      <dt>Elections</dt><dd>${election
+        ? esc(election.nextDate || election.date || (isNum(election.nextDay) ? `in ${fmt(Math.max(0, election.nextDay - G.state.day))} days` : 'scheduled'))
+        : ['census_suffrage', 'universal_suffrage'].includes(votingLaw)
+          ? (isNum(n.lastElectionDay)
+            ? `every 4 years · next in ~${fmt(Math.max(0, n.lastElectionDay + 1460 - G.state.day))} days`
+            : 'every 4 years')
+          : noElections ? 'none under the current franchise' : 'no election scheduled'}</dd>
+      ${n.government || n.rulingParty ? `<dt>Government</dt><dd>${esc(n.government?.name || n.government || n.rulingParty)}</dd>` : ''}
+    </dl>
+    ${parties.length ? `<div class="muted">Parties: ${parties.map((pt) =>
+      `${esc(pt.name || titleCase(pt.id))}${isNum(pt.voteShare) ? ` ${fmt(pct(pt.voteShare))}%` : ''}`).join(' · ')}</div>` : ''}
+  </div>`;
+}
+function politicsPanel() {
+  const player = focusNation();
+  const n = nationState(player);
+  const igs = entriesOf(n.igs);
+  const enact = n.lawEnactment;
+  const lawGroups = entriesOf(data().LAW_GROUPS).map(([gid, group]) => {
+    const current = n.laws?.[gid];
+    const laws = Array.isArray(group.laws) ? group.laws : entriesOf(group.laws).map(([id, l]) => ({ id, ...l }));
+    return `<div class="card"><h4>${esc(group.name || titleCase(gid))}</h4>
+      ${laws.map((law) => {
+        const isCurrent = String(current) === String(law.id);
+        const support = Object.entries(law.igSupport || {})
+          .map(([ig, v]) => `${titleCase(ig)} ${fmtSigned(v)}`).join(' · ');
+        const effects = typeof law.effects === 'string' ? law.effects
+          : Object.entries(law.effects || {}).map(([k, v]) => `${titleCase(k)} ${fmtSigned(v)}`).join(' · ');
+        return `<div style="margin:.45rem 0">
+          <b>${esc(law.name || titleCase(law.id))}</b>${isCurrent ? ' <span class="tag easy">current</span>' : ''}
+          ${effects ? `<div class="muted">${esc(effects)}</div>` : ''}
+          ${support ? `<div class="muted">IG support: ${esc(support)}</div>` : ''}
+          ${isCurrent ? '' : `<div class="btn-row"><button type="button" class="btn btn-small" data-action="enact-law"
+            data-group="${esc(gid)}" data-law="${esc(law.id)}" ${enact ? 'disabled title="Another law is being enacted"' : obsAttr()}>Enact</button></div>`}
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+  return panelShell('Politics', `${esc(nationDef(player).leader || '')}${nationDef(player).govType ? ' · ' + esc(nationDef(player).govType) : ''}`,
+    `
+    <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
+    ${worldSystemsSection(player)}
+    ${movementsElectionsSection(player)}
+    <div class="panel-section"><h3>Decisions</h3>${decisionsHtml()}</div>
+    <div class="panel-section"><h3>Interest groups</h3>
+      ${igs.length ? igs.map(([igid, ig]) => {
+        const name = getOf(data().INTEREST_GROUPS, igid)?.name || titleCase(igid);
+        const approval = isNum(ig.approval) ? ig.approval : 0;
+        return `<div style="margin:.55rem 0"><b>${esc(name)}</b>
+          ${barRow('Clout', pct(ig.clout), `${fmt(pct(ig.clout))}%`, 'navy')}
+          ${barRow('Approval', clamp(approval <= 1.5 && approval >= -1.5 ? (approval + 1) * 50 : approval + 50, 0, 100),
+            fmtSigned(Math.abs(approval) <= 1.5 ? approval * 100 : approval), approval < 0 ? 'bad' : 'good')}
+        </div>`;
+      }).join('') : '<p class="empty-note">Interest groups form as your society develops.</p>'}
+    </div>
+    ${enact ? `<div class="panel-section"><h3>Enacting</h3><div class="card selected-card">
+      <h4>${esc(titleCase(enact.lawId || ''))}</h4>
+      <div class="progress"><div style="width:${pct(enact.progress).toFixed(1)}%"></div></div>
+      <div class="muted">${fmt(pct(enact.progress))}% · support ${fmt(pct(enact.support))}% — powerful opponents can stall or radicalise.</div>
+    </div></div>` : ''}
+    <div class="panel-section"><h3>Laws</h3>${lawGroups || '<p class="empty-note">No law data.</p>'}</div>`);
+}
+
+/* ---------------- technology panel ---------------- */
+function technologyPanel() {
+  const player = focusNation();
+  const n = nationState(player);
+  const researched = new Set(n.techs || []);
+  const current = n.research;
+  const cats = [['production', 'Production'], ['military', 'Military'], ['society', 'Society']];
+  const sections = cats.map(([cat, label]) => {
+    const techs = entriesOf(data().TECHS).filter(([, t]) => (t.category || 'production') === cat);
+    if (!techs.length) return '';
+    return `<div class="panel-section"><h3>${label}</h3>${techs.map(([tid, t]) => {
+      const done = researched.has(tid);
+      const prereqs = (Array.isArray(t.prereq) ? t.prereq : t.prereq ? [t.prereq] : []);
+      const available = !done && prereqs.every((p) => researched.has(p));
+      const isCurrent = current && String(current.id) === String(tid);
+      const progressPct = isCurrent && isNum(t.cost) && t.cost > 0
+        ? clamp((current.progress || 0) / t.cost * 100, 0, 100) : 0;
+      const effects = typeof t.effects === 'string' ? t.effects
+        : Object.entries(t.effects || {}).map(([k, v]) => `${titleCase(k)} ${fmtSigned(v)}`).join(' · ');
+      return `<div class="card${isCurrent ? ' selected-card' : ''}">
+        <h4>${done ? '✓ ' : available ? '' : '🔒 '}${esc(t.name || titleCase(tid))}
+          <span class="muted">cost ${fmt(t.cost)}</span></h4>
+        ${t.desc ? `<div class="muted">${esc(t.desc)}</div>` : ''}
+        ${effects ? `<div class="muted">${esc(effects)}</div>` : ''}
+        ${prereqs.length ? `<div class="muted">Requires: ${prereqs.map((p) => esc(getOf(data().TECHS, p)?.name || titleCase(p))).join(', ')}</div>` : ''}
+        ${isCurrent ? `<div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
+          <div class="muted">Researching — ${fmt(progressPct)}%</div>` : ''}
+        ${!done && !isCurrent ? `<div class="btn-row"><button type="button" class="btn btn-small" data-action="research"
+          data-tech="${esc(tid)}" ${available ? obsAttr() : 'disabled title="Prerequisites not met"'}>Research</button></div>` : ''}
+      </div>`;
+    }).join('')}</div>`;
+  }).join('');
+  return panelShell('Technology',
+    current ? `Researching ${esc(getOf(data().TECHS, current.id)?.name || titleCase(current.id))}` : 'No active research — pick one below',
+    sections || '<p class="empty-note">No technology data.</p>');
+}
+
+/* ---------------- military panel ---------------- */
+function generalOptions(army) {
+  let generals = [];
+  if (typeof mil().availableGenerals === 'function') {
+    try {
+      const r = mil().availableGenerals(G.state, army.nation);
+      if (Array.isArray(r)) generals = r.map((g) => (typeof g === 'string' ? { id: g, ...getOf(data().GENERALS, g) } : g));
+    } catch { generals = []; }
+  }
+  if (!generals.length) {
+    generals = entriesOf(data().GENERALS)
+      .filter(([, g]) => !g.nation || g.nation === army.nation)
+      .map(([id, g]) => ({ id, ...g }));
+  }
+  if (army.general && !generals.some((g) => String(g.id) === String(army.general))) {
+    generals.unshift({ id: army.general, ...getOf(data().GENERALS, army.general) });
+  }
+  return generals;
+}
+function armyCard(a) {
+  const player = focusNation();
+  const mine = a.nation === player;
+  const brigades = a.brigades || [];
+  const byType = {};
+  for (const b of brigades) byType[b.type] = (byType[b.type] || 0) + 1;
+  const strength = brigades.reduce((s, b) => s + (isNum(b.strength) ? b.strength : 3000), 0);
+  const org = brigades.length ? brigades.reduce((s, b) => s + (isNum(b.org) ? b.org : 100), 0) / brigades.length : 0;
+  const generals = mine ? generalOptions(a) : [];
+  const mergeTargets = mine ? armiesList().filter((o) =>
+    String(o.id) !== String(a.id) && o.nation === player && String(o.province) === String(a.province)) : [];
+  return `<div class="card${String(G.selectedArmy) === String(a.id) ? ' selected-card' : ''}">
+    <h4>${esc(a.name || 'Army')} <span class="muted">in ${esc(prov(a.province).name)}${a.inBattle ? ' · ⚔ in battle' : ''}${a.move ? ' · marching' : ''}</span></h4>
+    <div class="muted">${Object.entries(byType).map(([t, c]) =>
+      `${c}× ${esc(getOf(data().UNIT_TYPES, t)?.name || titleCase(t))}`).join(' · ') || 'no brigades'}
+      <br>Strength ${fmt(strength)} men · org ${fmt(org)}${brigades.some((b) => b.reserve) ? ' · includes mobilised reserves' : ''}</div>
+    ${barRow('Organisation', org, fmt(org), org < 35 ? 'bad' : 'good')}
+    ${mine && frontOrderSetter() ? `<div class="form-grid"><label>Front order</label>
+      <div class="btn-row front-orders">${FRONT_ORDERS.map(([order, label]) =>
+        `<button type="button" class="btn btn-small${armyFrontOrder(a) === order ? ' active' : ''}"
+          data-action="front-order" data-army="${esc(a.id)}" data-order="${order}"${obsAttr()}
+          title="${order === 'manual' ? 'You move this army yourself' : 'AI commands this army: ' + label}">${label}</button>`).join('')}
+      </div></div>` : mine && a.frontOrder ? `<div class="muted">Front order: ${esc(titleCase(a.frontOrder))}</div>` : ''}
+    ${mine ? `<div class="form-grid"><label>General</label>
+      <select data-bind="general" data-army="${esc(a.id)}"${obsAttr()}>
+        <option value="">— none —</option>
+        ${generals.map((g) => `<option value="${esc(g.id)}" ${String(a.general) === String(g.id) ? 'selected' : ''}>
+          ${esc(g.name || titleCase(g.id))}${isNum(g.attack) ? ` (atk ${fmtSigned(g.attack)}, def ${fmtSigned(g.defense || 0)}${g.trait ? ', ' + esc(g.trait) : ''})` : ''}</option>`).join('')}
+      </select></div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-small" data-action="select-army" data-army="${esc(a.id)}">Select</button>
+      <button type="button" class="btn btn-small" data-action="move-mode" data-army="${esc(a.id)}"${obsAttr()}>Move…</button>
+      <button type="button" class="btn btn-small" data-action="split-army" data-army="${esc(a.id)}" ${brigades.length < 2 ? 'disabled' : obsAttr()}>Split half</button>
+      ${mergeTargets.map((o) => `<button type="button" class="btn btn-small" data-action="merge-army"
+        data-army="${esc(a.id)}" data-other="${esc(o.id)}"${obsAttr()}>Merge ${esc(o.name || 'army')}</button>`).join('')}
+    </div>` : `<div class="muted">General: ${esc(getOf(data().GENERALS, a.general)?.name || 'none')}</div>`}
+  </div>`;
+}
+function peaceSelectionFor(war) {
+  // Default: all of the focus side's goals selected (the old behaviour).
+  if (!G.peaceSelection[war.id]) {
+    const player = focusNation();
+    const side = war.attackers?.includes(player) ? war.attackers : war.defenders || [];
+    G.peaceSelection[war.id] = new Set((war.goals || [])
+      .map((g, i) => (side.includes(g.nation) ? i : -1)).filter((i) => i >= 0));
+  }
+  return G.peaceSelection[war.id];
+}
+function warCard(w) {
+  const player = focusNation();
+  const involved = w.attackers?.includes(player) || w.defenders?.includes(player);
+  const mySide = w.attackers?.includes(player) ? w.attackers : w.defenders || [];
+  const oppSide = mySide === w.attackers ? w.defenders || [] : w.attackers || [];
+  const score = isNum(w.score?.[player]) ? w.score[player] : 0;
+  const support = warSupportOf(player, w);
+  const igSupport = igWarSupport(player, w);
+  const occupiedByMe = allProvinces().filter((p) => oppSide.includes(p.owner) && mySide.includes(p.controller));
+  const occupiedByThem = allProvinces().filter((p) => mySide.includes(p.owner) && oppSide.includes(p.controller));
+  let offer = null;
+  if (involved && typeof mil().peaceOffer === 'function') {
+    try { offer = mil().peaceOffer(G.state, w.id, player); } catch { offer = null; }
+  }
+  let peaceTerms = null;
+  if (involved && typeof diplo().peaceTerms === 'function') {
+    try { peaceTerms = diplo().peaceTerms(G.state, w.id); } catch { peaceTerms = null; }
+  }
+  const goalCost = (g, i) => {
+    const term = peaceTerms?.terms?.find((t) => t.index === i);
+    if (term && isNum(term.cost)) return term.cost;
+    for (const mod of [diplo(), mil()]) {
+      if (typeof mod.goalCost === 'function') {
+        try { const c = mod.goalCost(G.state, g); if (isNum(c)) return c; } catch { /* fall through */ }
+      }
+    }
+    return 10;
+  };
+  const selected = involved ? peaceSelectionFor(w) : new Set();
+  const selectedGoals = (w.goals || []).filter((g, i) => selected.has(i));
+  const selectedCost = (w.goals || []).reduce((sum, g, i) => sum + (selected.has(i) ? goalCost(g, i) : 0), 0);
+  const available = peaceTerms?.terms?.find((t) => mySide.includes(t.nation))?.available;
+  const years = isNum(w.startDay) && isNum(G.state.day) ? (G.state.day - w.startDay) / 365 : 0;
+  return `<div class="card${involved ? ' selected-card' : ''}">
+    <h4>${(w.attackers || []).map(nationName).join(', ')} ⚔ ${(w.defenders || []).map(nationName).join(', ')}</h4>
+    <div class="muted">${involved ? `${isObserver() ? esc(nationName(player)) : 'Your'} warscore: <b>${fmtSigned(score)}</b> · ` : ''}war since ${fmt(years, 1)} years ago
+      ${isNum(w.battleScore) ? ` · battle score ${fmtSigned(w.battleScore, 1)}` : ''}${isNum(w.blockadeScore) ? ` · blockade ${fmtSigned(w.blockadeScore, 1)}` : ''}</div>
+    ${involved ? `<div class="panel-section war-support"><h3>War support — ${esc(nationName(player))}${support.estimated ? ' (estimated)' : ''}</h3>
+      ${support.value != null ? barRow('Overall', support.value, fmt(support.value), support.value < 30 ? 'bad' : support.value < 60 ? '' : 'good') : ''}
+      ${igSupport.rows.map((r) => barRow(getOf(data().INTEREST_GROUPS, r.ig)?.name || titleCase(r.ig),
+        r.value, fmt(r.value), r.value < 30 ? 'bad' : r.value < 60 ? '' : 'good')).join('')}
+      <div class="muted">${igSupport.estimated
+        ? 'Estimated from war exhaustion and IG approval — the Armed Forces tolerate war longest, Trade Unions least.'
+        : 'At zero support the government must capitulate.'}</div>
+      <div class="muted">Occupied by ${isObserver() ? esc(nationName(player)) + "'s side" : 'your side'}: ${occupiedByMe.length
+        ? occupiedByMe.slice(0, 8).map((p) => esc(p.name)).join(', ') + (occupiedByMe.length > 8 ? ` +${occupiedByMe.length - 8} more` : '') : 'nothing'}
+        · occupied by the enemy: ${occupiedByThem.length
+        ? occupiedByThem.slice(0, 8).map((p) => esc(p.name)).join(', ') + (occupiedByThem.length > 8 ? ` +${occupiedByThem.length - 8} more` : '') : 'nothing'}</div>
+    </div>
+    <div class="panel-section"><h3>Peace builder</h3>
+      ${(w.goals || []).length ? (w.goals || []).map((g, i) => {
+        const mine = mySide.includes(g.nation);
+        return `<label class="peace-goal"><input type="checkbox" data-bind="peace-goal" data-war="${esc(w.id)}"
+          data-index="${i}" ${selected.has(i) ? 'checked' : ''} ${mine && !isObserver() ? '' : 'disabled'}>
+          ${esc(goalText(g))} <span class="muted">· cost ${fmt(goalCost(g, i))} warscore${mine ? '' : ' · enemy goal'}</span></label>`;
+      }).join('') : '<p class="empty-note">No war goals — peace would be status quo.</p>'}
+      <div class="muted">Selected terms cost <b>${fmt(selectedCost)}</b> warscore; you hold <b>${fmtSigned(score)}</b>${isNum(available) ? ` · enforceable budget <b>${fmt(available)}</b>` : ''}.
+        ${offer ? (offer.acceptable
+          ? '<span class="pos">The enemy would accept a settlement now.</span>'
+          : 'The enemy refuses for now — win battles, occupy the goal, or let exhaustion work.') : ''}</div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-small btn-gold" data-action="make-peace" data-war="${esc(w.id)}"${obsAttr()}>Offer selected peace</button>
+        <button type="button" class="btn btn-small" data-action="white-peace" data-war="${esc(w.id)}"${obsAttr()}>White peace</button>
+        <button type="button" class="btn btn-small" data-action="add-goal" data-war="${esc(w.id)}"${obsAttr()}>Add humiliate goal</button>
+      </div>
+    </div>` : `<div class="muted">${(w.goals || []).map((g) => esc(goalText(g))).join('<br>') || 'No stated war goals'}</div>`}
+  </div>`;
+}
+function militaryPanel() {
+  const player = focusNation();
+  const n = nationState(player);
+  const mine = (typeof mil().armiesOf === 'function'
+    ? (() => { try { const r = mil().armiesOf(G.state, player); return Array.isArray(r) ? r.map((a) => ({ id: a.id, ...a })) : null; } catch { return null; } })()
+    : null) || armiesList().filter((a) => a.nation === player);
+  const fleets = fleetsList().filter((f) => f.nation === player);
+  const wars = warsList();
+  return panelShell('Military', `${fmt(mine.reduce((s, a) => s + (a.brigades?.length || 0), 0))} brigades · ${n.mobilized ? 'MOBILISED' : 'standing army only'}`,
+    `
+    <div class="btn-row">
+      ${n.mobilized
+        ? `<button type="button" class="btn" data-action="demobilize"${obsAttr()}>Demobilise reserves</button>`
+        : `<button type="button" class="btn btn-danger" data-action="mobilize"${obsAttr()}>Mobilise reserves</button>`}
+    </div>
+    <p class="muted">${isObserver() ? 'Click any army counter to inspect it. Take control to give orders.' : 'Select an army, then right-click a province (or use Move…) to march.'}
+    Frontage, generals, rivers, forts and Carpathian passes decide battles — not just numbers.</p>
+    <div class="panel-section"><h3>${isObserver() ? esc(nationName(player)) + ' armies' : 'Your armies'}</h3>
+      ${mine.length ? mine.map(armyCard).join('') : '<p class="empty-note">No armies. Recruit brigades from a province panel.</p>'}
+    </div>
+    <div class="panel-section"><h3>Fleets &amp; blockade</h3>
+      ${fleets.length ? fleets.map((f) => `<div class="card"><h4>⚓ Fleet at ${esc(prov(f.province).name)}</h4>
+        <div class="muted">${fmt(f.ships)} ships · strength ${fmt(f.strength)}${f.blockading ? ` · blockading ${esc(prov(f.blockading).name)}` : ''}</div>
+        <div class="btn-row"><button type="button" class="btn btn-small" data-action="blockade" data-fleet="${esc(f.id)}"
+          ${G.selectedProvince ? obsAttr() : 'disabled'}>Blockade selected province${G.selectedProvince ? ` (${esc(prov(G.selectedProvince).name)})` : ''}</button></div>
+      </div>`).join('') : '<p class="empty-note">No fleets. Recruit one from a port province.</p>'}
+    </div>
+    ${battlesList().length ? `<div class="panel-section"><h3>Battle reports</h3>
+      ${battlesList().map(battleReportHtml).join('')}</div>` : ''}
+    <div class="panel-section"><h3>Wars</h3>
+      ${wars.length ? wars.map(warCard).join('') : '<p class="empty-note">The world is at peace. It will not last.</p>'}
+    </div>`);
+}
+
+
+function playCard(play) {
+  const { initiator, target, initiatorSide, targetSide } = playSides(play);
+  const player = G.state.player;
+  const focus = focusNation();
+  const escPct = playEscalation(play);
+  const goals = playGoals(play);
+  const sideHtml = (label, ids) => `<div class="play-side"><h4>${label}</h4>${ids.map((id) => {
+    const m = mobilizationOf(id);
+    return `<div>${esc(nationName(id))} <span class="muted">${m.mobilized ? '· MOBILISED' : '· not mobilized'}
+      · ${fmt(m.brigades)} brigades${m.reserves ? ` (${fmt(m.reserves)} reserve)` : ''}</span></div>`;
+  }).join('') || '<div class="muted">—</div>'}</div>`;
+  const involved = player && (initiatorSide.includes(player) || targetSide.includes(player));
+  const isPrincipal = player && (player === initiator || player === target);
+  const canBack = player && !involved && typeof diplo().backPlay === 'function';
+  const canBackDown = isPrincipal && typeof diplo().backDown === 'function';
+  const daysLeft = isNum(play.deadlineDay) ? Math.max(0, play.deadlineDay - G.state.day) : null;
+  return `<div class="card selected-card play-card">
+    <h4>🎭 Diplomatic play: ${esc(nationName(initiator))} demands of ${esc(nationName(target))}</h4>
+    ${goals.length ? `<div class="muted">War goals: ${goals.map((g) => esc(goalText(g))).join(' · ')}</div>` : ''}
+    ${escPct != null ? `<div class="muted">Escalation ${fmt(escPct)}%${daysLeft != null ? ` · war in ~${fmt(daysLeft)} days if neither side yields` : ''}${play.phase ? ` · phase: ${esc(titleCase(play.phase))}` : ''}</div>
+    <div class="progress escalation"><div style="width:${escPct.toFixed(1)}%"></div></div>` : ''}
+    <div class="play-sides">
+      ${sideHtml('Initiator side', initiatorSide)}
+      ${sideHtml('Target side', targetSide)}
+    </div>
+    <div class="muted">Mobilization tracker above is live: mobilizing is visible to everyone and hard to walk back.</div>
+    <div class="btn-row">
+      ${canBack ? `<button type="button" class="btn btn-small" data-action="back-play" data-play="${esc(play.id)}" data-side="initiator">Back ${esc(nationName(initiator))}</button>
+      <button type="button" class="btn btn-small" data-action="back-play" data-play="${esc(play.id)}" data-side="target">Back ${esc(nationName(target))}</button>` : ''}
+      ${canBackDown ? `<button type="button" class="btn btn-small btn-gold" data-action="back-down" data-play="${esc(play.id)}">Back down (concede the goal)</button>` : ''}
+      ${involved && !nationState(player).mobilized ? `<button type="button" class="btn btn-small btn-danger" data-action="mobilize">Mobilise reserves</button>` : ''}
+      ${isObserver() ? `<span class="muted">Observer: watching ${esc(nationName(focus))}; take control to intervene.</span>` : ''}
+    </div>
+  </div>`;
+}
+function playsSection() {
+  const plays = playsList();
+  if (!plays.length) return '';
+  return `<div class="panel-section"><h3>Diplomatic plays (${plays.length})</h3>
+    ${plays.map(playCard).join('')}</div>`;
+}
+
+/* ---------------- diplomacy panel ---------------- */
+function diplomacyPanel() {
+  const player = focusNation();
+  const rows = rankings().filter((r) => r.id !== player);
+  const target = G.diplomacyTarget && G.diplomacyTarget !== player ? G.diplomacyTarget : rows[0]?.id;
+  const targetStates = target
+    ? [...new Set(provincesOfNation(target).map((p) => p.state).filter(Boolean))] : [];
+  if (!targetStates.includes(G.warGoalState)) G.warGoalState = targetStates[0] || '';
+  const table = rows.map((r) => `<tr>
+    <td><span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span>
+      <b>${esc(nationName(r.id))}</b>${r.rank <= 8 ? ' <span class="tag gp">GP</span>' : ''}${atWarWith(player, r.id) ? ' ⚔' : ''}</td>
+    <td class="num">#${r.rank}</td><td class="num">${fmt(r.prestige)}</td>
+    <td class="num ${relation(player, r.id) < 0 ? 'neg' : 'pos'}">${fmtSigned(relation(player, r.id))}</td>
+    <td><button type="button" class="btn btn-small" data-action="diplo-target" data-nation="${esc(r.id)}">Focus</button></td>
+  </tr>`).join('');
+  return panelShell('Diplomacy', 'Relations run −200 (hostile) to +200 (allied in spirit)',
+    `
+    ${playsSection()}
+    ${target ? `<div class="panel-section"><h3>${esc(nationName(target))}</h3>
+      <dl class="kv">
+        <dt>Leader</dt><dd>${esc(nationDef(target).leader || '—')}</dd>
+        <dt>Government</dt><dd>${esc(nationDef(target).govType || '—')}</dd>
+        <dt>Relations</dt><dd>${fmtSigned(relation(player, target))}</dd>
+        <dt>Status</dt><dd>${atWarWith(player, target) ? '⚔ At war' : 'At peace'}</dd>
+      </dl>
+      ${nationDef(target).briefing ? `<p class="muted">${esc(nationDef(target).briefing)}</p>` : ''}
+      <div class="btn-row">
+        <button type="button" class="btn btn-small" data-action="improve-relations" data-nation="${esc(target)}"${obsAttr()}>Send gift &amp; improve relations (£20k)</button>
+        <button type="button" class="btn btn-small" data-action="goto-capital" data-nation="${esc(target)}">View capital</button>
+      </div>
+      ${atWarWith(player, target)
+        ? `<p class="muted">${isObserver() ? esc(nationName(player)) + ' is' : 'You are'} at war — see the Military panel for peace terms.</p>`
+        : `<div class="card"><h4>Declare war</h4>
+          <div class="form-grid">
+            <label for="war-goal">War goal</label>
+            <select id="war-goal" data-bind="war-goal"${obsAttr()}>
+              ${[['annex_state', 'Annex state'], ['humiliate', 'Humiliate'], ['reparations', 'War reparations'], ['liberate', 'Liberate nation']]
+                .map(([v, l]) => `<option value="${v}" ${G.warGoalType === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+            <label for="war-state">State</label>
+            <select id="war-state" data-bind="war-state" ${G.warGoalType === 'annex_state' ? obsAttr() : 'disabled'}>
+              ${targetStates.map((s) => `<option value="${esc(s)}" ${G.warGoalState === s ? 'selected' : ''}>${esc(s)}</option>`).join('') || '<option value="">—</option>'}
+            </select>
+          </div>
+          <p class="muted">A diplomatic play gives ${esc(nationName(target))} the chance to back down and lets
+          other powers back either side before escalation becomes war. Declaring war directly skips the play
+          at higher infamy, and allies may stay out. Unjustified wars breed infamy; pass 25 and the Great
+          Powers may contain you by force.</p>
+          <div class="btn-row">
+            ${typeof diplo().startPlay === 'function'
+              ? `<button type="button" class="btn btn-gold" data-action="start-play" data-nation="${esc(target)}"${obsAttr()}>Start diplomatic play</button>` : ''}
+            <button type="button" class="btn btn-danger" data-action="declare-war" data-nation="${esc(target)}"${obsAttr()}>Declare war directly</button>
+          </div>
+        </div>`}
+    </div>` : ''}
+    <div class="panel-section"><h3>Nations by rank</h3>
+      <table class="data"><thead><tr><th>Nation</th><th class="num">Rank</th><th class="num">Prestige</th><th class="num">Relations</th><th></th></tr></thead>
+      <tbody>${table}</tbody></table>
+    </div>`);
+}
+
+/* ---------------- ledger & log ---------------- */
+function ledgerPanel() {
+  const focus = focusNation();
+  const rows = rankings().map((r) => `<tr class="${r.id === focus ? 'player-row' : ''}">
+    <td class="num">${r.rank}${r.rank <= 8 ? ' ★' : ''}</td>
+    <td><span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span> ${esc(nationName(r.id))}</td>
+    <td class="num">${fmt(r.prestige)}</td><td class="num">${fmt(r.industryScore)}</td>
+    <td class="num">${fmt(r.militaryScore)}</td><td class="num">${fmt(r.gdp)}</td>
+    <td class="num">${fmt(r.pop)}k</td><td class="num"><b>${fmt(r.totalScore)}</b></td>
+    ${isObserver() ? `<td><button type="button" class="btn btn-small" data-action="inspect-nation" data-nation="${esc(r.id)}">Inspect</button></td>` : ''}</tr>`).join('');
+  return panelShell('Ledger', '★ = Great Power (top eight). Prestige, industry and military might decide rank.',
+    `<table class="data"><thead><tr><th class="num">#</th><th>Nation</th><th class="num">Prestige</th>
+      <th class="num">Industry</th><th class="num">Military</th><th class="num">GDP</th><th class="num">Pop</th><th class="num">Total</th>${isObserver() ? '<th></th>' : ''}</tr></thead>
+      <tbody>${rows}</tbody></table>`);
+}
+function logPanel() {
+  const log = Array.isArray(G.state.eventLog) ? [...G.state.eventLog].reverse() : [];
+  const notes = Array.isArray(G.state.notifications) ? [...G.state.notifications].reverse() : [];
+  return panelShell('Log', isObserver() ? 'The record of the century, as it happens' : 'The record of the century, as it happens to you',
+    `
+    <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
+    ${notes.length ? `<div class="panel-section"><h3>Notifications</h3>
+      ${notes.slice(0, 30).map((n) => `<div class="log-entry"><div class="log-date">Day ${fmt(n.day)}</div>${esc(n.text)}</div>`).join('')}</div>` : ''}
+    <div class="panel-section"><h3>Timeline</h3>
+      ${log.length ? log.slice(0, 80).map((e) => `<div class="log-entry">
+        <div class="log-date">${esc(e.date || `Day ${fmt(e.day)}`)}${e.nation ? ' · ' + esc(nationName(e.nation)) : ''}</div>
+        <h4>${esc(e.title || 'Event')}</h4><div class="muted">${esc(e.text || '')}</div></div>`).join('')
+        : '<p class="empty-note">Nothing has happened yet. Unpause, and make history — or diverge from it.</p>'}
+    </div>`);
+}
+
+/* ---------------- help / events / game over ---------------- */
+function showHelp() {
+  openModal(`
+    <h2>How to play Pax Industria</h2>
+    <p><b>The hybrid:</b> your society works like Victoria 3 — pops with professions and cultures,
+    factories with production methods, a market of goods, interest groups, laws, research and trade.
+    Your wars work like Victoria 2 — brigade stacks under named generals, frontage, organisation,
+    dice and terrain, sieges and occupation, warscore and negotiated peace.</p>
+    <h3>Scope: 1836–1900, first fifty years in depth</h3>
+    <p><b>Pax Industria</b> (working title; the repository is still Victoria-Ian) focuses on
+    1836–1886 especially and <b>ends in 1900</b> with a final ledger — after which you may
+    continue into a sandbox. Machine guns, bolt-action rifles, quick-firing artillery,
+    cruisers and early battleships, electricity and early oil are the late-game ceiling;
+    there are no tanks or dreadnoughts here. The economy is the army: every rifle your
+    factories make and every conscript your laws allow ends up as a regiment you move
+    across the map, and politics — interest groups, war support, mobilization — limits
+    how long you can fight.</p>
+    <h3>Diplomatic plays, war support, front orders</h3>
+    <p>Wars usually begin as a <b>diplomatic play</b>: a demand, an escalation meter, other
+    powers backing either side, and visible mobilization on both sides. Back down and
+    concede the goal, or stand firm and fight. The <b>Diplomacy</b> panel holds the play
+    screen; the <b>Military</b> panel's war overview shows warscore, occupied provinces,
+    <b>war support overall and by interest group</b>, and a <b>peace builder</b> — tick the
+    goals you will enforce and see what they cost. Armies can be handed to the staff with
+    <b>front orders</b> (Defend / Advance / Hold Line) or kept on Manual; the
+    <b>outliner</b> on the map lists armies, fleets, battles, diplomatic plays and supply
+    warnings, and every battle has a <b>report</b> explaining its modifiers. Military-goods
+    shortages are highlighted in the Economy panel's market.</p>
+    <h3>The world map, graded density</h3>
+    <p>The whole world is on the map — roughly three hundred provinces — but not at uniform
+    detail. <b>Romania is the densest</b> (every principality, pass and Danube port),
+    Europe and the Americas are medium, Asia and Africa coarser. Systems parity holds
+    everywhere: the United States, Qing China, Japan, Brazil, Ethiopia and every minor get
+    the full economy, politics, technology and brigade warfare. Historical flavour is
+    concentrated on Romania first, the Great Powers (including USA, Qing and Japan) second.</p>
+    <p>Use the <b>region jump buttons</b> under the map modes — World / Romania / Europe /
+    Americas / Asia / Africa — or press <b>R</b> for Romania and <b>0</b> for the world.
+    Labels follow zoom: major capitals only at world view, all capitals at region view,
+    Romanian provinces as you close in, everything at detail zoom. A game as Wallachia or
+    Moldavia opens on the Romania close-up; other nations open framed on their own lands;
+    observer mode opens on the whole world.</p>
+    <h3>Colonization, slavery, migration, Suez</h3>
+    <p>Pale dashed provinces are <b>uncolonized</b>: native pops govern themselves. Click one
+    to see its people, the expected native resistance and cost, and queue
+    <b>Colonize</b> — progress shows in the province panel while settlers and garrisons do
+    their work, and rivals may race you for the same land. The <b>Economy</b> and
+    <b>Politics</b> panels track your <b>slavery law</b> and enslaved population,
+    <b>net migration</b> and the world's top destinations, and the <b>Suez</b> megaproject —
+    closed, under construction, or open and taxing the road to India. Watch abolition in
+    Brazil and the United States, immigration into the Americas, and the scramble for
+    Africa change the balance of the century.</p>
+    <h3>Controls</h3>
+    <p>Drag to pan, wheel or +/− buttons to zoom, click a province to inspect it.
+    Click an army counter to select it, then <b>right-click</b> a province (or Move… then click)
+    to march. <b>Space</b> pauses, <b>1–5</b> set speed, <b>R</b> jumps to Romania,
+    <b>0</b> to the world, <b>Esc</b> closes panels and cancels move mode.
+    Map modes (political, culture, terrain, population, industry, military) sit at the top-left of the map.</p>
+    <h3>The Romania campaign</h3>
+    <p>Wallachia (<i>Țara Românească</i>, roughly TSAH-rah roh-muh-NEH-skuh; Spanish speakers: the
+    <i>ț</i> is like <i>ts</i> in “pizza”, German speakers: like <i>z</i> in “Zeit”) and Moldavia begin
+    as Ottoman-suzerain principalities. Transylvania, Banat and Bukovina are Austrian; Bessarabia is
+    Russian; Dobruja is Ottoman. Your arc: survive 1848, exploit the Crimean War settlement, unite
+    the principalities (the 1859 double election of Cuza — <i>Unirea</i>, oo-NEE-reh-ah, “the Union”),
+    reform, win independence in 1877–78, crown a king in 1881, strike oil, and face 1914 with
+    Greater Romania in reach. The Carpathian passes — Predeal, Bran, Oituz, Turnu Roșu, the Iron Gates —
+    are where small armies stop large ones. Watch the Prut, Siret and Danube river lines.</p>
+    <p>Bucharest is <i>București</i> (boo-koo-RESH-tee); Iași is YAHSH; Brașov is brah-SHOV;
+    Chișinău is kee-shee-NOW. Romanian is a Romance language — <i>apă</i> is water (Spanish <i>agua</i>),
+    <i>pâine</i> is bread (Spanish <i>pan</i>) — with Slavic and Turkish layers from centuries between empires.</p>
+    <h3>Observer mode</h3>
+    <p>Pick <b>Observer Mode</b> on the nation-select screen and every nation is run by the AI,
+    1836–1900. Pan, zoom and change speed freely; click any province or army to inspect its owner,
+    and use the nation switcher at the top of the panels to look at anyone's economy, politics,
+    technology, military or diplomacy. The <b>History watch</b> overlay tracks the headline
+    outcomes live — German, Italian and Romanian unification, Romanian independence, the
+    Ottoman Balkan collapse, the American Civil War and its winner, the USA reaching the
+    Pacific, Texas, Brazilian abolition, Japan's modernization, Qing survival and the
+    Taiping, Suez, how much of Africa has been colonized, Ethiopia, immigration volume,
+    Great Power standings and ongoing wars. Observer dry runs are the honest QA: seeded
+    AI-only centuries, checked against those outcomes. Events resolve themselves
+    and appear as toasts and log entries; nothing blocks the clock. When a nation catches your
+    eye, <b>Take control</b> of it mid-run, or release control from the top bar to go back to
+    watching. It is also the honest test of the simulation: if history never happens without you,
+    the AI is not doing its job.</p>
+    <h3>Every nation, full game</h3>
+    <p>Great Powers and minors alike get the complete systems — economy, politics, technology,
+    diplomacy and brigade warfare. Historical flavour is concentrated on Romania first and the
+    Great Powers second; everyone else still plays the whole game.</p>
+    <h3>First moves, any nation</h3>
+    <p>Queue construction in a populous province, set a research goal, check your budget sliders,
+    open a trade route for what you lack, and recruit before you need the brigades. Radical pops
+    are a warning, not a statistic.</p>
+    <div class="btn-row"><button type="button" class="btn btn-gold" data-action="close-modal">Close</button></div>`);
+}
+function pendingEventDef() {
+  const pending = G.state?.pendingEvent;
+  if (!pending) return null;
+  const id = pending.eventId || pending.id;
+  const def = entriesOf(ev().EVENTS).map(([, e]) => e).find((e) => String(e.id) === String(id));
+  return { pending, def };
+}
+// Observer mode never blocks on an event: apply the first (historical-leaning)
+// choice, toast it, and let the clock run. Returns true if it resolved any.
+function resolveObserverEvent() {
+  if (!isObserver() || !G.state?.pendingEvent) return false;
+  let guard = 0;
+  while (G.state.pendingEvent && guard++ < 10) {
+    const { pending, def } = pendingEventDef() || {};
+    const title = def?.title || 'An event';
+    const nation = pending?.nation;
+    let result = '';
+    if (typeof ev().applyEventChoice === 'function') {
+      try { result = ev().applyEventChoice(G.state, 0) || ''; }
+      catch { G.state.pendingEvent = null; }
+    } else G.state.pendingEvent = null;
+    const snippet = String(result).length > 170 ? String(result).slice(0, 167) + '…' : String(result);
+    toast(`👁 ${title}${nation ? ` (${nationName(nation)})` : ''}${snippet ? ` — ${snippet}` : ''}`);
+  }
+  G.panelDirty = true;
+  return true;
+}
+function checkPendingEvent() {
+  if (isObserver()) { resolveObserverEvent(); return; }
+  if (!G.state?.pendingEvent || G.modalOpen) return;
+  const { pending, def } = pendingEventDef();
+  G.paused = true; renderTop();
+  const nation = pending.nation || G.state.player;
+  let text = '';
+  try { text = typeof def?.text === 'function' ? def.text(G.state, nation) : (def?.text || ''); }
+  catch { text = ''; }
+  const choices = Array.isArray(def?.choices) && def.choices.length ? def.choices : [{ label: 'Continue' }];
+  openModal(`
+    <div class="event-date">${esc(dateText())} · ${esc(nationName(nation))}${def?.historical ? ' · historical event' : ''}</div>
+    <h2>${esc(def?.title || 'An event demands attention')}</h2>
+    <p>${esc(text)}</p>
+    ${choices.map((c, i) => `<button type="button" class="choice-btn" data-action="event-choice" data-index="${i}">
+      <b>${esc(c.label || `Option ${i + 1}`)}</b>${c.desc || c.description ? `<span>${esc(c.desc || c.description)}</span>` : ''}</button>`).join('')}`);
+}
+function checkGameOver() {
+  if (!G.state || G.gameOverShown || G.modalOpen) return;
+  const year = G.state.date?.y;
+  if (!(G.state.gameOver || (isNum(year) && year > GAME_END_YEAR))) return;
+  G.gameOverShown = true; G.paused = true; renderTop();
+  if (isObserver()) {
+    const o = observerOutcomes();
+    const yn = (b) => (b ? '✓ yes' : '○ no');
+    openModal(`
+    <div class="event-date">1900 · the century closes</div>
+    <h2>Observer — the final ledger, 1900</h2>
+    <dl class="kv">
+      <dt>German unification</dt><dd>${yn(o.germany.formed)}${o.germany.formed ? ` · rank #${o.germany.rank ?? '—'}` : ''}</dd>
+      <dt>Italian unification</dt><dd>${yn(o.italy.formed)}${o.italy.formed ? ` · rank #${o.italy.rank ?? '—'}` : ''}</dd>
+      <dt>Romanian unification</dt><dd>${yn(o.romania.formed)}</dd>
+      <dt>Romanian independence</dt><dd>${yn(o.romania.independent)}</dd>
+      <dt>Ottoman Balkans left</dt><dd>${fmt(o.ottomanBalkans.current)}/${fmt(o.ottomanBalkans.baseline1836)} (${fmt(o.ottomanBalkans.pctRemaining)}% of 1836)</dd>
+      <dt>American Civil War</dt><dd>${o.civilWar.occurred == null ? 'not modelled' : o.civilWar.occurred ? `fought · winner ${o.civilWar.winner ? esc(nationName(o.civilWar.winner)) : 'undecided'}` : 'never came'}</dd>
+      <dt>USA Pacific coast</dt><dd>${yn(o.usaPacificCoast.reached)}</dd>
+      <dt>Texas annexed</dt><dd>${o.texasAnnexed == null ? 'not modelled' : yn(o.texasAnnexed)}</dd>
+      <dt>Brazil abolition</dt><dd>${o.brazilAbolition ? yn(o.brazilAbolition.abolished) : 'not modelled'}</dd>
+      <dt>Japan</dt><dd>${o.japan ? `rank #${o.japan.rank ?? '—'} · ${o.japan.modernized ? 'modernized' : 'not modernized'}` : 'not modelled'}</dd>
+      <dt>Qing survives</dt><dd>${o.qing ? yn(o.qing.survives) + (o.qing.taiping ? ' (Taiping happened)' : '') : 'not modelled'}</dd>
+      <dt>Suez Canal</dt><dd>${o.suez.open ? 'open' + (o.suez.owner ? ' · ' + esc(nationName(o.suez.owner)) : '') : 'never opened'}</dd>
+      <dt>Africa colonized</dt><dd>${isNum(o.africaColonization.pctColonized) ? fmt(o.africaColonization.pctColonized) + '%' : '—'}</dd>
+      <dt>Ethiopia independent</dt><dd>${o.ethiopia ? yn(o.ethiopia.alive) : 'not modelled'}</dd>
+      <dt>Immigration volume</dt><dd>${isNum(o.immigration.total) ? fmt(o.immigration.total) + 'k' : '—'}</dd>
+      <dt>World population</dt><dd>${fmt(o.world.pop)}k</dd>
+      <dt>World GDP</dt><dd>£${fmt(o.world.gdp)}k</dd>
+      <dt>Wars still burning</dt><dd>${fmt(o.warsCount)}</dd>
+    </dl>
+    <div class="panel-section"><h3>Great Powers, 1900</h3>
+      <p>${o.greatPowers.map((id, i) => `${i + 1}. ${esc(nationName(id))}`).join(' · ')}</p></div>
+    <p class="muted">That is the history the AI wrote on its own, 1836–1900 — the first fifty
+    years in depth, as designed. Take control of a nation, continue into the sandbox past
+    1900, or start again and watch it diverge differently.</p>
+    <div class="btn-row">
+      <button type="button" class="btn btn-gold" data-action="continue-sandbox">Continue sandbox past 1900</button>
+      <button type="button" class="btn" data-action="restart">New game</button>
+    </div>`);
+    return;
+  }
+  const player = G.state.player;
+  const s = stats(player);
+  const rank = rankings().find((r) => r.id === player)?.rank ?? '—';
+  openModal(`
+    <div class="event-date">1900 · the century closes</div>
+    <h2>${esc(nationName(player))} — the final ledger, 1900</h2>
+    <dl class="kv">
+      <dt>Final rank</dt><dd>#${rank}${rank <= 8 ? ' (Great Power)' : ''}</dd>
+      <dt>Prestige</dt><dd>${fmt(s.prestige)}</dd>
+      <dt>GDP</dt><dd>£${fmt(s.gdp)}k</dd>
+      <dt>Population</dt><dd>${fmt(s.pop)}k</dd>
+      <dt>Provinces</dt><dd>${fmt(s.provinces)}</dd>
+      <dt>Treasury</dt><dd>£${fmt(s.treasury)}k</dd>
+    </dl>
+    <div class="panel-section"><h3>Journal</h3>${objectivesHtml()}</div>
+    <p class="muted">History as it happened is one path; yours was another. The game ends at
+    1900 by design — or continue into the sandbox and see what the new century makes of it.</p>
+    <div class="btn-row">
+      <button type="button" class="btn btn-gold" data-action="continue-sandbox">Continue sandbox past 1900</button>
+      <button type="button" class="btn" data-action="restart">New game</button>
+    </div>`);
+}
+
+/* ---------------- game loop ---------------- */
+function fallbackTickDay(state) {
+  // Only if engine.js is missing: advance the calendar so the UI stays alive.
+  state.day = (state.day || 0) + 1;
+  const d = state.date || (state.date = { y: 1836, m: 1, d: 1 });
+  const daysInMonth = [31, (d.y % 4 === 0 && d.y % 100 !== 0) || d.y % 400 === 0 ? 29 : 28,
+    31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  d.d += 1;
+  if (d.d > daysInMonth[d.m - 1]) { d.d = 1; d.m += 1; if (d.m > 12) { d.m = 1; d.y += 1; } }
+  if (d.y > GAME_END_YEAR) state.gameOver = true;
+}
+function tickDays(n) {
+  if (!G.state) return;
+  const tickDay = G.api?.engine?.tickDay;
+  for (let i = 0; i < n; i++) {
+    if (typeof tickDay === 'function') {
+      try { tickDay(G.state); } catch (e) { G.paused = true; toast(`Simulation error: ${e.message}`, true); break; }
+    } else {
+      if (!G.warnedNoEngine) { G.warnedNoEngine = true; toast('Engine module missing — calendar-only mode.', true); }
+      fallbackTickDay(G.state);
+    }
+    if (G.state.pendingEvent) {
+      if (isObserver()) resolveObserverEvent(); // never stall the observer clock
+      else break;
+    }
+  }
+  // GDP history sample for the focus nation (reset when inspection changes).
+  const focus = focusNation();
+  if (G.gdpNation !== focus) { G.gdpHistory = []; G.gdpNation = focus; }
+  const gdp = focus ? stats(focus).gdp : null;
+  if (isNum(gdp) && G.gdpHistory[G.gdpHistory.length - 1] !== gdp) {
+    G.gdpHistory.push(gdp);
+    if (G.gdpHistory.length > 220) G.gdpHistory.shift();
+  }
+  // Auto-pause: new war involving the player.
+  for (const w of warsList()) {
+    if (!G.knownWarIds.has(w.id)) {
+      G.knownWarIds.add(w.id);
+      if (isObserver()) {
+        toast(`⚔ War: ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`);
+      } else if (w.attackers?.includes(G.state.player) || w.defenders?.includes(G.state.player)) {
+        G.paused = true;
+        toast(`⚔ War! ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`, true);
+      }
+    }
+  }
+  // Major log entries surface as toasts in observer mode (AI events never
+  // reach pendingEvent, so the log is where history announces itself).
+  const log = Array.isArray(G.state.eventLog) ? G.state.eventLog : [];
+  if (isObserver() && log.length > G.lastLogCount) {
+    for (const e of log.slice(G.lastLogCount).filter((x) => x && x.major).slice(0, 2)) {
+      toast(`👁 ${e.title || 'Event'}${e.nation ? ` (${nationName(e.nation)})` : ''}`);
+    }
+  }
+  G.lastLogCount = log.length;
+  renderTop(); renderWarBanner(); renderHistoryWatch(n >= 7); renderOutliner(n >= 7); // force on big QA tick jumps
+  if (performance.now() - G.lastMapRender > 220) renderMapDynamic();
+  if (performance.now() - G.lastPanelRender > 1600) { G.panelDirty = true; renderPanel(); }
+  renderBattleCard();
+  checkPendingEvent();
+  checkGameOver();
+}
+function startLoop() {
+  if (G.loopTimer) return;
+  let last = performance.now();
+  G.loopTimer = setInterval(() => {
+    const now = performance.now();
+    const dt = Math.min(0.5, (now - last) / 1000);
+    last = now;
+    if (!G.state || G.paused || G.modalOpen) return;
+    G.tickAcc += SPEED_DAYS_PER_SEC[G.speed] * dt;
+    const days = Math.floor(G.tickAcc);
+    if (days > 0) { G.tickAcc -= days; tickDays(days); }
+  }, 100);
+}
+
+/* ---------------- actions ---------------- */
+const PLAYER_ACTIONS = new Set(['build', 'cancel-construction', 'recruit', 'recruit-fleet', 'colonize',
+  'blockade', 'split-army', 'merge-army', 'mobilize', 'demobilize', 'enact-law', 'research',
+  'take-decision', 'create-trade', 'delete-trade', 'improve-relations', 'declare-war',
+  'make-peace', 'white-peace', 'add-goal', 'move-mode', 'start-play', 'back-play',
+  'back-down', 'front-order', 'start-megaproject']);
+function handleAction(action, el) {
+  const player = G.state?.player;
+  const refresh = () => refreshAll();
+  // Defence in depth: controls are disabled in observer mode, but never let a
+  // stale/enabled control issue orders for an AI nation.
+  if (isObserver() && PLAYER_ACTIONS.has(action)) { toast(OBSERVER_MSG, true); return; }
+  switch (action) {
+    case 'start-nation': startGame(el.dataset.nation); break;
+    case 'start-observer': startGame('OBSERVER'); break;
+    case 'take-control': takeControl(el.dataset.nation); break;
+    case 'release-control': releaseControl(); break;
+    case 'inspect-nation': setInspected(el.dataset.nation); break;
+    case 'outliner-toggle':
+      G.outlinerCollapsed = !G.outlinerCollapsed; renderOutliner(true); break;
+    case 'outliner-army': {
+      selectArmy(el.dataset.army);
+      const army = armiesList().find((a) => String(a.id) === String(el.dataset.army));
+      if (army) centerOnProvince(army.province, Math.max(G.view.k, 3));
+      break;
+    }
+    case 'outliner-province':
+      selectProvince(el.dataset.province);
+      centerOnProvince(el.dataset.province, Math.max(G.view.k, 3)); break;
+    case 'outliner-battle': {
+      const b = battlesList().find((x) => String(x.id) === String(el.dataset.battle));
+      if (b) { G.selectedBattle = b.id; G.selectedProvince = b.province;
+        renderMapDynamic(); renderBattleCard(); centerOnProvince(b.province, Math.max(G.view.k, 3));
+        G.activeTab = 'military'; G.panelDirty = true; renderPanel(true); }
+      break;
+    }
+    case 'history-toggle':
+      G.historyCollapsed = !G.historyCollapsed; renderHistoryWatch(true); break;
+    case 'help': showHelp(); break;
+    case 'close-modal': closeModal(); break;
+    case 'continue-sandbox':
+      if (G.state) { G.state.sandboxMode = true; G.state.gameOver = false; }
+      closeModal(); toast('Sandbox mode — past 1900, history is unwritten.'); break;
+    case 'save': saveGame(); break;
+    case 'load': loadGame(); break;
+    case 'restart': restartToSelect(); break;
+    case 'toggle-pause':
+      G.paused = !G.paused; renderTop(); break;
+    case 'speed':
+      G.speed = clamp(parseInt(el.dataset.speed, 10) || 2, 1, 5); G.paused = false; renderTop(); break;
+    case 'map-mode':
+      G.mapMode = el.dataset.mode; renderMapDynamic(); break;
+    case 'zoom-in': zoomBy(1.3); break;
+    case 'zoom-out': zoomBy(1 / 1.3); break;
+    case 'zoom-reset': initialView(true); break;
+    case 'region-jump': jumpToRegion(el.dataset.region, true); break;
+    case 'start-megaproject': {
+      const r = callApi(sim().startMegaproject, [G.state, player, el.dataset.project],
+        'Construction begun — an army of navvies descends.');
+      if (r.ok) refresh(); break;
+    }
+    case 'colonize': {
+      const r = callApi(sim().queueColonization, [G.state, player, el.dataset.province],
+        `Colonization of ${prov(el.dataset.province).name} begun — settlers embark.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'tab': G.activeTab = el.dataset.tab; G.panelDirty = true; renderPanel(true); break;
+    case 'collapse-panel':
+      $('#sidePanel').hidden = true; $('#expandBtn').hidden = false; break;
+    case 'expand-panel':
+      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+    case 'goto-province': selectProvince(el.dataset.province); centerOnProvince(el.dataset.province, Math.max(G.view.k, 3)); break;
+    case 'goto-capital': {
+      const cap = nationState(el.dataset.nation).capital || nationDef(el.dataset.nation).capital;
+      if (cap) { selectProvince(cap); fitNationView(el.dataset.nation, true); }
+      break;
+    }
+    case 'select-army': selectArmy(el.dataset.army); G.activeTab = 'military'; G.panelDirty = true; renderPanel(true); break;
+    case 'move-mode':
+      G.selectedArmy = el.dataset.army; G.moveMode = true; updateMoveHint(); renderMapDynamic();
+      toast('Click a destination province (right-click works too).'); break;
+    case 'close-battle': G.selectedBattle = null; renderBattleCard(); break;
+    case 'battle-report': {
+      G.selectedBattle = el.dataset.battle;
+      G.activeTab = 'military'; G.panelDirty = true; renderPanel(true);
+      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+    }
+    case 'build': {
+      const r = callApi(sim().queueConstruction, [G.state, player, el.dataset.province, el.dataset.building],
+        `Queued ${getOf(data().BUILDINGS, el.dataset.building)?.name || titleCase(el.dataset.building)} in ${prov(el.dataset.province).name}.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'cancel-construction': {
+      const r = callApi(sim().cancelConstruction, [G.state, player, parseInt(el.dataset.index, 10)], 'Construction cancelled.');
+      if (r.ok) refresh(); break;
+    }
+    case 'recruit': {
+      const r = callApi(mil().recruitBrigade, [G.state, player, el.dataset.province, el.dataset.unit],
+        `Recruiting ${getOf(data().UNIT_TYPES, el.dataset.unit)?.name || titleCase(el.dataset.unit)} in ${prov(el.dataset.province).name}.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'recruit-fleet': {
+      const r = callApi(mil().recruitFleet, [G.state, player, el.dataset.province], 'Fleet recruited.');
+      if (r.ok) refresh(); break;
+    }
+    case 'blockade': {
+      const r = callApi(mil().orderBlockade, [G.state, el.dataset.fleet, G.selectedProvince],
+        `Blockading ${prov(G.selectedProvince).name}.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'split-army': {
+      const army = armiesList().find((a) => String(a.id) === String(el.dataset.army));
+      const half = (army?.brigades || []).map((_, i) => i).filter((i) => i % 2 === 1);
+      const r = callApi(mil().splitArmy, [G.state, el.dataset.army, half], 'Army split.');
+      if (r.ok) refresh(); break;
+    }
+    case 'merge-army': {
+      const r = callApi(mil().mergeArmies, [G.state, el.dataset.army, el.dataset.other], 'Armies merged.');
+      if (r.ok) refresh(); break;
+    }
+    case 'mobilize': {
+      const r = callApi(mil().mobilize, [G.state, player], 'Reserves mobilised. The nation holds its breath.');
+      if (r.ok) refresh(); break;
+    }
+    case 'demobilize': {
+      const r = callApi(mil().demobilize, [G.state, player], 'Reserves demobilised.');
+      if (r.ok) refresh(); break;
+    }
+    case 'enact-law': {
+      const r = callApi(sim().startLawEnactment, [G.state, player, el.dataset.group, el.dataset.law],
+        'Enactment begun — interest groups will have their say.');
+      if (r.ok) refresh(); break;
+    }
+    case 'research': {
+      const r = callApi(sim().setResearch, [G.state, player, el.dataset.tech],
+        `Researching ${getOf(data().TECHS, el.dataset.tech)?.name || titleCase(el.dataset.tech)}.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'take-decision': {
+      const r = callApi(ev().takeDecision, [G.state, player, el.dataset.decision], 'Decision taken.');
+      if (r.ok) refresh(); break;
+    }
+    case 'create-trade': {
+      const r = callApi(sim().createTradeRoute,
+        [G.state, player, G.tradeForm.good, G.tradeForm.partner, G.tradeForm.importing],
+        `Trade route opened with ${nationName(G.tradeForm.partner)}.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'delete-trade': {
+      const r = callApi(sim().deleteTradeRoute, [G.state, player, parseInt(el.dataset.index, 10)], 'Trade route closed.');
+      if (r.ok) refresh(); break;
+    }
+    case 'diplo-target':
+      G.diplomacyTarget = el.dataset.nation; G.panelDirty = true; renderPanel(true); break;
+    case 'improve-relations': {
+      // No API for gifts in SPEC; small, explicit state mutation (relations + treasury).
+      const target = el.dataset.nation; const cost = 20;
+      const n = nationState(player);
+      if ((n.treasury ?? 0) < cost) { toast(`Not enough treasury (need £${cost}k).`, true); break; }
+      n.treasury -= cost;
+      G.state.relations = G.state.relations || {};
+      const key = `${player}|${target}`;
+      const cur = relation(player, target);
+      G.state.relations[key] = clamp(cur + 15, -200, 200);
+      toast(`Gift sent to ${nationName(target)} — relations ${fmtSigned(G.state.relations[key])}.`);
+      refresh(); break;
+    }
+    case 'declare-war': {
+      const target = el.dataset.nation;
+      const goal = { nation: player, type: G.warGoalType, target,
+        state: G.warGoalType === 'annex_state' ? G.warGoalState : undefined };
+      const r = callApi(mil().declareWar, [G.state, player, target, goal],
+        `War declared on ${nationName(target)}!`);
+      if (r.ok) { G.paused = true; refresh(); }
+      break;
+    }
+    case 'open-war':
+      G.activeTab = 'military'; G.panelDirty = true; renderPanel(true);
+      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+    case 'make-peace':
+    case 'white-peace': {
+      const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
+      if (!war) { toast('That war is over.', true); break; }
+      const white = action === 'white-peace';
+      const selected = white ? new Set() : peaceSelectionFor(war);
+      const terms = (war.goals || []).filter((g, i) => selected.has(i));
+      if (typeof diplo().enforcePeace === 'function') {
+        let budget = null; let cost = 0;
+        if (typeof diplo().peaceTerms === 'function') {
+          try {
+            const pt = diplo().peaceTerms(G.state, war.id);
+            const mySide = war.attackers.includes(player) ? war.attackers : war.defenders;
+            budget = pt?.terms?.find((t) => mySide.includes(t.nation))?.available;
+            cost = (pt?.terms || []).filter((t) => selected.has(t.index))
+              .reduce((sum, t) => sum + (t.cost || 0), 0);
+          } catch { budget = null; }
+        }
+        if (!white && isNum(budget) && cost > budget) {
+          toast(`The enemy refuses: those terms cost ${fmt(cost)} and your enforceable budget is ${fmt(budget)} (warscore + enemy exhaustion + collapsing war support).`, true);
+          break;
+        }
+        const r = callApi(diplo().enforcePeace, [G.state, war.id, [...selected]],
+          white ? 'White peace concluded — status quo ante bellum.' : 'Peace concluded.');
+        if (r.ok) { delete G.peaceSelection[war.id]; refresh(); }
+        break;
+      }
+      // makePeace enforces whatever it is given; the refusal check lives here.
+      let acceptable = true; let outlook = null;
+      if (typeof mil().peaceOffer === 'function') {
+        try { outlook = mil().peaceOffer(G.state, war.id, player); } catch { outlook = null; }
+      }
+      if (outlook) {
+        const cost = terms.reduce((sum, g) => {
+          if (typeof mil().goalCost === 'function') {
+            try { const c = mil().goalCost(G.state, g); if (isNum(c)) return sum + c; } catch { /* below */ }
+          }
+          return sum + 10;
+        }, 0);
+        const oppExhaustion = Math.max(0, ...(war.attackers.includes(player) ? war.defenders : war.attackers)
+          .map((id) => { const v = nationState(id).warExhaustion || 0; return v <= 1.5 ? v : v / 100; }));
+        const years = isNum(war.startDay) ? (G.state.day - war.startDay) / 365 : 0;
+        acceptable = white
+          ? (oppExhaustion > 0.25 || (outlook.score ?? 0) > -15 || years > 2.5)
+          : ((outlook.score ?? 0) >= cost - oppExhaustion * 45 - Math.max(0, years - 1) * 4);
+        if (!acceptable) {
+          toast(`The enemy refuses: those terms need about ${fmt(cost)} warscore and you hold ${fmtSigned(outlook.score)}. Win battles, occupy the goal, or wait for exhaustion.`, true);
+          break;
+        }
+      }
+      const r = callApi(mil().makePeace, [G.state, war.id,
+        white ? { from: player, whitePeace: true } : { from: player, terms }],
+        white ? 'White peace concluded — status quo ante bellum.' : 'Peace concluded.');
+      if (r.ok) { delete G.peaceSelection[war.id]; refresh(); }
+      break;
+    }
+    case 'start-play': {
+      const target = el.dataset.nation;
+      const goal = { nation: player, type: G.warGoalType, target,
+        state: G.warGoalType === 'annex_state' ? G.warGoalState : undefined };
+      const r = callApi(diplo().startPlay, [G.state, player, target, goal],
+        `Diplomatic play opened against ${nationName(target)} — the chancelleries stir.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'back-play': {
+      const r = callApi(diplo().backPlay, [G.state, el.dataset.play, player, el.dataset.side],
+        'Your backing is announced to every court in Europe.');
+      if (r.ok) refresh(); break;
+    }
+    case 'back-down': {
+      const r = callApi(diplo().backDown, [G.state, el.dataset.play, player],
+        'You back down and concede the goal. Humiliating, but cheaper than war.');
+      if (r.ok) refresh(); break;
+    }
+    case 'front-order': {
+      const setter = frontOrderSetter();
+      const r = callApi(setter, [G.state, el.dataset.army, el.dataset.order],
+        el.dataset.order === 'manual' ? 'Manual command — the army awaits your orders.'
+          : `Front order set: ${titleCase(el.dataset.order)}. The staff takes over.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'open-diplomacy':
+      G.activeTab = 'diplomacy'; G.panelDirty = true; renderPanel(true);
+      $('#sidePanel').hidden = false; $('#expandBtn').hidden = true; break;
+    case 'add-goal': {
+      const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
+      const enemy = [...(war?.attackers || []), ...(war?.defenders || [])].find((id) => id !== player);
+      const r = callApi(mil().addWarGoal, [G.state, el.dataset.war,
+        { nation: player, type: 'humiliate', target: enemy }], 'War goal added: humiliate the enemy.');
+      if (r.ok) refresh(); break;
+    }
+    case 'event-choice': {
+      const idx = parseInt(el.dataset.index, 10) || 0;
+      let result = '';
+      if (typeof ev().applyEventChoice === 'function') {
+        try { result = ev().applyEventChoice(G.state, idx) || ''; }
+        catch (e) { toast(`Event error: ${e.message}`, true); }
+      } else if (G.state) G.state.pendingEvent = null;
+      closeModal();
+      if (result) toast(String(result));
+      refresh();
+      checkPendingEvent();
+      break;
+    }
+    default: break;
+  }
+}
+function handleBind(el) {
+  const player = G.state?.player;
+  const bind = el.dataset.bind;
+  if (bind === 'nation-search') { G.nationSearch = el.value; renderNationSelect(); return; }
+  if (bind === 'peace-goal') {
+    const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
+    if (war) {
+      const set = peaceSelectionFor(war);
+      const idx = parseInt(el.dataset.index, 10);
+      if (el.checked) set.add(idx); else set.delete(idx);
+      G.panelDirty = true; renderPanel(true);
+    }
+    return;
+  }
+  if (bind === 'inspect-nation') { setInspected(el.value); return; }
+  if (isObserver() && ['tax', 'tariff', 'gov-spending', 'pm', 'general'].includes(bind)) {
+    toast(OBSERVER_MSG, true);
+    G.panelDirty = true; renderPanel(true); // restore the control's real value
+    return;
+  }
+  if (bind === 'tax' || bind === 'tariff' || bind === 'gov-spending') {
+    const v = clamp(parseFloat(el.value) / 100, 0, 1);
+    const label = $(`#sl-${bind}-val`); if (label) label.textContent = `${fmt(v * 100)}%`;
+    const fn = bind === 'tax' ? sim().setTax : bind === 'tariff' ? sim().setTariff : sim().setGovSpending;
+    if (typeof fn === 'function') {
+      try { fn(G.state, player, v); } catch (e) { toast(e.message, true); }
+    } else {
+      const n = nationState(player);
+      if (bind === 'tax') n.taxRate = v; else if (bind === 'tariff') n.tariffRate = v; else n.govSpending = v;
+    }
+    renderTop();
+  } else if (bind === 'pm') {
+    const r = callApi(sim().setProductionMethod,
+      [G.state, el.dataset.province, el.dataset.building, el.value], 'Production method changed.');
+    if (r.ok) refreshAll();
+  } else if (bind === 'general') {
+    const r = callApi(mil().assignGeneral,
+      [G.state, el.dataset.army, el.value || null],
+      el.value ? `${getOf(data().GENERALS, el.value)?.name || 'General'} takes command.` : 'General relieved.');
+    if (r.ok) refreshAll();
+  } else if (bind === 'trade-good') G.tradeForm.good = el.value;
+  else if (bind === 'trade-partner') G.tradeForm.partner = el.value;
+  else if (bind === 'trade-dir') G.tradeForm.importing = el.value === 'import';
+  else if (bind === 'war-goal') { G.warGoalType = el.value; G.panelDirty = true; renderPanel(true); }
+  else if (bind === 'war-state') G.warGoalState = el.value;
+}
+
+/* ---------------- init ---------------- */
+export function initUI(api) {
+  G.api = api || {};
+  renderNationSelect();
+  wireMap();
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-action]');
+    if (el && !el.disabled) handleAction(el.dataset.action, el);
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target.dataset?.bind) handleBind(e.target);
+  });
+  document.addEventListener('input', (e) => {
+    if (['tax', 'tariff', 'gov-spending', 'nation-search'].includes(e.target.dataset?.bind)) handleBind(e.target);
+  });
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+    if (e.code === 'Space' && G.state && !G.modalOpen) {
+      e.preventDefault(); G.paused = !G.paused; renderTop();
+    } else if (e.key === 'Escape') {
+      if (G.modalOpen) closeModal();
+      else if (G.moveMode) { G.moveMode = false; updateMoveHint(); }
+      else if (G.selectedBattle) { G.selectedBattle = null; renderBattleCard(); }
+    } else if (G.state && ['1', '2', '3', '4', '5'].includes(e.key)) {
+      G.speed = parseInt(e.key, 10); G.paused = false; renderTop();
+    } else if (G.state && (e.key === '+' || e.key === '=')) {
+      zoomBy(1.25);
+    } else if (G.state && e.key === '-') {
+      zoomBy(1 / 1.25);
+    } else if (G.state && (e.key === 'r' || e.key === 'R')) {
+      jumpToRegion('romania', true);
+    } else if (G.state && e.key === '0') {
+      jumpToRegion('world', true);
+    }
+  });
+  const overlay = $('#modalOverlay');
+  overlay?.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+
+  // QA automation handle (SPEC UI contract).
+  if (typeof window !== 'undefined') {
+    window.__game = {
+      get state() { return G.state; },
+      api: G.api,
+      start: (nationId) => startGame(nationId), // start('OBSERVER') = observer mode
+      get observer() { return isObserver(); },
+      observerOutcomes: () => observerOutcomes(),
+      takeControl: (id) => takeControl(id),
+      releaseControl: () => releaseControl(),
+      inspect: (id) => setInspected(id),
+      tick: (n = 1) => { tickDays(Math.max(0, Math.floor(n))); return G.state; },
+      selectProvince: (id) => selectProvince(id),
+      jumpToRegion: (region) => jumpToRegion(region, false),
+      get view() { return { ...G.view }; },
+      setSpeed: (n) => { G.speed = clamp(n, 1, 5); },
+      pause: (v = true) => { G.paused = !!v; renderTop(); },
+      ui: G,
+    };
+  }
+  return window.__game;
+}
+export default initUI;

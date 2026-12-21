@@ -1,0 +1,85 @@
+# Sources — Pax Industria flavor (src/flavor.js)
+
+Bibliography for the flavor pass of Dec 20, 2026. Flavor text is original
+writing. Short public-domain quotations only, attributed in `QUOTES`, with
+reported/translated wording flagged there. URLs below are the pages actually
+consulted during this pass, copied verbatim from search results; reference
+works consulted from knowledge are listed without URLs rather than with
+invented ones. Where a claim is disputed or traditional, flavor.js says so
+in the text itself (legend labelled as legend).
+
+## Web sources consulted
+
+| Source | URL | Consulted for |
+|---|---|---|
+| History of the petroleum industry (Wikipedia) | https://en.wikipedia.org/wiki/History_of_the_petroleum_industry | Ploiești/Râfov refinery 1856-57, Mehedințeanu brothers, 275 tonnes 1857, Bucharest kerosene lighting contract |
+| Doboș, Mărginean & Stănescu, "Under the Spell of Oil: Ploiești 1850-1940" (NTNU EMERALD teaching case) | https://www.ntnu.edu/documents/1297014369/1326993163/EMERALD+case+03+Under+the+Spell+of+Oil+-+Ploiesti.pdf/fe3974aa-3f7a-8476-54c7-5a1f5a7c2f8b?t=1720607500686 | Mehedințeanu pastry shop, Hamburg Moltrecht equipment, 1856 Bucharest lighting auction |
+| Society of Petroleum Engineers, Romanian petroleum guide | https://jpt.spe.org/twa/beyond-looking-glass-yps-guide-romanian-petroleum-industry | 1857 production statistics, Lucăcești well, Bucharest illumination claim |
+| Muzeul Național Peleș, Regina Elisabeta | https://peles.ro/en/personalitati/regina-elisabeta/ | Elisabeta/Carmen Sylva biography, patronage, Prix Botta 1888, Peleș salon |
+| Blood and Iron speech (Wikipedia) | https://en.wikipedia.org/wiki/Blood_and_Iron_(speech) | Bismarck 30 Sept 1862 wording, Eisen und Blut order |
+| Otto von Bismarck (Wikiquote) | https://en.wikiquote.org/wiki/?title=Otto_von_Bismarck&oldid=3368986 | Bismarck quote variants and sourcing |
+| Voroneț Monastery (Wikipedia) | https://en.wikipedia.org/wiki/Vorone%C5%A3_Monastery | 1488 foundation inscription, 3 months 3 weeks, 1547 exterior painting, Daniil legend |
+| Churches of Moldavia (heritage.world, UNESCO-derived) | https://www.heritage.world/sites/churches-of-moldavia/ | Painted churches chronology, Petru Rareș era, palettes |
+| Romanian transhumance chapter (Unisalento) | http://siba-ese.unisalento.it/index.php/prd/article/download/25234/20961 | Transhumance types, mocani centres, chronology |
+| Etnosfera Journal 2024, Covasna transhumance | https://www.etnosfera.ro/wp-content/uploads/2025/08/Etnosfera-1-2024-87-102.pdf | Mocani of Țara Bârsei and Mărginimea Sibiului |
+| Alexandru Ioan Cuza (Wikipedia) | https://en.wikipedia.org/wiki/Alexandru_Ioan_Cuza | Double election dates (Old Style), biography, abdication |
+| Horea (Wikipedia) | https://en.wikipedia.org/wiki/Horea | 1784 revolt, wheel execution 28 Feb 1785 at Alba Iulia |
+| Revolt of Horea, Cloșca and Crișan (Wikipedia) | https://en.wikipedia.org/wiki/Horea,_Clo%C8%99ca_and_Cri%C8%99an | Revolt dates, leaders' full names, amnesty |
+| Sulina (Wikipedia) | https://en.wikipedia.org/wiki/Sulina | Treaty of Adrianople 1829, European Commission of the Danube 1856, shlep transshipment |
+| Galatz (Black Sea Research Project, Greek university) | https://cities.blacksea.gr/en/galatz/2-2-2/ | Sulina bar depths, Commission seat at Galați, grain trade |
+| Britain and the Lower Danube (UK FCDO blog) | https://blogs.fcdo.gov.uk/paulbrummell/2017/05/30/britain-and-the-lower-danube/amp/ | Charles Cunningham, Charles Hartley, Commission origins |
+| Gettysburg Address (Britannica) | https://Www.Britannica.com/print/article/232225 | Lincoln wording, Bliss copy |
+| Gettysburg Address (Abraham Lincoln Online) | https://www.abrahamlincolnonline.org/lincoln/speeches/gettysburg.htm | Five manuscript copies, exact text |
+| Battle of Adwa (Britannica) | https://www.britannica.com/event/Battle-of-Adwa | Adwa 1 Mar 1896, Menelik II, Treaty of Addis Ababa |
+| Italo-Ethiopian War (Britannica) | https://www.britannica.com/topic/Italo-Ethiopian-War-1895-1896 | Wuchale treaty dispute, Crispi resignation |
+| Villages with Fortified Churches (UNESCO nomination dossier) | https://WHC.Unesco.org/document/153840 | Saxon fortified church types, Prejmer/Biertan/Viscri |
+| Iron Gates navigation systematization (Univ. of Craiova annals) | https://analegeo.ro/wp-content/uploads/2010/07/Articolul-10-Olteanu-Serban.pdf | Trajan bridge, Tabula Traiana, gorge dimensions |
+| Istanbul to Vienna cruising (Utrecht Univ.) | https://securing-europe.wp.hum.uu.nl/istanbul-vienna-safely-cruising-insecurity-early-1840s/ | Széchenyi road 1830s, Iron Gates rapids |
+| Michael the Brave (Wikipedia) | https://en.wikipedia.org/wiki/Michael_the_Brave | 1599-1600 union chronology, titles, assassination 1601 |
+| Romanian proverbs (Wikiquote talk) | https://en.wikiquote.org/wiki/Talk:Romanian_proverbs | "Apa trece, pietrele rămân" wording/translation |
+| Proverbium journal 2025 (Osijek) | https://naklada.ffos.hr/casopisi/index.php/proverbium/issue/download/58/19 | Proverb list cross-check (vorba dulce, apa trece, cine sapă groapa) |
+| Benito Juárez (Wikiquote) | https://en.wikiquote.org/wiki/Benito_Juarez | 1867 manifesto wording, Spanish original |
+| Juárez Memorial (US National Park Service) | https://www.nps.gov/nama/planyourvisit/juarez.htm | Inscription wording cross-check |
+| Garibaldi leaves Rome (London Review of Books) | https://www.lrb.co.uk/the-paper/v42/n16/tim-parks/i-offer-hunger-thirst-and-forced-marches | 1849 speech wording as reported |
+| Giuseppe Garibaldi (Wikiquote) | https://en.wikiquote.org/wiki/?title=Giuseppe_Garibaldi&oldid=3412240 | Trevelyan sourcing, Roma o morte 1862 |
+| Benjamin Disraeli (Encyclopedia.com) | https://www.encyclopedia.com/history/encyclopedias-almanacs-transcripts-and-maps/benjamin-disraeli | Peace with honour 1878, Suez shares 1875 |
+| Charter Oath (Columbia Univ. Asia for Educators) | https://afe.easia.columbia.edu/main_pop/ps/ps_japan-charter-oath-1868.htm | 1868 five articles, standard translation |
+| Charter Oath (Britannica) | http://www.britannica.com/event/Charter-Oath | Promulgation 6 Apr 1868 |
+| "We are not amused" (History Today) | https://www.historytoday.com/archive/i-never-said | Apocryphal status; excluded from QUOTES |
+| "We are not amused" (phrases.org.uk) | https://www.phrases.org.uk/meanings/we-are-not-amused.html | Caroline Holland diary origin; excluded from QUOTES |
+
+## Reference works (consulted from knowledge; no URL asserted)
+
+- Keith Hitchins, *The Romanians, 1774-1866* and *Romania 1866-1947*
+  (Oxford History of Modern Europe) — principalities, 1848, Cuza, Carol I,
+  Brătianu, Kogălniceanu, Memorandum movement.
+- Lucian Boia, *Romania: Borderland of Europe* — national mythology,
+  Mihai Viteazul and Stephen the Great as memory, legend vs fact framing.
+- Dennis Deletant, *Romania under Communist Rule* (background only) and
+  standard Romanian historiography on Phanariots, boyars, Roma slavery
+  abolition 1855-56, land reform 1864 figures.
+- Encyclopaedia Britannica entries (general): Bismarck, Palmerston,
+  Gladstone, Disraeli, Napoleon III, Franz Joseph, Alexander II, Mahmud II,
+  Abdülhamid II, Midhat Pasha, Cavour, Garibaldi, Lincoln, Juárez,
+  Maximilian, Pedro II, Shaka, Cetshwayo, Menelik II, Mahdi, Gordon,
+  Rhodes, Li Hongzhang, Cixi, Zeng Guofan, Meiji, Itō, Saigō, Muhammad Ali,
+  Kossuth, Deák, Osman Pasha, Skobelev, Wellington, Radetzky.
+- UNESCO World Heritage listings: Churches of Moldavia; Villages with
+  Fortified Churches in Transylvania — dates and building chronology.
+- Standard primary texts in public domain: Gettysburg Address (Bliss copy),
+  Lincoln second inaugural, Communist Manifesto, Mill *On Liberty*,
+  Darwin *Origin of Species*, Clausewitz *On War*, Charter Oath,
+  Juárez 1867 manifesto, Alecsandri *Hora Unirii*.
+
+## Accuracy conventions used
+
+- Romanian diacritics with comma-below (ș, ț), not cedilla forms.
+- Old Style dates flagged where Romanian sources use them (1859 elections,
+  9 May 1877, 10 May 1881); the game calendar is Gregorian.
+- "First in the world" claims (Bucharest kerosene lighting, Ploiești
+  refinery) are phrased as credited/disputed, because Polish and other
+  priority claims exist.
+- Reported speech (Garibaldi 1849, d'Azeglio) is labelled as reported.
+- Colonial violence (Algeria, Rhodesia, Geok Tepe, Isandlwana's aftermath,
+  Irish famine policy, Indian reprisals 1857) is described as policy and
+  violence, not adventure.

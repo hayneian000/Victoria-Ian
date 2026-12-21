@@ -1,0 +1,9884 @@
+// Victoria-Ian static data. Original data/text; no third-party assets.
+// WORLD MAP, graded density: Romania densest (~43 provinces), Europe/Americas
+// medium, Asia/Africa coarser. Map space 1800x900: x=(lon+168)*5 (lon -168..192),
+// y=(72-lat)*20/3 (lat 72..-63). Europe/Romania provinces were reprojected from
+// the old 1000x560 Europe space (lon=-10+x*0.055, lat=66-y*37/560).
+// Money/pop units: see docs/ARCHITECTURE.md (pop in thousands).
+// Scope (Ian): focus 1836-1886, game ends 1900; post-1900 content (tanks,
+// dreadnoughts, aircraft) is cut - machine-gun companies, bolt-action rifles,
+// quick-firing artillery, cruisers/early battleships, electricity/early oil
+// and automobiles are the late-game ceiling.
+
+const own = (s, n, p) => !!(s.provinces[p] && s.provinces[p].owner === n);
+const ownsAll = (s, n, ps) => ps.every((p) => own(s, n, p));
+const ownsAny = (s, n, ps) => ps.some((p) => own(s, n, p));
+const provCount = (s, n) => Object.values(s.provinces).filter((p) => p.owner === n).length;
+
+export const GOODS = {
+  grain: { name: 'Grain', basePrice: 10, category: 'staple' },
+  food: { name: 'Processed Food', basePrice: 24, category: 'staple' },
+  timber: { name: 'Timber', basePrice: 14, category: 'raw' },
+  coal: { name: 'Coal', basePrice: 16, category: 'raw' },
+  iron: { name: 'Iron', basePrice: 22, category: 'raw' },
+  cotton: { name: 'Cotton', basePrice: 26, category: 'raw' },
+  sulphur: { name: 'Sulphur', basePrice: 30, category: 'raw' },
+  oil: { name: 'Oil', basePrice: 60, category: 'raw' },
+  steel: { name: 'Steel', basePrice: 45, category: 'industrial' },
+  tools: { name: 'Tools & Machines', basePrice: 55, category: 'industrial' },
+  fabric: { name: 'Fabric', basePrice: 30, category: 'industrial' },
+  paper: { name: 'Paper', basePrice: 35, category: 'industrial' },
+  glass: { name: 'Glass', basePrice: 40, category: 'industrial' },
+  clothes: { name: 'Clothes', basePrice: 45, category: 'consumer' },
+  furniture: { name: 'Furniture', basePrice: 50, category: 'consumer' },
+  wine: { name: 'Wine', basePrice: 38, category: 'consumer' },
+  tea_coffee: { name: 'Tea & Coffee (import)', basePrice: 55, category: 'luxury' },
+  luxury_clothes: { name: 'Luxury Clothes', basePrice: 110, category: 'luxury' },
+  luxury_furniture: { name: 'Luxury Furniture', basePrice: 120, category: 'luxury' },
+  arms: { name: 'Small Arms', basePrice: 70, category: 'military' },
+  artillery: { name: 'Artillery', basePrice: 90, category: 'military' },
+  ships: { name: 'Ships', basePrice: 120, category: 'military' },
+  opium: { name: 'Opium', basePrice: 70, category: 'luxury' },
+  rubber: { name: 'Rubber', basePrice: 65, category: 'raw' },
+  nitrate: { name: 'Nitrate & Guano', basePrice: 48, category: 'raw' },
+};
+
+// Building helper: first PM is the default; inputs/outputs/jobs mirror it.
+function B(name, constructionCost, pms, tech) {
+  const d = pms[0];
+  return { name, constructionCost, tech: tech || null, inputs: d.inputs, outputs: d.outputs, jobs: d.jobs, pms };
+}
+const PM = (id, name, inputs, outputs, jobs, tech) => ({ id, name, inputs, outputs, jobs, tech: tech || null });
+
+export const BUILDINGS = {
+  logging_camp: B('Logging Camp', 180, [
+    PM('axes', 'Hand Axes & Saws', { tools: 0.05 }, {}, { laborers: 18, farmers: 6 }),
+    PM('steam_sawmill', 'Steam Sawmill', { tools: 0.1, coal: 0.15 }, {}, { laborers: 22, craftsmen: 6, clerks: 2 }, 'steam_engine'),
+    PM('mechanized_forestry', 'Mechanized Forestry', { tools: 0.2, oil: 0.1 }, {}, { laborers: 26, craftsmen: 8, clerks: 3, machinists: 3 }, 'automobiles'),
+  ]),
+  mine: B('Mine', 260, [
+    PM('pick', 'Pick & Shaft', { tools: 0.06, timber: 0.1 }, {}, { laborers: 22, craftsmen: 4 }),
+    PM('steam_pumps', 'Steam Pumps & Rails', { tools: 0.12, coal: 0.2, steel: 0.05 }, {}, { laborers: 28, craftsmen: 8, clerks: 2 }, 'steam_engine'),
+    PM('deep_shafts', 'Deep Mechanized Shafts', { tools: 0.22, steel: 0.12, oil: 0.08 }, {}, { laborers: 34, craftsmen: 12, clerks: 4 }, 'electricity'),
+  ]),
+  textile_mill: B('Textile Mill', 320, [
+    PM('hand_looms', 'Hand Looms', { cotton: 0.55 }, { fabric: 0.35, clothes: 0.3 }, { craftsmen: 26, laborers: 10, capitalists: 2 }),
+    PM('power_looms', 'Power Looms', { cotton: 0.85, coal: 0.2 }, { fabric: 0.55, clothes: 0.5 }, { craftsmen: 34, laborers: 12, clerks: 3, capitalists: 2 }, 'power_loom'),
+    PM('electric_mill', 'Electric Mill', { cotton: 1.2, oil: 0.15 }, { fabric: 0.8, clothes: 0.75 }, { craftsmen: 42, laborers: 14, clerks: 6, capitalists: 3 }, 'electricity'),
+  ]),
+  steel_mill: B('Steel Mill', 520, [
+    PM('puddling', 'Puddling Furnaces', { iron: 0.7, coal: 0.6 }, { steel: 0.55 }, { craftsmen: 24, laborers: 16, capitalists: 2 }),
+    PM('bessemer', 'Bessemer Converters', { iron: 1.05, coal: 0.8 }, { steel: 0.95 }, { craftsmen: 32, laborers: 20, clerks: 3, capitalists: 2 }, 'bessemer_steel'),
+    PM('open_hearth', 'Open-Hearth & Electric', { iron: 1.4, coal: 0.9, oil: 0.1 }, { steel: 1.4 }, { craftsmen: 40, laborers: 22, clerks: 6, capitalists: 3 }, 'electricity'),
+  ]),
+  tool_workshop: B('Tool Workshop', 420, [
+    PM('smiths', 'Smiths & Lathes', { steel: 0.35, timber: 0.15 }, { tools: 0.5 }, { craftsmen: 26, laborers: 8, capitalists: 2 }),
+    PM('machine_tools', 'Machine Tools', { steel: 0.55, coal: 0.2 }, { tools: 0.85 }, { craftsmen: 34, laborers: 10, clerks: 4, capitalists: 2 }, 'machine_tools'),
+    PM('assembly', 'Automobile & Machine Works', { steel: 0.8, oil: 0.15, rubber: 0.1 }, { tools: 1.3 }, { craftsmen: 40, machinists: 10, engineers: 2, laborers: 14, clerks: 6, capitalists: 3 }, 'automobiles'),
+  ]),
+  furniture_factory: B('Furniture Factory', 300, [
+    PM('joiners', 'Joiners Workshops', { timber: 0.6 }, { furniture: 0.5 }, { craftsmen: 24, laborers: 8, capitalists: 2 }),
+    PM('steam_joinery', 'Steam Joinery', { timber: 0.9, coal: 0.15 }, { furniture: 0.85 }, { craftsmen: 32, laborers: 12, clerks: 3, capitalists: 2 }, 'steam_engine'),
+  ]),
+  paper_mill: B('Paper Mill', 300, [
+    PM('rag_paper', 'Rag Paper', { fabric: 0.3, timber: 0.3 }, { paper: 0.5 }, { craftsmen: 20, laborers: 12, capitalists: 2 }),
+    PM('wood_pulp', 'Wood Pulp', { timber: 0.8, coal: 0.2, sulphur: 0.08 }, { paper: 0.95 }, { craftsmen: 28, laborers: 16, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+  ]),
+  glassworks: B('Glassworks', 340, [
+    PM('furnace', 'Coal Furnace', { coal: 0.45, timber: 0.15 }, { glass: 0.5 }, { craftsmen: 22, laborers: 12, capitalists: 2 }),
+    PM('regenerative', 'Regenerative Furnace', { coal: 0.65, steel: 0.08 }, { glass: 0.9 }, { craftsmen: 30, laborers: 14, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+  ]),
+  winery: B('Winery', 240, [
+    PM('presses', 'Grape Presses', { wine: 0.35, glass: 0.08 }, { wine: 0.75 }, { farmers: 14, craftsmen: 14, laborers: 10, capitalists: 2 }),
+    PM('bottling', 'Bottling & Cooperage', { wine: 0.5, glass: 0.16, timber: 0.1 }, { wine: 1.15 }, { farmers: 16, craftsmen: 20, laborers: 12, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+  ]),
+  oil_refinery: B('Oil Refinery', 560, [
+    PM('stills', 'Batch Stills', { oil: 0.7, coal: 0.2 }, { oil: 1.05 }, { craftsmen: 22, laborers: 14, capitalists: 3 }),
+    PM('cracking', 'Cracking Plant', { oil: 1.1, steel: 0.1 }, { oil: 1.8 }, { craftsmen: 30, laborers: 16, clerks: 5, capitalists: 3 }, 'oil_refining'),
+  ], 'oil_drilling'),
+  arms_factory: B('Arms Factory', 480, [
+    PM('muskets', 'Musket Workshops', { steel: 0.3, timber: 0.2 }, { arms: 0.45 }, { craftsmen: 26, laborers: 8, capitalists: 2 }),
+    PM('rifles', 'Rifle Lines', { steel: 0.45, coal: 0.15 }, { arms: 0.75, artillery: 0.18 }, { craftsmen: 34, laborers: 10, clerks: 3, capitalists: 2 }, 'breech_loading_rifles'),
+    PM('machine_guns', 'Machine Guns & Shells', { steel: 0.65, sulphur: 0.15, oil: 0.08 }, { arms: 1.05, artillery: 0.4 }, { craftsmen: 44, laborers: 14, clerks: 6, capitalists: 3 }, 'machine_guns'),
+  ]),
+  shipyard: B('Shipyard', 520, [
+    PM('wooden_ships', 'Wooden Ships', { timber: 0.8, fabric: 0.2 }, { ships: 0.4 }, { craftsmen: 28, laborers: 16, capitalists: 2 }),
+    PM('iron_steamers', 'Iron Steamers', { steel: 0.6, coal: 0.3 }, { ships: 0.65 }, { craftsmen: 36, laborers: 18, clerks: 4, capitalists: 2 }, 'naval_steam'),
+    PM('steel_warships', 'Cruisers & Early Battleships', { steel: 0.95, coal: 0.2 }, { ships: 0.95 }, { craftsmen: 42, machinists: 8, engineers: 2, laborers: 18, clerks: 6, capitalists: 3 }, 'battleships'),
+  ]),
+  food_industry: B('Food Industry', 280, [
+    PM('mills', 'Mills & Bakeries', { grain: 0.8 }, { food: 0.7 }, { craftsmen: 18, laborers: 14, capitalists: 2 }),
+    PM('canning', 'Canning & Refrigeration', { grain: 1.1, steel: 0.1, coal: 0.15 }, { food: 1.15 }, { craftsmen: 26, laborers: 18, clerks: 3, capitalists: 2 }, 'refrigeration'),
+  ]),
+  luxury_workshop: B('Luxury Workshop', 380, [
+    PM('ateliers', 'Ateliers', { fabric: 0.35, timber: 0.3 }, { luxury_clothes: 0.28, luxury_furniture: 0.24 }, { craftsmen: 24, laborers: 6, capitalists: 3 }),
+    PM('department', 'Department-Store Lines', { fabric: 0.55, timber: 0.45, glass: 0.12 }, { luxury_clothes: 0.48, luxury_furniture: 0.4 }, { craftsmen: 34, laborers: 10, clerks: 6, capitalists: 3 }, 'urbanization'),
+  ]),
+  railway: B('Railway', 600, [
+    PM('early_rail', 'Early Rail', { coal: 0.25, steel: 0.08 }, {}, { laborers: 18, craftsmen: 10, clerks: 4, capitalists: 2 }),
+    PM('rail_network', 'Rail Network', { coal: 0.45, steel: 0.15 }, {}, { laborers: 24, craftsmen: 14, clerks: 8, capitalists: 2 }, 'railways'),
+    PM('electrified', 'Electrified Lines', { oil: 0.2, steel: 0.2 }, {}, { laborers: 26, craftsmen: 18, clerks: 10, capitalists: 3 }, 'electricity'),
+  ], 'railways'),
+  port: B('Port', 420, [
+    PM('wharves', 'Wharves & Cranes', { timber: 0.2 }, {}, { laborers: 22, clerks: 6, capitalists: 2 }),
+    PM('steam_docks', 'Steam Docks', { coal: 0.25, steel: 0.1 }, {}, { laborers: 30, craftsmen: 10, clerks: 8, capitalists: 2 }, 'naval_steam'),
+  ]),
+  university: B('University', 460, [
+    PM('classical', 'Classical Faculties', { paper: 0.12 }, {}, { clerks: 14, clergy: 6, bureaucrats: 4 }),
+    PM('research_university', 'Research University', { paper: 0.2, glass: 0.08 }, {}, { clerks: 20, engineers: 2, clergy: 4, bureaucrats: 6 }, 'public_education'),
+    PM('technical_institute', 'Technical Institute', { paper: 0.25, tools: 0.1 }, {}, { clerks: 28, craftsmen: 8, bureaucrats: 6 }, 'electricity'),
+  ]),
+  barracks: B('Barracks', 320, [
+    PM('garrison', 'Garrison', { food: 0.15, arms: 0.05 }, {}, { soldiers: 19, officers: 1, bureaucrats: 3 }),
+    PM('depot', 'Depot & Training Grounds', { food: 0.25, arms: 0.1 }, {}, { soldiers: 30, bureaucrats: 5, clerks: 3 }, 'military_staff'),
+    PM('fortress', 'Fortress Complex', { food: 0.35, artillery: 0.08, steel: 0.1 }, {}, { soldiers: 38, officers: 3, bureaucrats: 6, clerks: 4 }, 'steel_artillery'),
+  ]),
+  construction_sector: B('Construction Sector', 360, [
+    PM('guilds', 'Guild Builders', { timber: 0.25 }, {}, { laborers: 20, craftsmen: 12, capitalists: 2 }),
+    PM('contractors', 'Industrial Contractors', { timber: 0.3, steel: 0.12, coal: 0.1 }, {}, { laborers: 28, craftsmen: 18, clerks: 4, capitalists: 2 }, 'machine_tools'),
+    PM('concrete', 'Concrete & Cranes', { steel: 0.25, oil: 0.1 }, {}, { laborers: 34, craftsmen: 24, clerks: 6, capitalists: 3 }, 'automobiles'),
+  ]),
+  plantation: B('Plantation', 240, [
+    PM('cotton_plantation', 'Cotton Plantation', { tools: 0.04 }, { cotton: 0.62 }, { laborers: 16, slaves: 12, farmers: 4, aristocrats: 2 }),
+    PM('sugar_coffee', 'Sugar & Coffee Plantation', { tools: 0.04 }, { tea_coffee: 0.55 }, { laborers: 16, slaves: 12, farmers: 4, aristocrats: 2 }),
+    PM('opium_plantation', 'Opium Plantation', { tools: 0.03 }, { opium: 0.55 }, { laborers: 14, slaves: 6, farmers: 8, aristocrats: 2 }),
+    PM('rubber_plantation', 'Rubber Plantation', { tools: 0.05 }, { rubber: 0.6 }, { laborers: 20, slaves: 6, farmers: 4, aristocrats: 1 }, 'industrial_chemistry'),
+    PM('mechanized_estate', 'Mechanized Estate', { tools: 0.12, oil: 0.06 }, { cotton: 1.25, tea_coffee: 0.35 }, { laborers: 22, machinists: 4, engineers: 1, capitalists: 2 }, 'automobiles'),
+  ]),
+};
+
+const T = (name, category, cost, prereq, effects, desc) => ({ name, category, cost, prereq, effects, desc });
+export const TECHS = {
+  // production
+  steam_engine: T('Steam Engine', 'production', 400, [], { industry: 0.08 }, 'Stationary engines free factories from rivers and muscle.'),
+  power_loom: T('Power Loom', 'production', 500, ['steam_engine'], { industry: 0.08 }, 'Mechanized weaving multiplies textile output and creates a factory working class.'),
+  coke_iron: T('Coke Iron', 'production', 450, [], { industry: 0.05, mining: 0.1 }, 'Coke smelting breaks the charcoal bottleneck on iron.'),
+  bessemer_steel: T('Bessemer Steel', 'production', 900, ['coke_iron', 'steam_engine'], { industry: 0.12 }, 'Cheap steel for rails, ships and guns.'),
+  machine_tools: T('Machine Tools', 'production', 800, ['steam_engine'], { industry: 0.1, construction: 0.15 }, 'Precision lathes make machines that make machines.'),
+  railways: T('Railways', 'production', 700, ['steam_engine', 'coke_iron'], { trade: 0.12, construction: 0.1, military: 0.05 }, 'Steam on rails shrinks distance for goods, troops and news.'),
+  industrial_chemistry: T('Industrial Chemistry', 'production', 1000, ['machine_tools'], { industry: 0.1, agriculture: 0.08 }, 'Acids, dyes and fertilizers from the laboratory to the plant.'),
+  oil_drilling: T('Oil Drilling', 'production', 900, ['steam_engine'], { mining: 0.1 }, 'Derricks turn seeps like those at Ploiesti into an industry.'),
+  oil_refining: T('Oil Refining', 'production', 1100, ['oil_drilling', 'industrial_chemistry'], { industry: 0.1 }, 'Kerosene, then petrol: refining makes crude worth moving.'),
+  electricity: T('Electricity', 'production', 1600, ['industrial_chemistry', 'machine_tools'], { industry: 0.16, research: 0.1 }, 'Dynamos, motors and light remake the factory and the city.'),
+  automobiles: T('Automobiles & Bicycles', 'production', 1700, ['electricity', 'machine_tools', 'oil_refining'], { industry: 0.14, construction: 0.1, prestige: 0.1 }, 'Early motor cars and safety bicycles: luxury machines that demand rubber, steel and petrol.'),
+  refrigeration: T('Refrigeration', 'production', 1200, ['industrial_chemistry'], { agriculture: 0.1, sol: 0.3 }, 'Cold chains let food travel farther with less spoilage.'),
+  // military
+  percussion_rifles: T('Percussion Rifles', 'military', 400, [], { military: 0.06 }, 'Reliable ignition and rifled barrels extend infantry range.'),
+  breech_loading_rifles: T('Breech-Loading Rifles', 'military', 900, ['percussion_rifles', 'machine_tools'], { military: 0.12 }, 'Faster fire from prone positions transforms tactics.'),
+  bolt_action_rifles: T('Bolt-Action Rifles', 'military', 1300, ['breech_loading_rifles'], { military: 0.12 }, 'Magazine rifles make mass infantry firepower routine.'),
+  machine_guns: T('Machine Guns', 'military', 1500, ['bolt_action_rifles', 'bessemer_steel'], { military: 0.16 }, 'Sustained automatic fire rewards defence and entrenchment.'),
+  steel_artillery: T('Steel Artillery', 'military', 1200, ['bessemer_steel'], { military: 0.14 }, 'Breech-loading steel guns outrange bronze cannon.'),
+  military_staff: T('General Staff', 'military', 800, ['percussion_rifles'], { military: 0.1, bureaucracy: 0.05 }, 'Professional planning, maps and railway timetables for war.'),
+  army_professionalism: T('Army Professionalism', 'military', 600, [], { military: 0.08, radicals: -0.02 }, 'Officer schools and long-service cadres steady the ranks.'),
+  naval_steam: T('Steam Navy', 'military', 800, ['steam_engine'], { military: 0.08, trade: 0.08 }, 'Steam frees fleets from wind and tide.'),
+  ironclads: T('Ironclads', 'military', 1300, ['naval_steam', 'bessemer_steel'], { military: 0.12 }, 'Armoured hulls make wooden fleets obsolete overnight.'),
+  battleships: T('Cruisers & Early Battleships', 'military', 2000, ['ironclads', 'steel_artillery'], { military: 0.16, prestige: 0.18 }, 'Steel hulls, quick-firing guns and triple-expansion engines: the pre-dreadnought fleets that police empire.'),
+  quick_firing_artillery: T('Quick-Firing Artillery', 'military', 1600, ['steel_artillery', 'machine_tools'], { military: 0.14 }, 'Recoil mechanisms and fixed ammunition let field guns fire like rifles - the French 75 is the emblem.'),
+  // society
+  nationalism: T('Nationalism', 'society', 500, [], { radicals: 0.03, prestige: 0.1, military: 0.04 }, 'The nation as political community: unifying, and explosive in empires.'),
+  political_economy: T('Political Economy', 'society', 500, [], { taxEfficiency: 0.08, trade: 0.05 }, 'Systematic thinking about markets, taxes and growth.'),
+  bureaucracy: T('Modern Bureaucracy', 'society', 600, [], { bureaucracy: 0.15, taxEfficiency: 0.08 }, 'Files, statistics and salaried officials replace patronage.'),
+  public_education: T('Public Education', 'society', 800, ['bureaucracy'], { literacy: 0.25, research: 0.12 }, 'State schools make literacy a mass phenomenon.'),
+  sanitation: T('Sanitation & Medicine', 'society', 900, ['industrial_chemistry'], { growth: 0.25, sol: 0.4 }, 'Clean water and germ theory cut urban death rates.'),
+  urbanization: T('Urbanization', 'society', 700, ['railways'], { industry: 0.06, sol: 0.2, radicals: 0.02 }, 'Cities concentrate labour, demand and discontent.'),
+  banking: T('Modern Banking', 'society', 800, ['political_economy'], { trade: 0.1, construction: 0.12 }, 'Joint-stock banks and credit mobilize savings for industry.'),
+  telegraph: T('Telegraph', 'society', 700, ['steam_engine'], { bureaucracy: 0.1, trade: 0.08, military: 0.05 }, 'News and orders at wire speed, from markets to mobilization.'),
+  socialism: T('Socialism', 'society', 900, ['political_economy', 'urbanization'], { radicals: 0.04, sol: 0.2 }, 'Workers organize around a critique of industrial capitalism.'),
+  suffrage_movement: T('Suffrage Movement', 'society', 1000, ['nationalism', 'public_education'], { radicals: -0.03, literacy: 0.1 }, 'Campaigns widen who counts as a citizen.'),
+  medicine: T('Modern Medicine', 'society', 1400, ['sanitation'], { growth: 0.3, sol: 0.5 }, 'Antisepsis, vaccines and hospitals lengthen lives.'),
+  telephone: T('Telephone', 'society', 1500, ['electricity', 'telegraph'], { prestige: 0.1, bureaucracy: 0.08, trade: 0.06 }, 'Voice over wire links exchanges, ministries and headquarters.'),
+  colonial_administration: T('Colonial Administration', 'society', 900, ['bureaucracy', 'naval_steam'], { colonization: 0.35, bureaucracy: 0.05 }, 'Tropical medicine, surveyors and district officers make formal empire cheaper to run.'),
+};
+
+export const INTEREST_GROUPS = {
+  landowners: { name: 'Landowners & Boyars', desc: 'Great estate owners; in the principalities, the boyar class.' },
+  industrialists: { name: 'Industrialists', desc: 'Factory owners, mine owners and large merchants.' },
+  intelligentsia: { name: 'Intelligentsia', desc: 'Teachers, journalists, students and professionals.' },
+  clergy: { name: 'Clergy', desc: 'Church hierarchy and parish priests.' },
+  military: { name: 'Military', desc: 'Officer corps and military establishment.' },
+  rural_folk: { name: 'Rural Folk', desc: 'Peasants and smallholders.' },
+  trade_unions: { name: 'Trade Unions', desc: 'Organized industrial workers.' },
+  petite_bourgeoisie: { name: 'Petite Bourgeoisie', desc: 'Shopkeepers, artisans and small proprietors.' },
+};
+
+const L = (id, name, effects, igSupport) => ({ id, name, effects, igSupport });
+export const LAW_GROUPS = {
+  governance: { name: 'Governance', laws: [
+    L('absolute_monarchy', 'Absolute Monarchy', { bureaucracy: -0.05, radicals: 0.03 }, { landowners: 2, military: 1, clergy: 1, intelligentsia: -2, trade_unions: -2 }),
+    L('constitutional_monarchy', 'Constitutional Monarchy', { bureaucracy: 0.05, prestige: 0.05 }, { landowners: 1, industrialists: 1, intelligentsia: 1, petite_bourgeoisie: 1, trade_unions: -1 }),
+    L('parliamentary_republic', 'Parliamentary Republic', { bureaucracy: 0.08, radicals: -0.02 }, { intelligentsia: 2, trade_unions: 1, petite_bourgeoisie: 1, landowners: -2, clergy: -1 }),
+    L('presidential_republic', 'Presidential Republic', { military: 0.05, bureaucracy: 0.03 }, { military: 1, industrialists: 1, intelligentsia: 1, landowners: -1 }),
+  ] },
+  voting: { name: 'Voting Rights', laws: [
+    L('no_voting', 'No Voting', { radicals: 0.04 }, { landowners: 2, military: 1, intelligentsia: -2, trade_unions: -2, rural_folk: -1 }),
+    L('landed_voting', 'Landed Voting', { radicals: 0.01 }, { landowners: 2, industrialists: 0, intelligentsia: -1, trade_unions: -2 }),
+    L('census_suffrage', 'Census Suffrage', { bureaucracy: 0.03 }, { industrialists: 2, petite_bourgeoisie: 2, intelligentsia: 1, landowners: -1, trade_unions: -1 }),
+    L('universal_suffrage', 'Universal Suffrage', { radicals: -0.04, bureaucracy: 0.05 }, { trade_unions: 2, rural_folk: 2, intelligentsia: 2, landowners: -2, industrialists: -1 }),
+  ] },
+  economy: { name: 'Economic System', laws: [
+    L('traditionalism', 'Traditionalism', { industry: -0.12, construction: -0.15, agriculture: 0.05 }, { landowners: 2, clergy: 1, industrialists: -2, trade_unions: -1 }),
+    L('interventionism', 'Interventionism', { construction: 0.1, industry: 0.03 }, { industrialists: 1, intelligentsia: 1, petite_bourgeoisie: 1, landowners: -1 }),
+    L('laissez_faire', 'Laissez-Faire', { industry: 0.12, construction: -0.05, radicals: 0.01 }, { industrialists: 2, landowners: 0, trade_unions: -2, rural_folk: -1 }),
+    L('cooperative_ownership', 'Cooperative Ownership', { industry: 0.02, sol: 0.4, radicals: -0.03 }, { trade_unions: 2, rural_folk: 1, industrialists: -2, landowners: -2 }),
+  ] },
+  trade: { name: 'Trade Policy', laws: [
+    L('mercantilism', 'Mercantilism', { trade: -0.12, tariffEfficiency: 0.2 }, { landowners: 1, petite_bourgeoisie: 1, industrialists: -1 }),
+    L('protectionism', 'Protectionism', { trade: -0.04, industry: 0.05, tariffEfficiency: 0.1 }, { industrialists: 1, landowners: 1, rural_folk: 0, intelligentsia: -1 }),
+    L('free_trade', 'Free Trade', { trade: 0.15, industry: 0.04, tariffEfficiency: -0.3 }, { industrialists: 2, intelligentsia: 1, landowners: -1, petite_bourgeoisie: -1 }),
+  ] },
+  labor: { name: 'Labour & Land', laws: [
+    L('serfdom', 'Serfdom', { agriculture: 0.08, industry: -0.1, radicals: 0.05, literacy: -0.1 }, { landowners: 2, rural_folk: -2, intelligentsia: -2, trade_unions: -2 }),
+    L('tenant_farming', 'Tenant Farming', { agriculture: 0.03, radicals: 0.02 }, { landowners: 1, rural_folk: -1, industrialists: 0 }),
+    L('free_labor', 'Free Labour', { industry: 0.06, agriculture: 0.02 }, { industrialists: 1, rural_folk: 1, trade_unions: 1, landowners: -1 }),
+    L('workers_protections', 'Workers Protections', { sol: 0.5, industry: -0.03, radicals: -0.04 }, { trade_unions: 2, rural_folk: 1, intelligentsia: 1, industrialists: -2 }),
+  ] },
+  religion_citizenship: { name: 'Religion & Citizenship', laws: [
+    L('state_religion', 'State Religion', { radicals: 0.02, literacy: -0.03 }, { clergy: 2, landowners: 1, intelligentsia: -2 }),
+    L('tolerated_minorities', 'Tolerated Minorities', { trade: 0.04 }, { clergy: 0, industrialists: 1, intelligentsia: 1, petite_bourgeoisie: 0 }),
+    L('multicultural_citizenship', 'Multicultural Citizenship', { radicals: -0.03, trade: 0.06, literacy: 0.05 }, { intelligentsia: 2, trade_unions: 1, clergy: -2, landowners: -1 }),
+    L('separation_church_state', 'Separation of Church & State', { literacy: 0.1, bureaucracy: 0.04 }, { intelligentsia: 2, industrialists: 1, clergy: -2 }),
+  ] },
+  military_service: { name: 'Military Service', laws: [
+    L('professional_army', 'Professional Army', { military: 0.05 }, { military: 1, landowners: 1, rural_folk: 0 }),
+    L('limited_conscription', 'Limited Conscription', { military: 0.1, radicals: 0.01 }, { military: 2, landowners: 0, rural_folk: -1 }),
+    L('universal_conscription', 'Universal Conscription', { military: 0.18, radicals: 0.03, industry: -0.03 }, { military: 2, intelligentsia: 0, rural_folk: -2, trade_unions: -1 }),
+    L('national_militia', 'National Militia', { military: 0.02, radicals: -0.02 }, { rural_folk: 1, petite_bourgeoisie: 1, military: -1, landowners: -1 }),
+  ] },
+  education: { name: 'Education', laws: [
+    L('no_schools', 'No Public Schools', { literacy: -0.15, research: -0.1 }, { landowners: 1, clergy: 1, intelligentsia: -2 }),
+    L('religious_schools', 'Religious Schools', { literacy: 0.05 }, { clergy: 2, landowners: 0, intelligentsia: -1 }),
+    L('public_schools', 'Public Schools', { literacy: 0.2, research: 0.12 }, { intelligentsia: 2, industrialists: 1, clergy: -1, trade_unions: 1 }),
+    L('compulsory_education', 'Compulsory Education', { literacy: 0.35, research: 0.2, radicals: -0.02 }, { intelligentsia: 2, trade_unions: 2, industrialists: 0, clergy: -2, rural_folk: 0 }),
+  ] },
+  slavery: { name: 'Slavery', laws: [
+    L('slave_trade_allowed', 'Slave Trade Allowed', { agriculture: 0.06, radicals: 0.03, prestige: -0.08 }, { landowners: 2, industrialists: 0, intelligentsia: -2, clergy: -1, trade_unions: -2 }),
+    L('slavery_allowed', 'Slavery Allowed', { agriculture: 0.04, radicals: 0.02 }, { landowners: 2, rural_folk: -1, intelligentsia: -2, trade_unions: -1 }),
+    L('abolition', 'Abolition', { radicals: -0.02, prestige: 0.06, sol: 0.2 }, { landowners: -2, intelligentsia: 2, clergy: 1, trade_unions: 1, rural_folk: 1 }),
+  ] },
+  migration: { name: 'Migration', laws: [
+    L('open_borders', 'Open Borders', { growth: 0.1, trade: 0.04, radicals: 0.01 }, { industrialists: 2, intelligentsia: 1, landowners: 0, trade_unions: -1, rural_folk: -1 }),
+    L('restricted_borders', 'Restricted Borders', {}, { landowners: 1, petite_bourgeoisie: 1, industrialists: -1 }),
+    L('closed_borders', 'Closed Borders', { trade: -0.06, radicals: 0.02 }, { landowners: 1, clergy: 1, industrialists: -2, intelligentsia: -2 }),
+  ] },
+};
+
+export const UNIT_TYPES = {
+  irregular: { name: 'Irregulars', attack: 2, defense: 3, org: 30, cost: 40, upkeep: 0.25, tech: null, frontage: 1 },
+  infantry: { name: 'Line Infantry', attack: 5, defense: 6, org: 55, cost: 90, upkeep: 0.6, tech: null, frontage: 1 },
+  guard: { name: 'Guard Infantry', attack: 8, defense: 8, org: 75, cost: 170, upkeep: 1.1, tech: 'army_professionalism', frontage: 1 },
+  cavalry: { name: 'Cavalry', attack: 7, defense: 4, org: 50, cost: 140, upkeep: 0.9, tech: null, frontage: 1 },
+  hussar: { name: 'Hussars', attack: 6, defense: 3, org: 45, cost: 120, upkeep: 0.8, tech: null, frontage: 1 },
+  artillery: { name: 'Artillery', attack: 9, defense: 5, org: 40, cost: 200, upkeep: 1.2, tech: null, frontage: 1 },
+  engineer: { name: 'Engineers', attack: 3, defense: 6, org: 55, cost: 150, upkeep: 0.9, tech: 'military_staff', frontage: 1 },
+  dragoon: { name: 'Dragoons', attack: 6, defense: 5, org: 52, cost: 150, upkeep: 0.95, tech: null, frontage: 1 },
+  cuirassier: { name: 'Cuirassiers', attack: 9, defense: 5, org: 58, cost: 190, upkeep: 1.15, tech: 'army_professionalism', frontage: 1 },
+  machine_gun_company: { name: 'Machine-Gun Company', attack: 6, defense: 11, org: 48, cost: 260, upkeep: 1.4, tech: 'machine_guns', frontage: 1 },
+};
+
+// ---- Nations ----
+const LAWS = {
+  absolutist: { governance: 'absolute_monarchy', voting: 'no_voting', economy: 'traditionalism', trade: 'protectionism', labor: 'serfdom', religion_citizenship: 'state_religion', military_service: 'limited_conscription', education: 'religious_schools' },
+  boyar: { governance: 'absolute_monarchy', voting: 'landed_voting', economy: 'traditionalism', trade: 'mercantilism', labor: 'tenant_farming', religion_citizenship: 'state_religion', military_service: 'national_militia', education: 'religious_schools' },
+  ottoman: { governance: 'absolute_monarchy', voting: 'no_voting', economy: 'traditionalism', trade: 'mercantilism', labor: 'tenant_farming', religion_citizenship: 'tolerated_minorities', military_service: 'professional_army', education: 'religious_schools' },
+  constitutional: { governance: 'constitutional_monarchy', voting: 'census_suffrage', economy: 'interventionism', trade: 'protectionism', labor: 'free_labor', religion_citizenship: 'tolerated_minorities', military_service: 'limited_conscription', education: 'public_schools' },
+  liberal: { governance: 'constitutional_monarchy', voting: 'census_suffrage', economy: 'laissez_faire', trade: 'free_trade', labor: 'free_labor', religion_citizenship: 'tolerated_minorities', military_service: 'professional_army', education: 'public_schools' },
+  republic: { governance: 'parliamentary_republic', voting: 'census_suffrage', economy: 'laissez_faire', trade: 'free_trade', labor: 'free_labor', religion_citizenship: 'separation_church_state', military_service: 'national_militia', education: 'public_schools' },
+};
+for (const preset of Object.values(LAWS)) {
+  preset.slavery = preset.slavery || 'abolition';
+  preset.migration = preset.migration || 'restricted_borders';
+}
+Object.assign(LAWS, {
+  american: { governance: 'presidential_republic', voting: 'census_suffrage', economy: 'laissez_faire', trade: 'protectionism', labor: 'free_labor', religion_citizenship: 'separation_church_state', military_service: 'national_militia', education: 'public_schools', slavery: 'slavery_allowed', migration: 'open_borders' },
+  latin: { governance: 'presidential_republic', voting: 'census_suffrage', economy: 'interventionism', trade: 'protectionism', labor: 'tenant_farming', religion_citizenship: 'state_religion', military_service: 'limited_conscription', education: 'religious_schools', slavery: 'slavery_allowed', migration: 'restricted_borders' },
+  settler: { governance: 'presidential_republic', voting: 'census_suffrage', economy: 'laissez_faire', trade: 'free_trade', labor: 'free_labor', religion_citizenship: 'tolerated_minorities', military_service: 'national_militia', education: 'public_schools', slavery: 'abolition', migration: 'open_borders' },
+  colonial: { governance: 'constitutional_monarchy', voting: 'no_voting', economy: 'interventionism', trade: 'mercantilism', labor: 'tenant_farming', religion_citizenship: 'tolerated_minorities', military_service: 'professional_army', education: 'religious_schools', slavery: 'slavery_allowed', migration: 'restricted_borders' },
+  asian_empire: { governance: 'absolute_monarchy', voting: 'no_voting', economy: 'traditionalism', trade: 'mercantilism', labor: 'tenant_farming', religion_citizenship: 'state_religion', military_service: 'limited_conscription', education: 'religious_schools', slavery: 'slavery_allowed', migration: 'closed_borders' },
+});
+const IG = {
+  agrarian: { landowners: 34, industrialists: 5, intelligentsia: 8, clergy: 14, military: 10, rural_folk: 18, trade_unions: 1, petite_bourgeoisie: 10 },
+  boyar: { landowners: 40, industrialists: 4, intelligentsia: 9, clergy: 13, military: 6, rural_folk: 18, trade_unions: 1, petite_bourgeoisie: 9 },
+  industrial: { landowners: 16, industrialists: 24, intelligentsia: 12, clergy: 8, military: 8, rural_folk: 12, trade_unions: 8, petite_bourgeoisie: 12 },
+  balanced: { landowners: 22, industrialists: 13, intelligentsia: 11, clergy: 11, military: 10, rural_folk: 16, trade_unions: 4, petite_bourgeoisie: 13 },
+  militaryState: { landowners: 24, industrialists: 10, intelligentsia: 8, clergy: 9, military: 22, rural_folk: 15, trade_unions: 3, petite_bourgeoisie: 9 },
+  planter: { landowners: 38, industrialists: 6, intelligentsia: 7, clergy: 10, military: 10, rural_folk: 16, trade_unions: 1, petite_bourgeoisie: 12 },
+};
+const TECH_TIER = {
+  advanced: ['steam_engine', 'power_loom', 'coke_iron', 'machine_tools', 'railways', 'percussion_rifles', 'army_professionalism', 'naval_steam', 'nationalism', 'political_economy', 'bureaucracy', 'banking', 'telegraph'],
+  industrial: ['steam_engine', 'coke_iron', 'percussion_rifles', 'army_professionalism', 'nationalism', 'political_economy', 'bureaucracy'],
+  developing: ['percussion_rifles', 'nationalism', 'bureaucracy'],
+  traditional: ['nationalism'],
+};
+function N(name, color, capital, leader, govType, briefing, objectives, o = {}) {
+  return {
+    name, color, capital, leader, govType, briefing, objectives,
+    startingLaws: { ...(LAWS[o.laws || 'constitutional']) },
+    igStrength: { ...(IG[o.ig || 'balanced']) },
+    treasury: o.treasury ?? 600, prestige: o.prestige ?? 20,
+    techs: [...(TECH_TIER[o.tech || 'developing'])],
+    taxRate: o.taxRate ?? 0.22, tariffRate: o.tariffRate ?? 0.15, govSpending: o.govSpending ?? 0.5,
+    suzerain: o.suzerain || null, formable: !!o.formable, featured: !!o.featured,
+    playable: o.playable !== false, region: o.region || 'europe',
+  };
+}
+const obj = (id, label, check) => ({ id, label, check });
+
+export const NATIONS = {
+  GBR: N('United Kingdom', '#b03a3a', 'london', 'William IV', 'Constitutional Monarchy',
+    'The workshop of the world: coal, steam, finance and the Royal Navy give Britain unmatched reach, but Ireland festers and reform pressure grows at home. Your challenge is to stay ahead industrially while policing a continent that resents your dominance.',
+    [obj('gbr_industry', 'Hold London, Manchester and Liverpool and reach 60 prestige', (s, n) => ownsAll(s, n, ['london', 'manchester', 'liverpool']) && s.nations[n].prestige >= 60),
+     obj('gbr_ireland', 'Keep Ireland (Dublin and Belfast) in the Union', (s, n) => ownsAll(s, n, ['dublin', 'belfast']))],
+    { laws: 'liberal', ig: 'industrial', tech: 'advanced', treasury: 2600, prestige: 95, taxRate: 0.2, tariffRate: 0.1 }),
+  FRA: N('France', '#3a5fb0', 'paris', 'Louis-Philippe I', 'Constitutional Monarchy',
+    'Rich, populous and restless: the July Monarchy balances bourgeois wealth against legitimist and republican discontent. France can out-produce almost anyone, but every regime since 1789 has fallen to the street or the army.',
+    [obj('fra_rhine', 'Control Strasbourg and Lille (secure the north-east frontier)', (s, n) => ownsAll(s, n, ['strasbourg', 'lille'])),
+     obj('fra_prestige', 'Reach 80 prestige', (s, n) => s.nations[n].prestige >= 80)],
+    { laws: 'constitutional', ig: 'industrial', tech: 'advanced', treasury: 2000, prestige: 85 }),
+  PRU: N('Prussia', '#4a4a55', 'berlin', 'Frederick William III', 'Absolute Monarchy',
+    'A disciplined army-state with Silesian coal, Rhineland industry and a bureaucracy that actually works. Prussia is the obvious core of a future Germany — if Austria, France and the German princes allow it.',
+    [obj('pru_germany', 'Unite Germany (form GER) or control 14 provinces', (s, n) => provCount(s, n) >= 14),
+     obj('pru_ruhr', 'Hold the Ruhr (Essen) and Breslau', (s, n) => ownsAll(s, n, ['essen', 'breslau']))],
+    { laws: 'absolutist', ig: 'militaryState', tech: 'industrial', treasury: 1400, prestige: 70 }),
+  AUS: N('Austrian Empire', '#c8a028', 'vienna', 'Ferdinand I', 'Absolute Monarchy',
+    'A dynastic empire of Germans, Hungarians, Czechs, Poles, Croats, Serbs, Italians and Romanians, held together by the Habsburg court and army. Nationalism is your existential threat; Transylvania, the Banat and Bukovina tie you directly to the Romanian question.',
+    [obj('aus_hold', 'Hold Vienna, Prague, Budapest and Milan', (s, n) => ownsAll(s, n, ['vienna', 'prague', 'budapest', 'milan'])),
+     obj('aus_transylvania', 'Retain Transylvania (Cluj, Brasov, Sibiu)', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'sibiu']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'industrial', treasury: 1500, prestige: 78 }),
+  RUS: N('Russian Empire', '#3f7a4a', 'st_petersburg', 'Nicholas I', 'Absolute Monarchy',
+    'Vast, autocratic and agrarian, Russia projects power from the Baltic to the Caucasus and holds Bessarabia, taken from Moldavia in 1812. Serfdom and distance strangle reform, but sheer manpower makes Russia the arbiter of eastern Europe.',
+    [obj('rus_bessarabia', 'Hold Bessarabia (Chisinau, Balti, Ismail)', (s, n) => ownsAll(s, n, ['chisinau', 'balti', 'ismail'])),
+     obj('rus_blacksea', 'Hold Odessa and Kiev', (s, n) => ownsAll(s, n, ['odessa', 'kiev']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'developing', treasury: 1600, prestige: 80 }),
+  OTT: N('Ottoman Empire', '#2e8b6e', 'istanbul', 'Mahmud II', 'Absolute Monarchy',
+    'The sultan is reforming army and administration while Egypt defies him and Christian subjects look to Russia, Greece and Serbia for liberation. Wallachia, Moldavia and Serbia pay tribute as suzerain states; Dobruja guards your Danube flank.',
+    [obj('ott_danube', 'Hold Istanbul, Ruse and Varna', (s, n) => ownsAll(s, n, ['istanbul', 'ruse', 'varna'])),
+     obj('ott_balkans', 'Retain Sofia, Salonica and Sarajevo', (s, n) => ownsAll(s, n, ['sofia', 'salonica', 'sarajevo']))],
+    { laws: 'ottoman', ig: 'agrarian', tech: 'developing', treasury: 1200, prestige: 55 }),
+  SPA: N('Spain', '#c0392b', 'madrid', 'Isabella II (regency)', 'Constitutional Monarchy',
+    'A once-global empire reduced to a fractious kingdom: Carlists contest the throne, the army makes and breaks governments, and Catalonia industrializes while the interior stagnates.',
+    [obj('spa_hold', 'Hold Madrid, Barcelona and Seville', (s, n) => ownsAll(s, n, ['madrid', 'barcelona', 'seville']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 700, prestige: 40 }),
+  POR: N('Portugal', '#2a7a3a', 'lisbon', 'Maria II', 'Constitutional Monarchy',
+    'A small Atlantic kingdom of wine, cork and colonial memory, dependent on British friendship and vulnerable to Spanish pressure.',
+    [obj('por_hold', 'Hold Lisbon and Porto', (s, n) => ownsAll(s, n, ['lisbon', 'porto']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 500, prestige: 28 }),
+  NLD: N('Netherlands', '#e07b24', 'amsterdam', 'William I', 'Constitutional Monarchy',
+    'Trading wealth, colonial income and superb ports, but Belgium has broken away and the king rules more personally than the constitution suggests.',
+    [obj('nld_trade', 'Hold Amsterdam and Rotterdam', (s, n) => ownsAll(s, n, ['amsterdam', 'rotterdam']))],
+    { laws: 'constitutional', ig: 'industrial', tech: 'industrial', treasury: 900, prestige: 42 }),
+  BEL: N('Belgium', '#222222', 'brussels', 'Leopold I', 'Constitutional Monarchy',
+    'Newly independent in 1830 and already one of Europe\'s densest industrial regions: Liege coal and steel, Ghent and Brussels textiles. Neutrality is guaranteed on paper; industry is your real defence.',
+    [obj('bel_industry', 'Hold Brussels, Antwerp and Liege', (s, n) => ownsAll(s, n, ['brussels', 'antwerp', 'liege']))],
+    { laws: 'liberal', ig: 'industrial', tech: 'industrial', treasury: 800, prestige: 36 }),
+  SWE: N('Sweden-Norway', '#2a5fa8', 'stockholm', 'Charles XIV John', 'Constitutional Monarchy',
+    'Bernadotte\'s Sweden, united with Norway, exports iron and timber and has traded great-power war for neutrality and reform.',
+    [obj('swe_hold', 'Hold Stockholm, Gothenburg and Christiania', (s, n) => ownsAll(s, n, ['stockholm', 'gothenburg', 'christiania']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'industrial', treasury: 700, prestige: 38 }),
+  DEN: N('Denmark', '#a81e2e', 'copenhagen', 'Frederick VI', 'Absolute Monarchy',
+    'A small kingdom with a proud navy and a German problem: Holstein ties Denmark to the German Confederation and to Prussian ambition.',
+    [obj('den_hold', 'Hold Copenhagen and Kiel', (s, n) => ownsAll(s, n, ['copenhagen', 'kiel']))],
+    { laws: 'absolutist', ig: 'balanced', tech: 'developing', treasury: 550, prestige: 30 }),
+  SWI: N('Switzerland', '#d42a2a', 'zurich', 'Federal Diet', 'Republic (cantonal confederation)',
+    'A loose confederation of cantons, mountain passes and watchmakers, neutral by geography and habit. Bern is the nominal seat; real power is cantonal.',
+    [obj('swi_hold', 'Hold Zurich and Geneva', (s, n) => ownsAll(s, n, ['zurich', 'geneva']))],
+    { laws: 'republic', ig: 'balanced', tech: 'industrial', treasury: 600, prestige: 26 }),
+  SAR: N('Sardinia-Piedmont', '#2456a8', 'turin', 'Charles Albert', 'Absolute Monarchy',
+    'The most dynamic Italian state: Piedmontese army, Genoese trade, and a dynasty that may one day lead Italian unification — if Austria can be expelled from Lombardy.',
+    [obj('sar_italy', 'Unite Italy (form ITA) or control Milan', (s, n) => own(s, n, 'milan'))],
+    { laws: 'absolutist', ig: 'balanced', tech: 'developing', treasury: 650, prestige: 32 }),
+  SIC: N('Two Sicilies', '#7a2a6e', 'naples', 'Ferdinand II', 'Absolute Monarchy',
+    'Naples and Sicily: fertile, populous, sulphur-rich and misgoverned, with a Bourbon court fearing liberals more than poverty.',
+    [obj('sic_hold', 'Hold Naples and Palermo', (s, n) => ownsAll(s, n, ['naples', 'palermo']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 600, prestige: 26 }),
+  PAP: N('Papal States', '#e8e0c8', 'rome', 'Gregory XVI', 'Theocracy',
+    'The pope rules central Italy with French and Austrian bayonets never far away. Spiritual authority is global; temporal power is fragile.',
+    [obj('pap_hold', 'Hold Rome and Bologna', (s, n) => ownsAll(s, n, ['rome', 'bologna']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 550, prestige: 34 }),
+  TUS: N('Tuscany', '#8a4a7a', 'florence', 'Leopold II', 'Absolute Monarchy (Habsburg)',
+    'A comparatively well-governed Habsburg grand duchy of wine, silk and art, caught between Austrian influence and Italian nationalism.',
+    [obj('tus_hold', 'Hold Florence', (s, n) => own(s, n, 'florence'))],
+    { laws: 'absolutist', ig: 'balanced', tech: 'developing', treasury: 450, prestige: 22 }),
+  BAV: N('Bavaria', '#4a8ac8', 'munich', 'Ludwig I', 'Constitutional Monarchy',
+    'The largest south-German kingdom, Catholic and particularist, balancing Prussia and Austria while building Munich into a capital of art.',
+    [obj('bav_hold', 'Hold Munich and Nuremberg', (s, n) => ownsAll(s, n, ['munich', 'nuremberg']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 600, prestige: 30 }),
+  SAX: N('Saxony', '#3a7a3a', 'dresden', 'Frederick Augustus II', 'Constitutional Monarchy',
+    'Densely industrial Saxony, squeezed between Prussia and Austria, lives by textiles, porcelain and careful diplomacy.',
+    [obj('sax_hold', 'Hold Dresden and Leipzig', (s, n) => ownsAll(s, n, ['dresden', 'leipzig']))],
+    { laws: 'constitutional', ig: 'industrial', tech: 'industrial', treasury: 600, prestige: 28 }),
+  HAN: N('Hanover', '#b08a2a', 'hanover', 'Ernest Augustus I', 'Constitutional Monarchy',
+    'A north-German kingdom tied by dynasty to Britain until 1837, with Hamburg trade at its edge and Prussia at its border.',
+    [obj('han_hold', 'Hold Hanover and Hamburg', (s, n) => ownsAll(s, n, ['hanover', 'hamburg']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 550, prestige: 26 }),
+  WUR: N('Wurttemberg', '#6e3a2a', 'stuttgart', 'William I', 'Constitutional Monarchy',
+    'A liberal-leaning south-German kingdom of wine, small farms and growing workshops around Stuttgart.',
+    [obj('wur_hold', 'Hold Stuttgart', (s, n) => own(s, n, 'stuttgart'))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 450, prestige: 22 }),
+  GRE: N('Greece', '#2a6ec8', 'athens', 'Otto I', 'Absolute Monarchy',
+    'Independent since 1830 under a Bavarian king, Greece dreams of redeeming Greeks still under Ottoman rule in Thessaly, Epirus, Macedonia and Crete — the Megali Idea in embryo.',
+    [obj('gre_expand', 'Control Salonica or Skopje (redeem Ottoman Greeks)', (s, n) => ownsAny(s, n, ['salonica', 'skopje'])),
+     obj('gre_hold', 'Hold Athens and Patras', (s, n) => ownsAll(s, n, ['athens', 'patras']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 400, prestige: 24 }),
+  SRB: N('Serbia', '#a83a3a', 'belgrade', 'Milos Obrenovic', 'Principality (Ottoman suzerainty)',
+    'An autonomous principality under Ottoman suzerainty, born of peasant revolts against the Janissaries. Belgrade still hosts an Ottoman garrison; Nis and the south remain Ottoman.',
+    [obj('srb_nis', 'Control Nis', (s, n) => own(s, n, 'nis')),
+     obj('srb_hold', 'Hold Belgrade and Kragujevac', (s, n) => ownsAll(s, n, ['belgrade', 'kragujevac']))],
+    { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 350, prestige: 18, suzerain: 'OTT' }),
+  MNE: N('Montenegro', '#5a3a2a', 'cetinje', 'Petar II Petrovic-Njegos', 'Prince-Bishopric',
+    'A mountain theocracy of clans that the Ottomans never fully subdued. Small, poor and fiercely independent in practice.',
+    [obj('mne_hold', 'Hold Cetinje', (s, n) => own(s, n, 'cetinje'))],
+    { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 200, prestige: 14 }),
+  WAL: N('Wallachia', '#2a6e9e', 'bucharest', 'Alexandru Ghica', 'Principality (Ottoman suzerainty)',
+    'Featured start. Wallachia (Tara Romaneasca, "the Romanian Land") is a grain-rich Danubian principality under Ottoman suzerainty and Russian "protection": tribute flows to Istanbul, boyars dominate the land, and peasants owe labour dues. Your path runs through reform, union with Moldavia, independence, and eventually Transylvania, Bessarabia and Dobruja. Pronunciation: Bucharest = boo-koo-RESHT; boyar = boy-YAR.',
+    [obj('wal_union', 'Unite with Moldavia: control Bucharest and Iasi', (s, n) => ownsAll(s, n, ['bucharest', 'iasi'])),
+     obj('wal_danube', 'Hold the Danube ports Braila and Giurgiu', (s, n) => ownsAll(s, n, ['braila', 'giurgiu'])),
+     obj('wal_oil', 'Develop Ploiesti oil (research Oil Drilling)', (s, n) => own(s, n, 'ploiesti') && s.nations[n].techs.includes('oil_drilling'))],
+    { laws: 'boyar', ig: 'boyar', tech: 'traditional', treasury: 380, prestige: 16, suzerain: 'OTT', featured: true, taxRate: 0.24, tariffRate: 0.12 }),
+  MOL: N('Moldavia', '#9e2a2a', 'iasi', 'Mihail Sturdza', 'Principality (Ottoman suzerainty)',
+    'Featured start. Moldavia, Stephen the Great\'s old principality, lost Bukovina to Austria (1775) and Bessarabia to Russia (1812), and pays tribute to Istanbul while Russian consuls watch Iasi. Wine, grain and timber fund a boyar state; union with Wallachia is the great project of the generation. Pronunciation: Iasi = YASH; Stephen = Stefan cel Mare, shteh-FAHN chel MAH-reh.',
+    [obj('mol_union', 'Unite with Wallachia: control Iasi and Bucharest', (s, n) => ownsAll(s, n, ['iasi', 'bucharest'])),
+     obj('mol_galati', 'Hold Galati, the Danube port', (s, n) => own(s, n, 'galati')),
+     obj('mol_bessarabia', 'Recover Bessarabia (Chisinau)', (s, n) => own(s, n, 'chisinau'))],
+    { laws: 'boyar', ig: 'boyar', tech: 'traditional', treasury: 340, prestige: 15, suzerain: 'OTT', featured: true, taxRate: 0.24, tariffRate: 0.12 }),
+  EGY: N('Egypt', '#c8a83a', 'cairo', 'Muhammad Ali', 'Pashalik (nominal Ottoman suzerainty)',
+    'Muhammad Ali has built a modern army, cotton economy and state factories, and recently humiliated the sultan in Syria. Egypt is Ottoman in name and a great power in ambition.',
+    [obj('egy_hold', 'Hold Cairo and Alexandria', (s, n) => ownsAll(s, n, ['cairo', 'alexandria']))],
+    { laws: 'ottoman', ig: 'militaryState', tech: 'developing', treasury: 900, prestige: 44, suzerain: 'OTT' }),
+  // ---- Americas ----
+  USA: N('United States', '#3a4a8a', 'washington', 'Andrew Jackson', 'Presidential Republic',
+    'A young republic of 15 million, stretching from Maine to the Mississippi, with slavery entrenched in the South, cotton king, and settlers pouring west. Immigration, railroads and free land promise explosive growth - if the slavery question does not tear the Union apart first.',
+    [obj('usa_west', 'Reach the Pacific: control San Francisco and Los Angeles', (s, n) => ownsAll(s, n, ['san_francisco', 'los_angeles'])),
+     obj('usa_union', 'Hold Washington, New York and New Orleans', (s, n) => ownsAll(s, n, ['washington', 'new_york', 'new_orleans'])),
+     obj('usa_prestige', 'Reach 75 prestige', (s, n) => s.nations[n].prestige >= 75)],
+    { laws: 'american', ig: 'industrial', tech: 'industrial', treasury: 1800, prestige: 55, taxRate: 0.12, tariffRate: 0.25, govSpending: 0.35, region: 'americas' }),
+  MEX: N('Mexico', '#2a7a4a', 'mexico_city', 'Antonio Lopez de Santa Anna', 'Presidential Republic',
+    'Fifteen years after independence, Mexico claims Texas, California and New Mexico but barely governs them. Santa Anna\'s centralism, an empty treasury and American settlers on the northern frontier threaten a vast, fragile republic.',
+    [obj('mex_north', 'Hold Texas and California (Houston and San Francisco)', (s, n) => ownsAll(s, n, ['houston', 'san_francisco'])),
+     obj('mex_capital', 'Hold Mexico City and Veracruz', (s, n) => ownsAll(s, n, ['mexico_city', 'veracruz']))],
+    { laws: 'latin', ig: 'agrarian', tech: 'developing', treasury: 600, prestige: 30, region: 'americas' }),
+  TEX: N('Republic of Texas', '#c8a83a', 'houston', 'Sam Houston', 'Presidential Republic',
+    'Independent since San Jacinto in 1836, Texas is a slaveholding cotton frontier republic recognized by Washington but not by Mexico. Annexation to the United States, or survival alone, is the question of the decade.',
+    [obj('tex_hold', 'Hold Houston, Austin and Dallas', (s, n) => ownsAll(s, n, ['houston', 'austin', 'dallas']))],
+    { laws: 'american', ig: 'planter', tech: 'developing', treasury: 250, prestige: 16, taxRate: 0.1, tariffRate: 0.2, govSpending: 0.35, region: 'americas' }),
+  BRA: N('Empire of Brazil', '#2a8a5a', 'rio', 'Pedro II (regency)', 'Constitutional Monarchy',
+    'The largest state in South America, a slave empire exporting coffee and sugar under a boy-emperor and fractious regents. Provincial revolts, British pressure against the slave trade, and the Plata rivalry define the reign ahead.',
+    [obj('bra_coffee', 'Hold Rio, Sao Paulo and Salvador', (s, n) => ownsAll(s, n, ['rio', 'sao_paulo', 'salvador'])),
+     obj('bra_amazon', 'Hold Belem and Manaus (the Amazon)', (s, n) => ownsAll(s, n, ['belem', 'manaus']))],
+    { laws: 'constitutional', ig: 'planter', tech: 'developing', treasury: 900, prestige: 35, govSpending: 0.65, region: 'americas' }),
+  ARG: N('Argentine Confederation', '#6ab0d8', 'buenos_aires', 'Juan Manuel de Rosas', 'Confederation (caudillo rule)',
+    'Rosas dominates the pampas provinces from Buenos Aires, controlling customs and cattle wealth. European immigration and wool exports could transform Argentina - once caudillo politics allows a real state.',
+    [obj('arg_plata', 'Hold Buenos Aires and Cordoba', (s, n) => ownsAll(s, n, ['buenos_aires', 'cordoba'])),
+     obj('arg_pop', 'Reach 2.5 million population through immigration', (s, n) => Object.values(s.provinces).filter((p) => p.owner === n).reduce((a, p) => a + p.pop, 0) >= 2500)],
+    { laws: 'settler', ig: 'agrarian', tech: 'developing', treasury: 600, prestige: 28, region: 'americas' }),
+  CHL: N('Chile', '#a83a4a', 'santiago', 'Jose Joaquin Prieto', 'Presidential Republic',
+    'The most stable republic in Spanish America: wheat, copper and a disciplined army under a conservative constitution. The Peru-Bolivian Confederation to the north looks like a threat and an opportunity.',
+    [obj('chl_hold', 'Hold Santiago and Valparaiso', (s, n) => ownsAll(s, n, ['santiago', 'valparaiso'])),
+     obj('chl_north', 'Control Antofagasta (the nitrate coast)', (s, n) => own(s, n, 'antofagasta'))],
+    { laws: 'latin', ig: 'balanced', tech: 'developing', treasury: 550, prestige: 27, region: 'americas' }),
+  PER: N('Peru', '#c84a4a', 'lima', 'Luis Jose de Orbegoso', 'Presidential Republic',
+    'Silver, coastal cotton and the memory of viceregal grandeur. Santa Cruz has just bound Peru to Bolivia in confederation; Chile and Argentina are mobilizing against it.',
+    [obj('per_hold', 'Hold Lima and Arequipa', (s, n) => ownsAll(s, n, ['lima', 'arequipa']))],
+    { laws: 'latin', ig: 'agrarian', tech: 'developing', treasury: 500, prestige: 26, region: 'americas' }),
+  BOL: N('Bolivia', '#8a6a2a', 'la_paz', 'Andres de Santa Cruz', 'Presidential Republic',
+    'Landlocked in spirit if not yet in fact, Bolivia holds Potosi silver and a Pacific coast at Antofagasta. Santa Cruz\'s confederation with Peru is the boldest project in the Andes.',
+    [obj('bol_coast', 'Hold La Paz, Potosi and Antofagasta', (s, n) => ownsAll(s, n, ['la_paz', 'potosi', 'antofagasta']))],
+    { laws: 'latin', ig: 'agrarian', tech: 'traditional', treasury: 420, prestige: 22, region: 'americas' }),
+  PRY: N('Paraguay', '#4a8a6a', 'asuncion', 'Jose Gaspar Rodriguez de Francia', 'Dictatorship',
+    'Francia\'s hermit republic: state monopolies, no foreign trade, a Guarani peasantry and a growing army. Isolation preserves independence - at a price.',
+    [obj('pry_hold', 'Hold Asuncion', (s, n) => own(s, n, 'asuncion'))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 380, prestige: 18, region: 'americas' }),
+  URY: N('Uruguay', '#5a9ec8', 'montevideo', 'Manuel Oribe', 'Presidential Republic',
+    'The buffer state between Argentina and Brazil, rich in cattle and divided between Blancos and Colorados. Montevideo\'s port is the prize every caudillo covets.',
+    [obj('ury_hold', 'Hold Montevideo', (s, n) => own(s, n, 'montevideo'))],
+    { laws: 'latin', ig: 'agrarian', tech: 'developing', treasury: 320, prestige: 18, region: 'americas' }),
+  COL: N('New Granada', '#d8b83a', 'bogota', 'Francisco de Paula Santander', 'Presidential Republic',
+    'Bolivar\'s Gran Colombia has split into New Granada, Venezuela and Ecuador. Coffee, gold and the Panama isthmus give Bogota leverage far beyond its army.',
+    [obj('col_panama', 'Hold Bogota and Panama', (s, n) => ownsAll(s, n, ['bogota', 'panama']))],
+    { laws: 'latin', ig: 'balanced', tech: 'developing', treasury: 480, prestige: 24, region: 'americas' }),
+  VEN: N('Venezuela', '#7a3a6e', 'caracas', 'Jose Maria Vargas', 'Presidential Republic',
+    'Cacao, coffee and cattle llanos under the shadow of Paez and the independence generation. Oil under Lake Maracaibo is still a curiosity.',
+    [obj('ven_hold', 'Hold Caracas', (s, n) => own(s, n, 'caracas'))],
+    { laws: 'latin', ig: 'agrarian', tech: 'developing', treasury: 400, prestige: 21, region: 'americas' }),
+  ECU: N('Ecuador', '#3a7ab0', 'quito', 'Vicente Rocafuerte', 'Presidential Republic',
+    'An Andean republic of highland haciendas and coastal cacao, born from Gran Colombia\'s collapse and watched by Peru.',
+    [obj('ecu_hold', 'Hold Quito', (s, n) => own(s, n, 'quito'))],
+    { laws: 'latin', ig: 'agrarian', tech: 'traditional', treasury: 340, prestige: 18, region: 'americas' }),
+  CAM: N('Central America', '#4a9e8a', 'guatemala', 'Francisco Morazan', 'Federal Republic',
+    'Morazan\'s liberal federation of Guatemala, Honduras, El Salvador, Nicaragua and Costa Rica is fraying under conservative and provincial pressure. A trans-isthmian canal is the dream that could fund it.',
+    [obj('cam_hold', 'Hold Guatemala City', (s, n) => own(s, n, 'guatemala'))],
+    { laws: 'republic', ig: 'balanced', tech: 'traditional', treasury: 300, prestige: 17, region: 'americas' }),
+  CAN: N('British North America', '#a83a3a', 'toronto', 'Lord Gosford (Governor General)', 'Colonial (British suzerainty)',
+    'Upper and Lower Canada, the Maritimes and Hudson\'s Bay territories: French habitants, Loyalist settlers and fur traders under London\'s rule. Responsible government, rebellion and eventual confederation lie ahead.',
+    [obj('can_hold', 'Hold Toronto, Montreal and Halifax', (s, n) => ownsAll(s, n, ['toronto', 'montreal', 'halifax'])),
+     obj('can_west', 'Hold Winnipeg and Vancouver (span the continent)', (s, n) => ownsAll(s, n, ['winnipeg', 'vancouver']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'industrial', treasury: 700, prestige: 30, suzerain: 'GBR', region: 'americas' }),
+  HAI: N('Haiti', '#2a3a8a', 'port_au_prince', 'Jean-Pierre Boyer', 'Presidential Republic',
+    'The black republic born of slave revolution still pays France an indemnity for recognition and rules all of Hispaniola. Sugar has collapsed; smallholder coffee sustains a proud, isolated state.',
+    [obj('hai_hold', 'Hold Port-au-Prince', (s, n) => own(s, n, 'port_au_prince'))],
+    { laws: 'latin', ig: 'agrarian', tech: 'traditional', treasury: 280, prestige: 20, region: 'americas' }),
+  CSA: N('Confederate States', '#8a8a7a', 'richmond', 'Jefferson Davis', 'Confederation (slaveholding republic)',
+    'A confederacy of seceded slave states, formed to protect slavery and states\' rights against the Union. Cotton diplomacy and defensive war are its hopes; emancipation is its nightmare.',
+    [obj('csa_hold', 'Hold Richmond, Atlanta and New Orleans', (s, n) => ownsAll(s, n, ['richmond', 'atlanta', 'new_orleans']))],
+    { laws: 'american', ig: 'planter', tech: 'developing', treasury: 500, prestige: 25, formable: true, region: 'americas' }),
+  // ---- Asia ----
+  QIN: N('Qing China', '#d8b83a', 'beijing', 'Daoguang Emperor', 'Absolute Monarchy (empire)',
+    'Four hundred million people, the world\'s largest economy, and a Manchu dynasty ruling through Confucian bureaucracy. Opium imports, silver drain, population pressure and British gunboats at Canton threaten a crisis the court barely understands.',
+    [obj('qin_hold', 'Hold Beijing, Nanjing and Guangzhou', (s, n) => ownsAll(s, n, ['beijing', 'nanjing', 'guangzhou'])),
+     obj('qin_coast', 'Hold Shanghai and Hong Kong', (s, n) => ownsAll(s, n, ['shanghai', 'hong_kong']))],
+    { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 3000, prestige: 70, taxRate: 0.15, tariffRate: 0.08, govSpending: 0.5, region: 'asia' }),
+  JPN: N('Tokugawa Japan', '#b03a5a', 'tokyo', 'Tokugawa Ienari (shogun)', 'Shogunate (feudal)',
+    'Thirty million people in a closed, urbanized, literate society under the Tokugawa shogunate. Dutch learning seeps through Nagasaki; famine and samurai debt corrode the old order. When the black ships come, Japan must adapt or fall.',
+    [obj('jpn_hold', 'Hold Edo, Kyoto and Osaka', (s, n) => ownsAll(s, n, ['tokyo', 'kyoto', 'osaka'])),
+     obj('jpn_modern', 'Research Steam Engine', (s, n) => s.nations[n].techs.includes('steam_engine'))],
+    { laws: 'asian_empire', ig: 'militaryState', tech: 'traditional', treasury: 1200, prestige: 42, taxRate: 0.2, tariffRate: 0.05, govSpending: 0.45, region: 'asia' }),
+  IND: N('British India', '#c85a3a', 'calcutta', 'Lord Auckland (Governor-General)', 'Colonial (East India Company)',
+    'The East India Company rules Bengal, Madras and Bombay directly and dominates the rest through subsidiary alliances. Land revenue and opium finance the largest army in Asia; sepoy discontent simmers beneath.',
+    [obj('ind_hold', 'Hold Calcutta, Bombay and Madras', (s, n) => ownsAll(s, n, ['calcutta', 'bombay', 'madras'])),
+     obj('ind_punjab', 'Control Lahore (the Punjab)', (s, n) => own(s, n, 'lahore'))],
+    { laws: 'colonial', ig: 'balanced', tech: 'industrial', treasury: 2000, prestige: 52, govSpending: 0.72, suzerain: 'GBR', region: 'asia' }),
+  PRI: N('Indian Princely States', '#d88a3a', 'hyderabad', 'Princely rulers', 'Princely states (British paramountcy)',
+    'Hyderabad, Mysore, Awadh, Sindh and Ranjit Singh\'s Sikh Empire: an aggregate of courts that keep their thrones by British sufferance. Annexation by lapse or war is the standing threat.',
+    [obj('pri_hold', 'Hold Hyderabad, Lucknow and Lahore', (s, n) => ownsAll(s, n, ['hyderabad', 'lucknow', 'lahore']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 900, prestige: 30, suzerain: 'IND', region: 'asia' }),
+  SIA: N('Siam', '#a83a6e', 'bangkok', 'Rama III', 'Absolute Monarchy',
+    'A Buddhist kingdom trading rice and teak, balancing British Burma against French Vietnam. Diplomacy and timely reform are Siam\'s survival strategy.',
+    [obj('sia_hold', 'Hold Bangkok', (s, n) => own(s, n, 'bangkok'))],
+    { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 600, prestige: 28, region: 'asia' }),
+  IRN: N('Persia', '#2a9e7a', 'tehran', 'Mohammad Shah Qajar', 'Absolute Monarchy',
+    'Qajar Persia, shorn of the Caucasus by Russia and pressed by British India, dreams of Herat while selling offices to pay the court. Reformers and ulama pull opposite ways.',
+    [obj('irn_hold', 'Hold Tehran and Isfahan', (s, n) => ownsAll(s, n, ['tehran', 'isfahan'])),
+     obj('irn_herat', 'Control Herat', (s, n) => own(s, n, 'herat'))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 700, prestige: 32, region: 'asia' }),
+  AFG: N('Afghanistan', '#6e7a3a', 'kabul', 'Dost Mohammad Khan', 'Emirate',
+    'Dost Mohammad is reuniting the Afghan emirates while Britain and Russia watch the passes. Whoever holds Kabul holds the road to India - and its graveyard of armies.',
+    [obj('afg_hold', 'Hold Kabul, Herat and Kandahar', (s, n) => ownsAll(s, n, ['kabul', 'herat', 'kandahar']))],
+    { laws: 'absolutist', ig: 'militaryState', tech: 'traditional', treasury: 350, prestige: 22, region: 'asia' }),
+  KOR: N('Joseon Korea', '#4a6ec8', 'seoul', 'Heonjong (regency)', 'Absolute Monarchy',
+    'A Confucian kingdom in China\'s tributary order, closed to Westerners and governed through regent clans. Japan, Russia and China will all reach for the peninsula.',
+    [obj('kor_hold', 'Hold Seoul', (s, n) => own(s, n, 'seoul'))],
+    { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 500, prestige: 26, region: 'asia' }),
+  VIE: N('Vietnam', '#c8a83a', 'hanoi', 'Minh Mang', 'Absolute Monarchy (empire)',
+    'The Nguyen empire unifies Tonkin, Annam and Cochinchina under a Confucian court hostile to Christian missions. French gunboats are the gathering storm.',
+    [obj('vie_hold', 'Hold Hanoi and Saigon', (s, n) => ownsAll(s, n, ['hanoi', 'saigon']))],
+    { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 550, prestige: 27, region: 'asia' }),
+  BUR: N('Burma', '#8a5a2a', 'rangoon', 'Tharawaddy Min', 'Absolute Monarchy',
+    'The Konbaung kingdom, shorn of Arakan and Tenasserim by Britain in 1826, exports teak and rice from Rangoon and watches the Company frontier.',
+    [obj('bur_hold', 'Hold Rangoon', (s, n) => own(s, n, 'rangoon'))],
+    { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 450, prestige: 24, region: 'asia' }),
+  TPG: N('Taiping Heavenly Kingdom', '#d84a3a', 'nanjing', 'Hong Xiuquan', 'Theocratic kingdom',
+    'Hong Xiuquan\'s God-worshipping rebels proclaim a Heavenly Kingdom of Great Peace: land reform, equality of the sexes, and war on the Manchu Qing. Nanjing is their New Jerusalem.',
+    [obj('tpg_hold', 'Hold Nanjing and Wuhan', (s, n) => ownsAll(s, n, ['nanjing', 'wuhan']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 400, prestige: 25, formable: true, region: 'asia' }),
+  // ---- Africa / Middle East ----
+  ETH: N('Ethiopia', '#3a9e4a', 'gondar', 'Sahle Dengel (nominal emperor)', 'Empire (Era of the Princes)',
+    'An ancient Christian empire fragmented among regional princes, with Gondar\'s emperors reigning in name. Coffee, gold and highland armies await a unifier; Egypt and European colonizers circle the coast.',
+    [obj('eth_hold', 'Hold Gondar and Harar', (s, n) => ownsAll(s, n, ['gondar', 'harar']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 400, prestige: 26, region: 'africa' }),
+  ZUL: N('Zulu Kingdom', '#5a3a1a', 'zululand', 'Dingane', 'Kingdom (age-regiments)',
+    'Shaka\'s military kingdom under Dingane, its regiments still the most feared infantry in southern Africa. Boer trekkers and British traders press its borders.',
+    [obj('zul_hold', 'Hold Zululand', (s, n) => own(s, n, 'zululand'))],
+    { laws: 'absolutist', ig: 'militaryState', tech: 'traditional', treasury: 250, prestige: 20, region: 'africa' }),
+  TRV: N('Boer Republics', '#7a8a3a', 'pretoria', 'Boer commandants', 'Republics (trekker aggregate)',
+    'Note: the Transvaal and Orange Free State coalesce in the 1850s; in 1836 Boer trekkers fleeing British abolition are founding Natalia and interior republics. This aggregate represents them from the start. Diamonds and gold lie under their farms.',
+    [obj('trv_hold', 'Hold Pretoria and Bloemfontein', (s, n) => ownsAll(s, n, ['pretoria', 'bloemfontein'])),
+     obj('trv_gold', 'Control Kimberley (the diamond fields)', (s, n) => own(s, n, 'kimberley'))],
+    { laws: 'settler', ig: 'agrarian', tech: 'traditional', treasury: 300, prestige: 18, region: 'africa' }),
+  MOR: N('Morocco', '#a83a3a', 'fez', 'Abd al-Rahman', 'Sultanate',
+    'The Sharifian sultanate balances French Algeria, Spanish presidios and British trade, aiding Abd al-Qadir across the border while guarding its own independence.',
+    [obj('mor_hold', 'Hold Fez and Marrakech', (s, n) => ownsAll(s, n, ['fez', 'marrakech']))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 500, prestige: 28, region: 'africa' }),
+  SOK: N('Sokoto Caliphate', '#2a6e5a', 'sokoto_city', 'Muhammed Bello', 'Caliphate',
+    'West Africa\'s largest state: a jihad-born caliphate of Hausa emirates taxing savanna trade to the Sahara, with Kano\'s dyers and Sokoto\'s scholars as its glory.',
+    [obj('sok_hold', 'Hold Sokoto and Kano', (s, n) => ownsAll(s, n, ['sokoto_city', 'kano']))],
+    { laws: 'ottoman', ig: 'agrarian', tech: 'traditional', treasury: 550, prestige: 30, region: 'africa' }),
+  LBR: N('Liberia', '#3a5a9e', 'monrovia', 'ACS governors', 'Republic (settler)',
+    'A republic of freed American slaves on the West African coast, sponsored by the American Colonization Society and ruling indigenous peoples it barely knows.',
+    [obj('lbr_hold', 'Hold Monrovia', (s, n) => own(s, n, 'monrovia'))],
+    { laws: 'american', ig: 'balanced', tech: 'developing', treasury: 220, prestige: 16, region: 'africa' }),
+  MAD: N('Madagascar', '#9e3a5a', 'antananarivo', 'Ranavalona I', 'Kingdom (Merina)',
+    'Ranavalona\'s Merina kingdom dominates the highlands and expels missionaries, defying French designs on the island with isolation and forced labour.',
+    [obj('mad_hold', 'Hold Antananarivo', (s, n) => own(s, n, 'antananarivo'))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 380, prestige: 22, region: 'africa' }),
+  MAH: N('Mahdist Sudan', '#e8e0d0', 'khartoum', 'Muhammad Ahmad (the Mahdi)', 'Theocratic state',
+    'The Mahdi\'s Ansar rise against Egyptian taxation and foreign rule, proclaiming a purified Islamic state on the Nile. Khartoum is their prize.',
+    [obj('mah_hold', 'Hold Khartoum', (s, n) => own(s, n, 'khartoum'))],
+    { laws: 'absolutist', ig: 'militaryState', tech: 'traditional', treasury: 300, prestige: 22, formable: true, region: 'africa' }),
+  UNC: N('Uncolonized Lands', '#9a9484', 'kinshasa', '—', 'Native states (aggregate)',
+    'Not a single state: the kingdoms, chiefdoms and peoples of the interior - Congo basin, East Africa, the Great Plains, Patagonia and beyond - not yet colonized by any empire. Their lands can be colonized, at a cost in money, time and native resistance.',
+    [obj('unc_hold', 'Hold Kinshasa', (s, n) => own(s, n, 'kinshasa'))],
+    { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 100, prestige: 0, playable: false, taxRate: 0.08, tariffRate: 0.05, govSpending: 0.2, region: 'africa' }),
+  // Formables (not alive in 1836; created via sim.formNation)
+  ROM: N('Romania', '#2456c8', 'bucharest', '—', 'United Principalities / Kingdom',
+    'The united Romanian state: Wallachia and Moldavia joined, with Transylvania, Bessarabia and Dobruja as the irredenta. Independence from Ottoman suzerainty, a constitution, oil at Ploiesti and a Black Sea port at Constanta are the milestones.',
+    [obj('rom_greater', 'Greater Romania: control Bucharest, Iasi, Cluj and Chisinau', (s, n) => ownsAll(s, n, ['bucharest', 'iasi', 'cluj', 'chisinau'])),
+     obj('rom_sea', 'Hold Constanta (Black Sea outlet)', (s, n) => own(s, n, 'constanta')),
+     obj('rom_transylvania', 'Control Cluj, Brasov and Timisoara', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'timisoara']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 700, prestige: 30, formable: true, featured: true }),
+  GER: N('Germany', '#333340', 'berlin', '—', 'Empire',
+    'A united Germany under Prussian leadership: Ruhr coal, Silesian steel and a general staff. France and Austria will not accept it quietly.',
+    [obj('ger_hold', 'Hold Berlin, Munich, Dresden and Hanover', (s, n) => ownsAll(s, n, ['berlin', 'munich', 'dresden', 'hanover']))],
+    { laws: 'constitutional', ig: 'militaryState', tech: 'industrial', treasury: 1600, prestige: 70, formable: true }),
+  ITA: N('Italy', '#2a8a4a', 'rome', '—', 'Kingdom',
+    'A united Italy from Piedmont to Sicily, with Rome as capital and Austria expelled from Lombardy-Venetia as the unfinished business.',
+    [obj('ita_hold', 'Hold Rome, Turin, Milan and Naples', (s, n) => ownsAll(s, n, ['rome', 'turin', 'milan', 'naples']))],
+    { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 1100, prestige: 45, formable: true }),
+};
+
+// ---- Generals (pool; later-era names included for long games) ----
+const G = (name, nation, attack, defense, trait, nations) => ({ name, nation, attack, defense, trait, nations: nations || [nation] });
+export const GENERALS = {
+  wellington: G('Duke of Wellington', 'GBR', 4, 6, 'Defensive master'),
+  napier: G('Charles Napier', 'GBR', 5, 3, 'Aggressive'),
+  raglan: G('Lord Raglan', 'GBR', 2, 3, 'Cautious'),
+  soult: G('Marshal Soult', 'FRA', 4, 4, 'Organizer'),
+  bugeaud: G('Thomas Bugeaud', 'FRA', 5, 4, 'Colonial warfare'),
+  macmahon: G('Patrice de MacMahon', 'FRA', 4, 3, 'Brave'),
+  bazaine: G('Francois Bazaine', 'FRA', 2, 4, 'Entrencher'),
+  wrangel: G('Friedrich von Wrangel', 'PRU', 4, 3, 'Cavalryman'),
+  moltke: G('Helmuth von Moltke', 'PRU', 6, 5, 'Strategist', ['PRU', 'GER']),
+  roon: G('Albrecht von Roon', 'PRU', 3, 4, 'Reformer', ['PRU', 'GER']),
+  radetzky: G('Joseph Radetzky', 'AUS', 5, 5, 'Old soldier'),
+  haynau: G('Julius von Haynau', 'AUS', 4, 2, 'Ruthless'),
+  benedek: G('Ludwig von Benedek', 'AUS', 3, 3, 'Unlucky'),
+  paskevich: G('Ivan Paskevich', 'RUS', 4, 4, 'Siege specialist'),
+  gorchakov: G('Mikhail Gorchakov', 'RUS', 3, 4, 'Cautious'),
+  totleben: G('Eduard Totleben', 'RUS', 2, 6, 'Fortification engineer'),
+  skobelev: G('Mikhail Skobelev', 'RUS', 6, 3, 'White General'),
+  omar_pasha: G('Omar Pasha', 'OTT', 5, 4, 'Reformer'),
+  osman_pasha: G('Osman Pasha', 'OTT', 3, 6, 'Lion of Plevna'),
+  espartero: G('Baldomero Espartero', 'SPA', 4, 3, 'Political general'),
+  narvaez: G('Ramon Narvaez', 'SPA', 3, 3, 'Iron hand'),
+  la_marmora: G('Alfonso La Marmora', 'SAR', 3, 4, 'Organizer', ['SAR', 'ITA']),
+  garibaldi: G('Giuseppe Garibaldi', 'SAR', 6, 2, 'Guerrilla hero', ['SAR', 'ITA', 'SIC', 'PAP']),
+  ibrahim_pasha: G('Ibrahim Pasha', 'EGY', 5, 4, 'Modernizer'),
+  bernadotte: G('Charles XIV John', 'SWE', 4, 4, 'Former marshal'),
+  kolokotronis: G('Theodoros Kolokotronis', 'GRE', 4, 4, 'Mountain fighter'),
+  magheru: G('Gheorghe Magheru', 'WAL', 4, 4, '1848 revolutionary', ['WAL', 'ROM']),
+  florescu: G('Ioan Emanoil Florescu', 'WAL', 3, 4, 'Army organizer', ['WAL', 'ROM']),
+  carol_i: G('Carol I', 'ROM', 4, 5, 'Soldier-king', ['ROM', 'WAL', 'MOL']),
+  averescu: G('Alexandru Averescu', 'ROM', 5, 4, 'Maneuverist', ['ROM']),
+  prezan: G('Constantin Prezan', 'ROM', 3, 5, 'Staff chief', ['ROM']),
+  grigorescu: G('Eremia Grigorescu', 'ROM', 4, 6, 'Defender of Marasesti', ['ROM']),
+  culcer: G('Ioan Culcer', 'ROM', 3, 3, 'Steady', ['ROM']),
+  leopold_bel: G('Leopold I', 'BEL', 2, 4, 'Diplomat-king'),
+  chazal: G('Pierre Chazal', 'BEL', 3, 4, 'Reformer'),
+};
+// Balkan successor formables (created via sim.formNation / events)
+NATIONS.BUL = N('Bulgaria', '#2a8a5a', 'sofia', '—', 'Principality / Kingdom',
+  'A Bulgarian state carved from Ottoman Rumelia: Sofia, Plovdiv, Varna and Ruse, with Macedonia and Dobruja as contested irredenta.',
+  [obj('bul_hold', 'Hold Sofia, Plovdiv and Varna', (s, n) => ownsAll(s, n, ['sofia', 'plovdiv', 'varna']))],
+  { laws: 'constitutional', ig: 'agrarian', tech: 'traditional', treasury: 450, prestige: 22, formable: true });
+NATIONS.ALB = N('Albania', '#a81e1e', 'skopje', '—', 'Principality',
+  'An Albanian state on the Adriatic edge of the Ottoman Balkans, centred on the mountain clans of the western Balkans.',
+  [obj('alb_hold', 'Hold Skopje', (s, n) => own(s, n, 'skopje'))],
+  { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 250, prestige: 12, formable: true });
+
+// Slavery/migration starting laws for the 1836 European starts (presets default
+// to abolition/restricted). Britain abolished slavery in 1833; France (1848),
+// Spain (Cuba), Portugal, the Netherlands and Denmark still held enslaved
+// people in colonies in 1836, as did the Ottoman Empire and Egypt.
+for (const [id, slavery, migration] of [
+  ['GBR', 'abolition', 'open_borders'], ['FRA', 'slavery_allowed', 'restricted_borders'],
+  ['SPA', 'slavery_allowed', 'restricted_borders'], ['POR', 'slavery_allowed', 'restricted_borders'],
+  ['NLD', 'slavery_allowed', 'restricted_borders'], ['DEN', 'slavery_allowed', 'restricted_borders'],
+  ['OTT', 'slavery_allowed', 'restricted_borders'], ['EGY', 'slavery_allowed', 'restricted_borders'],
+  ['SOK', 'slavery_allowed', 'restricted_borders'], ['ETH', 'slavery_allowed', 'closed_borders'],
+  ['ZUL', 'slavery_allowed', 'closed_borders'], ['TRV', 'slavery_allowed', 'restricted_borders'],
+  ['MOR', 'slavery_allowed', 'restricted_borders'], ['MAD', 'slavery_allowed', 'closed_borders'],
+  ['PRI', 'slavery_allowed', 'restricted_borders'], ['SIA', 'slavery_allowed', 'restricted_borders'],
+  ['IRN', 'slavery_allowed', 'restricted_borders'], ['AFG', 'slavery_allowed', 'restricted_borders'],
+  ['BUR', 'slavery_allowed', 'restricted_borders'], ['UNC', 'slavery_allowed', 'closed_borders'],
+]) {
+  if (NATIONS[id]) { NATIONS[id].startingLaws.slavery = slavery; NATIONS[id].startingLaws.migration = migration; }
+}
+export const PLAYABLE_NATIONS = Object.keys(NATIONS).filter((id) => NATIONS[id].playable !== false);
+
+// Chartered companies: industry bonuses for eligible nations (sim.charters them
+// when prestige/treasury/year allow; see sim.charterCompany).
+export const COMPANIES = {
+  east_india_company: { name: 'East India Company', nations: ['GBR', 'IND'], buildings: ['plantation', 'textile_mill'], bonus: 0.18, cost: 900, year: 1836, desc: 'The Company that rules India: opium, cotton and land revenue under one charter.' },
+  krupp_works: { name: 'Krupp Works', nations: ['PRU', 'GER'], buildings: ['steel_mill', 'arms_factory'], bonus: 0.2, cost: 800, year: 1847, desc: 'Essen steel and artillery, the arsenal of a unifying Germany.' },
+  siemens: { name: 'Siemens & Halske', nations: ['PRU', 'GER'], buildings: ['tool_workshop', 'glassworks'], bonus: 0.16, cost: 700, year: 1847, desc: 'Telegraphs, dynamos and electrical engineering.' },
+  standard_oil: { name: 'Standard Oil', nations: ['USA'], buildings: ['oil_refinery'], bonus: 0.25, cost: 900, year: 1870, desc: 'Rockefeller refines and pipes the oil of a continent.' },
+  carnegie_steel: { name: 'Carnegie Steel', nations: ['USA'], buildings: ['steel_mill', 'mine'], bonus: 0.2, cost: 850, year: 1875, desc: 'Pittsburgh steel at a scale Europe envies.' },
+  rothschild_bank: { name: 'Rothschild Bank', nations: ['FRA', 'GBR', 'AUS'], buildings: ['construction_sector'], bonus: 0.15, cost: 750, year: 1836, desc: 'Credit for railways, canals and governments.' },
+  suez_company: { name: 'Suez Canal Company', nations: ['FRA', 'EGY'], buildings: ['port'], bonus: 0.2, cost: 1000, year: 1858, desc: 'The company that cuts the isthmus between the seas.' },
+  rio_tinto: { name: 'Rio Tinto Company', nations: ['SPA', 'GBR'], buildings: ['mine'], bonus: 0.18, cost: 650, year: 1873, desc: 'Andalusian copper and pyrites for the chemical age.' },
+  de_beers: { name: 'De Beers Consolidated', nations: ['GBR'], buildings: ['mine'], bonus: 0.22, cost: 800, year: 1888, desc: 'Kimberley diamonds under one syndicate.' },
+  mitsui: { name: 'Mitsui House', nations: ['JPN'], buildings: ['textile_mill', 'shipyard'], bonus: 0.18, cost: 700, year: 1876, desc: 'The old merchant house becomes a modern zaibatsu.' },
+  tata_mills: { name: 'Tata Mills', nations: ['IND'], buildings: ['textile_mill', 'steel_mill'], bonus: 0.16, cost: 650, year: 1877, desc: 'Indian-owned mills challenging Lancashire.' },
+  hudsons_bay: { name: "Hudson's Bay Company", nations: ['CAN', 'GBR'], buildings: ['logging_camp'], bonus: 0.18, cost: 600, year: 1836, desc: 'Furs and timber across half a continent.' },
+};
+
+// ---- Provinces (buildings: {buildingId: level}; sim expands to level/pm/employment) ----
+export const PROVINCES = [
+ {
+  "id": "london",
+  "name": "London",
+  "state": "England",
+  "owner1836": "GBR",
+  "x": 840,
+  "y": 136,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 2200,
+  "cultures": {
+   "british": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 18
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "tool_workshop": 2,
+   "shipyard": 2,
+   "paper_mill": 1,
+   "glassworks": 1,
+   "university": 2,
+   "railway": 2,
+   "construction_sector": 2,
+   "arms_factory": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "manchester",
+  "name": "Manchester",
+  "state": "England",
+  "owner1836": "GBR",
+  "x": 829,
+  "y": 123,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "british": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 42,
+   "iron": 12
+  },
+  "buildings": {
+   "textile_mill": 3,
+   "steel_mill": 1,
+   "mine": 2,
+   "railway": 1,
+   "construction_sector": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "liverpool",
+  "name": "Liverpool",
+  "state": "England",
+  "owner1836": "GBR",
+  "x": 825,
+  "y": 124,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "british": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 20
+  },
+  "buildings": {
+   "shipyard": 2,
+   "textile_mill": 1,
+   "food_industry": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "cardiff",
+  "name": "Cardiff",
+  "state": "Wales",
+  "owner1836": "GBR",
+  "x": 824,
+  "y": 137,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "british": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 48,
+   "iron": 18
+  },
+  "buildings": {
+   "mine": 2,
+   "steel_mill": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "edinburgh",
+  "name": "Edinburgh",
+  "state": "Scotland",
+  "owner1836": "GBR",
+  "x": 824,
+  "y": 107,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "british": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 24,
+   "grain": 12
+  },
+  "buildings": {
+   "paper_mill": 1,
+   "university": 1,
+   "textile_mill": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "dublin",
+  "name": "Dublin",
+  "state": "Ireland",
+  "owner1836": "GBR",
+  "x": 809,
+  "y": 124,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "irish": 0.88,
+   "british": 0.12
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "timber": 8
+  },
+  "buildings": {
+   "food_industry": 1,
+   "textile_mill": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "belfast",
+  "name": "Belfast",
+  "state": "Ireland",
+  "owner1836": "GBR",
+  "x": 810,
+  "y": 116,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 500,
+  "cultures": {
+   "irish": 0.72,
+   "british": 0.28
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 16,
+   "timber": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "shipyard": 1
+  },
+  "region": "europe",
+  "islandGroup": "britain"
+ },
+ {
+  "id": "paris",
+  "name": "Paris",
+  "state": "Ile-de-France",
+  "owner1836": "FRA",
+  "x": 852,
+  "y": 154,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 2,
+  "pop": 2400,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 34,
+   "wine": 10
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "luxury_workshop": 2,
+   "paper_mill": 1,
+   "glassworks": 1,
+   "university": 2,
+   "railway": 1,
+   "construction_sector": 2,
+   "arms_factory": 1,
+   "furniture_factory": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "lille",
+  "name": "Lille",
+  "state": "Nord",
+  "owner1836": "FRA",
+  "x": 855,
+  "y": 143,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 800,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "coal": 36,
+   "grain": 22
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "mine": 1,
+   "steel_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "rouen",
+  "name": "Rouen",
+  "state": "Normandy",
+  "owner1836": "FRA",
+  "x": 846,
+  "y": 151,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 28,
+   "timber": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "shipyard": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "nantes",
+  "name": "Nantes",
+  "state": "Brittany",
+  "owner1836": "FRA",
+  "x": 832,
+  "y": 165,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "wine": 8
+  },
+  "buildings": {
+   "shipyard": 1,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "bordeaux",
+  "name": "Bordeaux",
+  "state": "Aquitaine",
+  "owner1836": "FRA",
+  "x": 837,
+  "y": 181,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 750,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 42,
+   "grain": 20,
+   "timber": 14
+  },
+  "buildings": {
+   "winery": 2,
+   "shipyard": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "toulouse",
+  "name": "Toulouse",
+  "state": "Occitania",
+  "owner1836": "FRA",
+  "x": 847,
+  "y": 189,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 34,
+   "wine": 14
+  },
+  "buildings": {
+   "food_industry": 1,
+   "textile_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "marseille",
+  "name": "Marseille",
+  "state": "Provence",
+  "owner1836": "FRA",
+  "x": 867,
+  "y": 192,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 16,
+   "grain": 10
+  },
+  "buildings": {
+   "shipyard": 1,
+   "glassworks": 1,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "lyon",
+  "name": "Lyon",
+  "state": "Rhone",
+  "owner1836": "FRA",
+  "x": 864,
+  "y": 175,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "french": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "iron": 14,
+   "timber": 12,
+   "grain": 16
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "luxury_workshop": 1,
+   "steel_mill": 1,
+   "railway": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "strasbourg",
+  "name": "Strasbourg",
+  "state": "Alsace",
+  "owner1836": "FRA",
+  "x": 879,
+  "y": 156,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 2,
+  "pop": 700,
+  "cultures": {
+   "french": 0.62,
+   "german": 0.38
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "timber": 16,
+   "iron": 10
+  },
+  "buildings": {
+   "tool_workshop": 1,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "madrid",
+  "name": "Madrid",
+  "state": "Castile",
+  "owner1836": "SPA",
+  "x": 822,
+  "y": 210,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "spanish": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "arms_factory": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "barcelona",
+  "name": "Barcelona",
+  "state": "Catalonia",
+  "owner1836": "SPA",
+  "x": 851,
+  "y": 204,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "spanish": 0.55,
+   "catalan": 0.45
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 18,
+   "iron": 10
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "shipyard": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "valencia",
+  "name": "Valencia",
+  "state": "Valencia",
+  "owner1836": "SPA",
+  "x": 838,
+  "y": 217,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "spanish": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "wine": 16
+  },
+  "buildings": {
+   "food_industry": 1,
+   "textile_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "seville",
+  "name": "Seville",
+  "state": "Andalusia",
+  "owner1836": "SPA",
+  "x": 810,
+  "y": 231,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "spanish": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 32,
+   "wine": 20,
+   "iron": 12
+  },
+  "buildings": {
+   "winery": 1,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "bilbao",
+  "name": "Bilbao",
+  "state": "Basque Country",
+  "owner1836": "SPA",
+  "x": 825,
+  "y": 192,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 500,
+  "cultures": {
+   "spanish": 0.6,
+   "basque": 0.4
+  },
+  "religion": "catholic",
+  "resources": {
+   "iron": 40,
+   "coal": 14
+  },
+  "buildings": {
+   "steel_mill": 1,
+   "mine": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "lisbon",
+  "name": "Lisbon",
+  "state": "Estremadura",
+  "owner1836": "POR",
+  "x": 794,
+  "y": 222,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "portuguese": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 26,
+   "grain": 16
+  },
+  "buildings": {
+   "winery": 1,
+   "shipyard": 1,
+   "textile_mill": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "porto",
+  "name": "Porto",
+  "state": "Douro",
+  "owner1836": "POR",
+  "x": 797,
+  "y": 206,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "portuguese": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 34,
+   "grain": 14
+  },
+  "buildings": {
+   "winery": 2,
+   "textile_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "amsterdam",
+  "name": "Amsterdam",
+  "state": "Holland",
+  "owner1836": "NLD",
+  "x": 865,
+  "y": 131,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "dutch": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 18
+  },
+  "buildings": {
+   "shipyard": 2,
+   "paper_mill": 1,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "rotterdam",
+  "name": "Rotterdam",
+  "state": "Holland",
+  "owner1836": "NLD",
+  "x": 862,
+  "y": 134,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "dutch": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 20
+  },
+  "buildings": {
+   "shipyard": 1,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "brussels",
+  "name": "Brussels",
+  "state": "Brabant",
+  "owner1836": "BEL",
+  "x": 862,
+  "y": 141,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "dutch": 0.55,
+   "french": 0.45
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 22,
+   "coal": 16
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "glassworks": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "railway": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "antwerp",
+  "name": "Antwerp",
+  "state": "Flanders",
+  "owner1836": "BEL",
+  "x": 862,
+  "y": 139,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 600,
+  "cultures": {
+   "dutch": 0.55,
+   "french": 0.45
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 16
+  },
+  "buildings": {
+   "shipyard": 1,
+   "textile_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "liege",
+  "name": "Liege",
+  "state": "Wallonia",
+  "owner1836": "BEL",
+  "x": 868,
+  "y": 143,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 600,
+  "cultures": {
+   "french": 0.7,
+   "dutch": 0.3
+  },
+  "religion": "catholic",
+  "resources": {
+   "coal": 44,
+   "iron": 26
+  },
+  "buildings": {
+   "steel_mill": 2,
+   "mine": 2,
+   "arms_factory": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "zurich",
+  "name": "Zurich",
+  "state": "Zurich",
+  "owner1836": "SWI",
+  "x": 883,
+  "y": 164,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "german": 0.65,
+   "french": 0.35
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 16,
+   "grain": 14
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "tool_workshop": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "geneva",
+  "name": "Geneva",
+  "state": "Geneva",
+  "owner1836": "SWI",
+  "x": 871,
+  "y": 172,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 350,
+  "cultures": {
+   "french": 0.75,
+   "german": 0.25
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 12,
+   "wine": 10
+  },
+  "buildings": {
+   "luxury_workshop": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "berlin",
+  "name": "Berlin",
+  "state": "Brandenburg",
+  "owner1836": "PRU",
+  "x": 907,
+  "y": 130,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1100,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 24,
+   "timber": 12
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "tool_workshop": 3,
+   "arms_factory": 2,
+   "university": 2,
+   "railway": 1,
+   "construction_sector": 2,
+   "paper_mill": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "koenigsberg",
+  "name": "Konigsberg",
+  "state": "East Prussia",
+  "owner1836": "PRU",
+  "x": 943,
+  "y": 115,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 550,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 30,
+   "timber": 18
+  },
+  "buildings": {},
+  "region": "germany"
+ },
+ {
+  "id": "danzig",
+  "name": "Danzig",
+  "state": "West Prussia",
+  "owner1836": "PRU",
+  "x": 933,
+  "y": 118,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 600,
+  "cultures": {
+   "german": 0.72,
+   "polish": 0.28
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 34,
+   "timber": 14
+  },
+  "buildings": {
+   "shipyard": 1,
+   "food_industry": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "breslau",
+  "name": "Breslau",
+  "state": "Silesia",
+  "owner1836": "PRU",
+  "x": 925,
+  "y": 139,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "german": 0.78,
+   "polish": 0.22
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 38,
+   "iron": 20,
+   "grain": 26
+  },
+  "buildings": {
+   "textile_mill": 3,
+   "steel_mill": 1,
+   "mine": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "cologne",
+  "name": "Cologne",
+  "state": "Rhineland",
+  "owner1836": "PRU",
+  "x": 875,
+  "y": 140,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 700,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 24,
+   "wine": 14,
+   "coal": 18
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "glassworks": 1,
+   "railway": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "essen",
+  "name": "Essen (Ruhr)",
+  "state": "Ruhr",
+  "owner1836": "PRU",
+  "x": 875,
+  "y": 137,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 58,
+   "iron": 30
+  },
+  "buildings": {
+   "steel_mill": 3,
+   "mine": 3,
+   "tool_workshop": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "posen",
+  "name": "Posen",
+  "state": "Posen",
+  "owner1836": "PRU",
+  "x": 925,
+  "y": 131,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 650,
+  "cultures": {
+   "polish": 0.62,
+   "german": 0.38
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 38,
+   "timber": 12
+  },
+  "buildings": {},
+  "region": "germany"
+ },
+ {
+  "id": "munich",
+  "name": "Munich",
+  "state": "Bavaria",
+  "owner1836": "BAV",
+  "x": 898,
+  "y": 159,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 28,
+   "timber": 16
+  },
+  "buildings": {
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "arms_factory": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "nuremberg",
+  "name": "Nuremberg",
+  "state": "Franconia",
+  "owner1836": "BAV",
+  "x": 895,
+  "y": 150,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "iron": 16,
+   "timber": 16,
+   "grain": 18
+  },
+  "buildings": {
+   "tool_workshop": 2,
+   "textile_mill": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "stuttgart",
+  "name": "Stuttgart",
+  "state": "Wurttemberg",
+  "owner1836": "WUR",
+  "x": 886,
+  "y": 155,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "wine": 22,
+   "grain": 22,
+   "timber": 14
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "tool_workshop": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "dresden",
+  "name": "Dresden",
+  "state": "Saxony",
+  "owner1836": "SAX",
+  "x": 909,
+  "y": 140,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 24,
+   "grain": 20,
+   "timber": 12
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "paper_mill": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "leipzig",
+  "name": "Leipzig",
+  "state": "Saxony",
+  "owner1836": "SAX",
+  "x": 902,
+  "y": 138,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 26,
+   "coal": 20
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "paper_mill": 1,
+   "railway": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "hanover",
+  "name": "Hanover",
+  "state": "Hanover",
+  "owner1836": "HAN",
+  "x": 889,
+  "y": 131,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 30,
+   "timber": 14
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "hamburg",
+  "name": "Hamburg",
+  "state": "Hanover",
+  "owner1836": "HAN",
+  "x": 890,
+  "y": 123,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 16
+  },
+  "buildings": {
+   "shipyard": 2,
+   "food_industry": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "copenhagen",
+  "name": "Copenhagen",
+  "state": "Zealand",
+  "owner1836": "DEN",
+  "x": 903,
+  "y": 109,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 600,
+  "cultures": {
+   "danish": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 22
+  },
+  "buildings": {
+   "shipyard": 1,
+   "university": 1,
+   "food_industry": 1,
+   "construction_sector": 1
+  },
+  "region": "europe",
+  "islandGroup": "zealand"
+ },
+ {
+  "id": "kiel",
+  "name": "Kiel",
+  "state": "Holstein",
+  "owner1836": "DEN",
+  "x": 891,
+  "y": 118,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 400,
+  "cultures": {
+   "german": 0.8,
+   "danish": 0.2
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 24,
+   "timber": 10
+  },
+  "buildings": {
+   "shipyard": 1
+  },
+  "region": "germany"
+ },
+ {
+  "id": "stockholm",
+  "name": "Stockholm",
+  "state": "Svealand",
+  "owner1836": "SWE",
+  "x": 930,
+  "y": 84,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "swedish": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "iron": 30,
+   "timber": 24
+  },
+  "buildings": {
+   "steel_mill": 1,
+   "shipyard": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "arms_factory": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "gothenburg",
+  "name": "Gothenburg",
+  "state": "Gotaland",
+  "owner1836": "SWE",
+  "x": 900,
+  "y": 95,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 500,
+  "cultures": {
+   "swedish": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 26,
+   "iron": 14
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "shipyard": 1,
+   "textile_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "malmo",
+  "name": "Malmo",
+  "state": "Scania",
+  "owner1836": "SWE",
+  "x": 905,
+  "y": 109,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "swedish": 1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 32
+  },
+  "buildings": {},
+  "region": "europe"
+ },
+ {
+  "id": "christiania",
+  "name": "Christiania",
+  "state": "Norway",
+  "owner1836": "SWE",
+  "x": 894,
+  "y": 81,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 500,
+  "cultures": {
+   "norwegian": 0.92,
+   "swedish": 0.08
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 34,
+   "iron": 12
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "shipyard": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "bergen",
+  "name": "Bergen",
+  "state": "Norway",
+  "owner1836": "SWE",
+  "x": 867,
+  "y": 77,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 350,
+  "cultures": {
+   "norwegian": 0.95,
+   "swedish": 0.05
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 22
+  },
+  "buildings": {
+   "shipyard": 1,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "vienna",
+  "name": "Vienna",
+  "state": "Austria",
+  "owner1836": "AUS",
+  "x": 922,
+  "y": 158,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1400,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "wine": 12
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "furniture_factory": 1,
+   "paper_mill": 1,
+   "university": 2,
+   "railway": 1,
+   "construction_sector": 2,
+   "arms_factory": 1,
+   "luxury_workshop": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "prague",
+  "name": "Prague",
+  "state": "Bohemia",
+  "owner1836": "AUS",
+  "x": 912,
+  "y": 146,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "czech": 0.62,
+   "german": 0.38
+  },
+  "religion": "catholic",
+  "resources": {
+   "coal": 34,
+   "iron": 16,
+   "grain": 24
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "glassworks": 2,
+   "steel_mill": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "budapest",
+  "name": "Budapest",
+  "state": "Hungary",
+  "owner1836": "AUS",
+  "x": 935,
+  "y": 163,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "hungarian": 0.62,
+   "german": 0.2,
+   "slovak": 0.18
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 40,
+   "wine": 18
+  },
+  "buildings": {
+   "food_industry": 2,
+   "textile_mill": 1,
+   "university": 1,
+   "railway": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "graz",
+  "name": "Graz",
+  "state": "Styria",
+  "owner1836": "AUS",
+  "x": 917,
+  "y": 166,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "iron": 24,
+   "timber": 18,
+   "grain": 16
+  },
+  "buildings": {
+   "steel_mill": 1,
+   "mine": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "krakow",
+  "name": "Krakow",
+  "state": "Galicia",
+  "owner1836": "AUS",
+  "x": 940,
+  "y": 146,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "polish": 0.85,
+   "german": 0.08,
+   "jewish": 0.07
+  },
+  "religion": "catholic",
+  "resources": {
+   "coal": 30,
+   "grain": 24
+  },
+  "buildings": {
+   "mine": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "lemberg",
+  "name": "Lemberg",
+  "state": "Galicia",
+  "owner1836": "AUS",
+  "x": 960,
+  "y": 148,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "ukrainian": 0.48,
+   "polish": 0.34,
+   "jewish": 0.12,
+   "german": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 36,
+   "timber": 16
+  },
+  "buildings": {
+   "food_industry": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "pressburg",
+  "name": "Pressburg",
+  "state": "Slovakia",
+  "owner1836": "AUS",
+  "x": 926,
+  "y": 159,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "slovak": 0.5,
+   "hungarian": 0.28,
+   "german": 0.22
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "wine": 16
+  },
+  "buildings": {
+   "food_industry": 1,
+   "textile_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "zagreb",
+  "name": "Zagreb",
+  "state": "Croatia",
+  "owner1836": "AUS",
+  "x": 920,
+  "y": 175,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "croatian": 0.82,
+   "serbian": 0.1,
+   "german": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "timber": 18,
+   "wine": 10
+  },
+  "buildings": {},
+  "region": "europe"
+ },
+ {
+  "id": "trieste",
+  "name": "Trieste",
+  "state": "Littoral",
+  "owner1836": "AUS",
+  "x": 908,
+  "y": 176,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "italian": 0.55,
+   "slovenian": 0.3,
+   "german": 0.15
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 12
+  },
+  "buildings": {
+   "shipyard": 2,
+   "food_industry": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "innsbruck",
+  "name": "Innsbruck",
+  "state": "Tyrol",
+  "owner1836": "AUS",
+  "x": 897,
+  "y": 165,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 400,
+  "cultures": {
+   "german": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "timber": 24,
+   "iron": 10
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "milan",
+  "name": "Milan",
+  "state": "Lombardy",
+  "owner1836": "AUS",
+  "x": 886,
+  "y": 177,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "italian": 0.92,
+   "german": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "wine": 14
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "luxury_workshop": 1,
+   "university": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "venice",
+  "name": "Venice",
+  "state": "Venetia",
+  "owner1836": "AUS",
+  "x": 902,
+  "y": 177,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "italian": 0.94,
+   "german": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 14
+  },
+  "buildings": {
+   "shipyard": 1,
+   "glassworks": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "turin",
+  "name": "Turin",
+  "state": "Piedmont",
+  "owner1836": "SAR",
+  "x": 879,
+  "y": 180,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 700,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "wine": 18,
+   "timber": 12
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "arms_factory": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "genoa",
+  "name": "Genoa",
+  "state": "Liguria",
+  "owner1836": "SAR",
+  "x": 885,
+  "y": 184,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 16,
+   "timber": 10
+  },
+  "buildings": {
+   "shipyard": 2,
+   "food_industry": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "cagliari",
+  "name": "Cagliari",
+  "state": "Sardinia",
+  "owner1836": "SAR",
+  "x": 885,
+  "y": 218,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 350,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 20,
+   "wine": 14,
+   "iron": 10
+  },
+  "buildings": {},
+  "region": "italy",
+  "islandGroup": "sardinia"
+ },
+ {
+  "id": "florence",
+  "name": "Florence",
+  "state": "Tuscany",
+  "owner1836": "TUS",
+  "x": 896,
+  "y": 188,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "wine": 24,
+   "grain": 20,
+   "timber": 10
+  },
+  "buildings": {
+   "luxury_workshop": 1,
+   "textile_mill": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "rome",
+  "name": "Rome",
+  "state": "Latium",
+  "owner1836": "PAP",
+  "x": 902,
+  "y": 201,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 28,
+   "wine": 18
+  },
+  "buildings": {
+   "university": 1,
+   "construction_sector": 1,
+   "paper_mill": 1,
+   "luxury_workshop": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "bologna",
+  "name": "Bologna",
+  "state": "Romagna",
+  "owner1836": "PAP",
+  "x": 897,
+  "y": 184,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 32,
+   "wine": 16
+  },
+  "buildings": {
+   "food_industry": 1,
+   "textile_mill": 1,
+   "university": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "naples",
+  "name": "Naples",
+  "state": "Campania",
+  "owner1836": "SIC",
+  "x": 911,
+  "y": 208,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 1000,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "wine": 24
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "shipyard": 1,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "arms_factory": 1
+  },
+  "region": "italy"
+ },
+ {
+  "id": "palermo",
+  "name": "Palermo",
+  "state": "Sicily",
+  "owner1836": "SIC",
+  "x": 907,
+  "y": 226,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "italian": 1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "wine": 22,
+   "sulphur": 30
+  },
+  "buildings": {
+   "mine": 1,
+   "food_industry": 1
+  },
+  "region": "italy",
+  "islandGroup": "sicily"
+ },
+ {
+  "id": "st_petersburg",
+  "name": "St. Petersburg",
+  "state": "Ingria",
+  "owner1836": "RUS",
+  "x": 992,
+  "y": 81,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 1200,
+  "cultures": {
+   "russian": 1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 26
+  },
+  "buildings": {
+   "shipyard": 2,
+   "textile_mill": 1,
+   "arms_factory": 1,
+   "university": 2,
+   "construction_sector": 2,
+   "paper_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "moscow",
+  "name": "Moscow",
+  "state": "Muscovy",
+  "owner1836": "RUS",
+  "x": 1028,
+  "y": 108,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 1100,
+  "cultures": {
+   "russian": 1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 30,
+   "grain": 26
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "tool_workshop": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "kiev",
+  "name": "Kiev",
+  "state": "Ukraine",
+  "owner1836": "RUS",
+  "x": 993,
+  "y": 144,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 800,
+  "cultures": {
+   "ukrainian": 0.72,
+   "russian": 0.18,
+   "jewish": 0.1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 48,
+   "timber": 16
+  },
+  "buildings": {
+   "food_industry": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "odessa",
+  "name": "Odessa",
+  "state": "Novorossiya",
+  "owner1836": "RUS",
+  "x": 994,
+  "y": 170,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "ukrainian": 0.45,
+   "russian": 0.3,
+   "jewish": 0.15,
+   "greek": 0.1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44
+  },
+  "buildings": {
+   "food_industry": 1,
+   "shipyard": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "kharkov",
+  "name": "Kharkov",
+  "state": "Ukraine",
+  "owner1836": "RUS",
+  "x": 1021,
+  "y": 147,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "ukrainian": 0.7,
+   "russian": 0.3
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44,
+   "coal": 18
+  },
+  "buildings": {},
+  "region": "europe"
+ },
+ {
+  "id": "minsk",
+  "name": "Minsk",
+  "state": "Belarus",
+  "owner1836": "RUS",
+  "x": 978,
+  "y": 121,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "belarusian": 0.66,
+   "polish": 0.18,
+   "jewish": 0.12,
+   "russian": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 34,
+   "grain": 28
+  },
+  "buildings": {},
+  "region": "europe"
+ },
+ {
+  "id": "warsaw",
+  "name": "Warsaw",
+  "state": "Congress Poland",
+  "owner1836": "RUS",
+  "x": 945,
+  "y": 132,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 2,
+  "pop": 900,
+  "cultures": {
+   "polish": 0.82,
+   "jewish": 0.12,
+   "russian": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 36,
+   "timber": 12
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "vilnius",
+  "name": "Vilnius",
+  "state": "Lithuania",
+  "owner1836": "RUS",
+  "x": 966,
+  "y": 115,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "lithuanian": 0.45,
+   "polish": 0.3,
+   "jewish": 0.18,
+   "russian": 0.07
+  },
+  "religion": "catholic",
+  "resources": {
+   "timber": 32,
+   "grain": 24
+  },
+  "buildings": {},
+  "region": "europe"
+ },
+ {
+  "id": "riga",
+  "name": "Riga",
+  "state": "Livonia",
+  "owner1836": "RUS",
+  "x": 961,
+  "y": 100,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "latvian": 0.55,
+   "german": 0.28,
+   "russian": 0.17
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 34,
+   "grain": 20
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "shipyard": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "helsinki",
+  "name": "Helsinki",
+  "state": "Finland",
+  "owner1836": "RUS",
+  "x": 965,
+  "y": 79,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 400,
+  "cultures": {
+   "finnish": 0.8,
+   "swedish": 0.14,
+   "russian": 0.06
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 36
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "university": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "tula",
+  "name": "Tula",
+  "state": "Muscovy",
+  "owner1836": "RUS",
+  "x": 1028,
+  "y": 119,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "russian": 1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "iron": 26,
+   "timber": 22,
+   "grain": 24
+  },
+  "buildings": {
+   "arms_factory": 2,
+   "steel_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "dnipro",
+  "name": "Ekaterinoslav",
+  "state": "Ukraine",
+  "owner1836": "RUS",
+  "x": 1015,
+  "y": 157,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "ukrainian": 0.74,
+   "russian": 0.26
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 42,
+   "coal": 26,
+   "iron": 20
+  },
+  "buildings": {
+   "mine": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "tbilisi",
+  "name": "Tiflis",
+  "state": "Georgia",
+  "owner1836": "RUS",
+  "x": 1064,
+  "y": 202,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 450,
+  "cultures": {
+   "georgian": 0.62,
+   "armenian": 0.2,
+   "russian": 0.18
+  },
+  "religion": "orthodox",
+  "resources": {
+   "wine": 20,
+   "grain": 18,
+   "timber": 14
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "yerevan",
+  "name": "Erivan",
+  "state": "Armenia",
+  "owner1836": "RUS",
+  "x": 1063,
+  "y": 212,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 350,
+  "cultures": {
+   "armenian": 0.72,
+   "russian": 0.28
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 18,
+   "wine": 12
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "istanbul",
+  "name": "Constantinople",
+  "state": "Thrace",
+  "owner1836": "OTT",
+  "x": 985,
+  "y": 207,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 2,
+  "pop": 1100,
+  "cultures": {
+   "turkish": 0.55,
+   "greek": 0.25,
+   "armenian": 0.1,
+   "jewish": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 18,
+   "timber": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "shipyard": 2,
+   "arms_factory": 1,
+   "university": 1,
+   "construction_sector": 2,
+   "paper_mill": 1
+  },
+  "region": "europe"
+ },
+ {
+  "id": "edirne",
+  "name": "Edirne",
+  "state": "Thrace",
+  "owner1836": "OTT",
+  "x": 973,
+  "y": 202,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "turkish": 0.5,
+   "bulgarian": 0.3,
+   "greek": 0.2
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 36,
+   "wine": 10
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "salonica",
+  "name": "Salonica",
+  "state": "Macedonia",
+  "owner1836": "OTT",
+  "x": 955,
+  "y": 209,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 600,
+  "cultures": {
+   "greek": 0.38,
+   "turkish": 0.3,
+   "jewish": 0.2,
+   "bulgarian": 0.12
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 30,
+   "cotton": 20
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1
+  },
+  "region": "balkans"
+ },
+ {
+  "id": "sofia",
+  "name": "Sofia",
+  "state": "Bulgaria",
+  "owner1836": "OTT",
+  "x": 957,
+  "y": 195,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "bulgarian": 0.78,
+   "turkish": 0.22
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 32,
+   "timber": 14
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "varna",
+  "name": "Varna",
+  "state": "Bulgaria",
+  "owner1836": "OTT",
+  "x": 979,
+  "y": 192,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "bulgarian": 0.62,
+   "turkish": 0.3,
+   "greek": 0.08
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 34
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "ruse",
+  "name": "Ruschuk",
+  "state": "Bulgaria",
+  "owner1836": "OTT",
+  "x": 970,
+  "y": 188,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 500,
+  "cultures": {
+   "bulgarian": 0.66,
+   "turkish": 0.34
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 38
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "plovdiv",
+  "name": "Plovdiv",
+  "state": "Rumelia",
+  "owner1836": "OTT",
+  "x": 964,
+  "y": 199,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "bulgarian": 0.68,
+   "turkish": 0.24,
+   "greek": 0.08
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 36,
+   "wine": 14,
+   "cotton": 12
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "skopje",
+  "name": "Skopje",
+  "state": "Macedonia",
+  "owner1836": "OTT",
+  "x": 947,
+  "y": 200,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "bulgarian": 0.45,
+   "serbian": 0.25,
+   "turkish": 0.3
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 28,
+   "timber": 14
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "sarajevo",
+  "name": "Sarajevo",
+  "state": "Bosnia",
+  "owner1836": "OTT",
+  "x": 932,
+  "y": 188,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "bosnian": 0.55,
+   "serbian": 0.3,
+   "croatian": 0.15
+  },
+  "religion": "sunni",
+  "resources": {
+   "timber": 28,
+   "iron": 14,
+   "grain": 16
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "ankara",
+  "name": "Ankara",
+  "state": "Anatolia",
+  "owner1836": "OTT",
+  "x": 1004,
+  "y": 214,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 500,
+  "cultures": {
+   "turkish": 1
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 30,
+   "cotton": 14
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "izmir",
+  "name": "Smyrna",
+  "state": "Anatolia",
+  "owner1836": "OTT",
+  "x": 976,
+  "y": 224,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "greek": 0.45,
+   "turkish": 0.45,
+   "jewish": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "cotton": 36,
+   "wine": 18,
+   "grain": 20
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "trabzon",
+  "name": "Trabzon",
+  "state": "Pontus",
+  "owner1836": "OTT",
+  "x": 1039,
+  "y": 207,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "turkish": 0.6,
+   "greek": 0.25,
+   "armenian": 0.15
+  },
+  "religion": "sunni",
+  "resources": {
+   "timber": 22,
+   "grain": 16
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "erzurum",
+  "name": "Erzurum",
+  "state": "Armenia",
+  "owner1836": "OTT",
+  "x": 1046,
+  "y": 214,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 400,
+  "cultures": {
+   "turkish": 0.55,
+   "armenian": 0.35,
+   "kurdish": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 20,
+   "timber": 12
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "aleppo",
+  "name": "Aleppo",
+  "state": "Syria",
+  "owner1836": "OTT",
+  "x": 1026,
+  "y": 239,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "arab": 0.8,
+   "turkish": 0.2
+  },
+  "religion": "sunni",
+  "resources": {
+   "cotton": 30,
+   "grain": 32
+  },
+  "buildings": {
+   "textile_mill": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "damascus",
+  "name": "Damascus",
+  "state": "Syria",
+  "owner1836": "OTT",
+  "x": 1022,
+  "y": 257,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "arab": 0.9,
+   "turkish": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 30,
+   "cotton": 20,
+   "wine": 8
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "jerusalem",
+  "name": "Jerusalem",
+  "state": "Palestine",
+  "owner1836": "OTT",
+  "x": 1016,
+  "y": 268,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 350,
+  "cultures": {
+   "arab": 0.78,
+   "jewish": 0.22
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 16,
+   "wine": 10
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "baghdad",
+  "name": "Baghdad",
+  "state": "Iraq",
+  "owner1836": "OTT",
+  "x": 1062,
+  "y": 258,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 550,
+  "cultures": {
+   "arab": 0.85,
+   "turkish": 0.15
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 40,
+   "cotton": 18
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "adana",
+  "name": "Adana",
+  "state": "Cilicia",
+  "owner1836": "OTT",
+  "x": 1017,
+  "y": 233,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "turkish": 0.7,
+   "armenian": 0.3
+  },
+  "religion": "sunni",
+  "resources": {
+   "cotton": 38,
+   "grain": 30
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "nis",
+  "name": "Nis",
+  "state": "Serbia",
+  "owner1836": "OTT",
+  "x": 950,
+  "y": 191,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 420,
+  "cultures": {
+   "serbian": 0.8,
+   "turkish": 0.2
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 30,
+   "timber": 14
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "athens",
+  "name": "Athens",
+  "state": "Attica",
+  "owner1836": "GRE",
+  "x": 959,
+  "y": 227,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 450,
+  "cultures": {
+   "greek": 1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "wine": 18,
+   "grain": 16
+  },
+  "buildings": {
+   "university": 1,
+   "construction_sector": 1,
+   "food_industry": 1
+  },
+  "region": "balkans"
+ },
+ {
+  "id": "patras",
+  "name": "Patras",
+  "state": "Peloponnese",
+  "owner1836": "GRE",
+  "x": 949,
+  "y": 225,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 380,
+  "cultures": {
+   "greek": 1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "wine": 26,
+   "grain": 16
+  },
+  "buildings": {
+   "winery": 1
+  },
+  "region": "balkans"
+ },
+ {
+  "id": "belgrade",
+  "name": "Belgrade",
+  "state": "Serbia",
+  "owner1836": "SRB",
+  "x": 942,
+  "y": 181,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 500,
+  "cultures": {
+   "serbian": 0.88,
+   "turkish": 0.12
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 34,
+   "timber": 14
+  },
+  "buildings": {
+   "food_industry": 1,
+   "construction_sector": 1
+  },
+  "region": "balkans"
+ },
+ {
+  "id": "kragujevac",
+  "name": "Kragujevac",
+  "state": "Serbia",
+  "owner1836": "SRB",
+  "x": 945,
+  "y": 187,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 420,
+  "cultures": {
+   "serbian": 0.95,
+   "turkish": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 28,
+   "timber": 20,
+   "iron": 10
+  },
+  "buildings": {
+   "arms_factory": 1
+  },
+  "region": "balkans"
+ },
+ {
+  "id": "cetinje",
+  "name": "Cetinje",
+  "state": "Montenegro",
+  "owner1836": "MNE",
+  "x": 935,
+  "y": 197,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 220,
+  "cultures": {
+   "serbian": 0.9,
+   "albanian": 0.1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 18,
+   "grain": 10
+  },
+  "buildings": {},
+  "region": "balkans"
+ },
+ {
+  "id": "cairo",
+  "name": "Cairo",
+  "state": "Lower Egypt",
+  "owner1836": "EGY",
+  "x": 996,
+  "y": 280,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 1100,
+  "cultures": {
+   "arab": 0.94,
+   "turkish": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 52,
+   "cotton": 44
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "arms_factory": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "alexandria",
+  "name": "Alexandria",
+  "state": "Lower Egypt",
+  "owner1836": "EGY",
+  "x": 990,
+  "y": 272,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 650,
+  "cultures": {
+   "arab": 0.85,
+   "greek": 0.1,
+   "turkish": 0.05
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 34,
+   "cotton": 30
+  },
+  "buildings": {
+   "shipyard": 1,
+   "textile_mill": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "tanta",
+  "name": "Tanta",
+  "state": "Delta",
+  "owner1836": "EGY",
+  "x": 995,
+  "y": 275,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "arab": 0.97,
+   "turkish": 0.03
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 54,
+   "cotton": 48
+  },
+  "buildings": {},
+  "region": "africa"
+ },
+ {
+  "id": "bucharest",
+  "name": "Bucharest",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 970,
+  "y": 184,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 420,
+  "cultures": {
+   "romanian": 0.86,
+   "greek": 0.05,
+   "jewish": 0.04,
+   "roma": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 38,
+   "timber": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "paper_mill": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Bucharest (Bucure\u0219ti, roughly boo-koo-RESHT) grew from a princely court town on the D\u00e2mbovi\u021ba into Wallachia's capital, favoured because it sat between the Danube ports and the Carpathian passes. In 1836 boyar palaces, Orthodox churches and merchant streets shared space with muddy lanes, and the city was the prize every would-be unifier needed: whoever held Bucharest could claim to speak for Wallachia. Its later growth into Romania's capital was not inevitable \u2014 Ia\u0219i was a serious rival \u2014 but administration, railways and finance compounded the early advantage."
+ },
+ {
+  "id": "craiova",
+  "name": "Craiova",
+  "state": "Oltenia",
+  "owner1836": "WAL",
+  "x": 959,
+  "y": 184,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 300,
+  "cultures": {
+   "romanian": 0.93,
+   "roma": 0.04,
+   "greek": 0.03
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44,
+   "wine": 14
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Craiova was the seat of the ban, the great governor of Oltenia, and a market town on the road from the Danube to the mountains. Oltenia had spent 1718-1739 under Austrian rule, which left administrative habits and a memory that the province could be governed separately. Rich grain land made its boyars wealthy and conservative, so Craiova often pulled against Bucharest reformers even while its merchants wanted better roads and credit."
+ },
+ {
+  "id": "ploiesti",
+  "name": "Ploiesti",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 970,
+  "y": 181,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 260,
+  "cultures": {
+   "romanian": 0.92,
+   "greek": 0.04,
+   "jewish": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 26,
+   "wine": 18,
+   "oil": 46,
+   "timber": 12
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Ploie\u0219ti sat on the road from Bucharest to the Predeal Pass, a wine and grain market in the Prahova foothills. Beneath it lay oil seeps locals had skimmed for lamp fuel and cart grease for generations; in 1836 that was a curiosity, not an industry. Once drilling, refining and foreign capital arrived after mid-century, Ploie\u0219ti became the hinge of Romania's oil economy \u2014 and a target in both world wars, which is why its wealth always came with strategic exposure."
+ },
+ {
+  "id": "pitesti",
+  "name": "Pitesti",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 964,
+  "y": 181,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 240,
+  "cultures": {
+   "romanian": 0.95,
+   "roma": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 28,
+   "timber": 22,
+   "wine": 12
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Pite\u0219ti guarded routes from the Wallachian plain toward the Olt valley and the Turnu Ro\u0219u pass into Transylvania. Its hinterland mixed vineyards, plum orchards and forest villages, a reminder that Wallachia was not only the flat grain belt of the south. Control of such foothill towns mattered because armies and traders alike had to funnel through a handful of mountain corridors."
+ },
+ {
+  "id": "buzau",
+  "name": "Buzau",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 974,
+  "y": 179,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 230,
+  "cultures": {
+   "romanian": 0.94,
+   "jewish": 0.03,
+   "roma": 0.03
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 32,
+   "wine": 20,
+   "timber": 14
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Buz\u0103u stood where the Buz\u0103u river leaves the Carpathians, on the road linking Wallachia to Moldavia and the Oituz pass. Vineyards on its hills and grain on its plain made it prosperous, while its bishopric gave it cultural weight. Because it lay near the Moldavian border, Buz\u0103u felt every shift in the two principalities' relationship, from rivalry to the union movement."
+ },
+ {
+  "id": "giurgiu",
+  "name": "Giurgiu",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 970,
+  "y": 187,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.9,
+   "turkish": 0.05,
+   "greek": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 42
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Giurgiu was Wallachia's Danube gate facing the Ottoman fortress of Ruschuk across the river. For centuries the Ottomans held a bridgehead here, so the town embodied suzerainty in stone: tribute and trade crossed the same water. When the 1829 settlement returned the Danube fortresses to Wallachia, Giurgiu's customs house became both revenue and a symbol of recovering sovereignty."
+ },
+ {
+  "id": "drobeta",
+  "name": "Drobeta",
+  "state": "Oltenia",
+  "owner1836": "WAL",
+  "x": 953,
+  "y": 182,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 190,
+  "cultures": {
+   "romanian": 0.9,
+   "serbian": 0.06,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 24,
+   "timber": 20,
+   "iron": 10
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Drobeta, by the Iron Gates gorge where the Danube squeezes between the Carpathians and the Serbian hills, had been a Roman bridgehead under Trajan. In 1836 it was a modest port and customs point, but its geography was destiny: whoever controlled the gorge could tax or block Danube traffic between Central Europe and the Black Sea. Later dams and locks turned that chokepoint into energy and navigation infrastructure."
+ },
+ {
+  "id": "targoviste",
+  "name": "Targoviste",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 967,
+  "y": 181,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 210,
+  "cultures": {
+   "romanian": 0.95,
+   "roma": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 26,
+   "timber": 18,
+   "wine": 12
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "T\u00e2rgovi\u0219te was Wallachia's medieval capital, where Vlad the Impaler and other princes held court before Bucharest eclipsed it. By 1836 it was a quieter market and church town in the foothills, its princely ruins a lesson that capitals move when trade routes and politics shift. Romanian national memory kept it alive as evidence of an older, more independent statehood."
+ },
+ {
+  "id": "ramnicu_valcea",
+  "name": "Ramnicu Valcea",
+  "state": "Oltenia",
+  "owner1836": "WAL",
+  "x": 962,
+  "y": 179,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.96,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 28,
+   "grain": 20,
+   "wine": 12
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "R\u00e2mnicu V\u00e2lcea lay on the Olt river road toward the Turnu Ro\u0219u pass, surrounded by forest, salt workings nearby and monastery estates. The Olt corridor was one of the few practical links between Wallachia and Transylvania, so muleteers, timber rafts and armies all used it. Its bishopric and printing tradition also made the town a small cultural centre, not just a transit point."
+ },
+ {
+  "id": "slatina",
+  "name": "Slatina",
+  "state": "Oltenia",
+  "owner1836": "WAL",
+  "x": 962,
+  "y": 184,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 210,
+  "cultures": {
+   "romanian": 0.95,
+   "roma": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 42,
+   "wine": 12
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Slatina was a grain and wine market on the Olt plain, typical of the boyar-estate economy that fed Danube exports. Most peasants here owed labour dues and worked strips of land they did not own, which is why agrarian reform, not industry, was the explosive question in Wallachia. Towns like Slatina show the social base any unifier had to either conciliate or break."
+ },
+ {
+  "id": "calarasi",
+  "name": "Calarasi",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 977,
+  "y": 185,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.92,
+   "bulgarian": 0.05,
+   "roma": 0.03
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 48
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "C\u0103l\u0103ra\u0219i sat on the Danube's Borcea branch amid some of Wallachia's richest wheat land. Grain from such districts, shipped through Br\u0103ila and Gala\u021bi, paid the tribute to Istanbul and the boyars' imported luxuries alike. That export boom enriched landowners while squeezing peasants, a tension that later erupted in the great 1907 revolt."
+ },
+ {
+  "id": "braila",
+  "name": "Braila",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 980,
+  "y": 178,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 240,
+  "cultures": {
+   "romanian": 0.82,
+   "greek": 0.08,
+   "jewish": 0.06,
+   "bulgarian": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 46
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Br\u0103ila was Wallachia's great Danube port, long held by the Ottomans and returned in 1829, after which Greek, Jewish, Bulgarian and Romanian merchants rebuilt it as a grain-export hub. Ships that could not pass the Danube's shallow mouth loaded here, tying Wallachia's harvests to world prices. Its cosmopolitan quays contrasted with the agrarian interior and made Br\u0103ila a window on global capitalism."
+ },
+ {
+  "id": "focsani",
+  "name": "Focsani",
+  "state": "Wallachia",
+  "owner1836": "WAL",
+  "x": 976,
+  "y": 175,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 220,
+  "cultures": {
+   "romanian": 0.9,
+   "jewish": 0.06,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 36,
+   "wine": 24
+  },
+  "buildings": {
+   "winery": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Foc\u0219ani straddled the border between Wallachia and Moldavia \u2014 literally two towns facing each other across a stream, each under its own prince. No place illustrated the absurdity of division better, which is why unionists loved the example. Its vineyards and the nearby Milcov valley also made it a natural meeting point for armies marching between the principalities."
+ },
+ {
+  "id": "iasi",
+  "name": "Iasi",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 978,
+  "y": 166,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 340,
+  "cultures": {
+   "romanian": 0.78,
+   "jewish": 0.14,
+   "greek": 0.04,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 34,
+   "wine": 18,
+   "timber": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Ia\u0219i (roughly YASH) was Moldavia's capital, a city of boyar palaces, churches, a princely academy and a large Jewish community central to its trade and crafts. It looked east to the Prut and Russia as much as west to Transylvania, and Russian occupation in 1828-34 left both reforms and resentment. After union, losing the capital to Bucharest wounded Ia\u0219i's pride, yet it remained Romania's second cultural city and a university centre."
+ },
+ {
+  "id": "galati",
+  "name": "Galati",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 980,
+  "y": 177,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 3,
+  "fort": 0,
+  "pop": 260,
+  "cultures": {
+   "romanian": 0.8,
+   "greek": 0.08,
+   "jewish": 0.07,
+   "bulgarian": 0.05
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44
+  },
+  "buildings": {
+   "food_industry": 1,
+   "shipyard": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Gala\u021bi was Moldavia's Danube port, where grain barges met seagoing ships near the river's mouth. Its free-port status and foreign merchants connected Moldavia to Black Sea trade, but also made it vulnerable to Russian and Ottoman pressure at the Danube delta. Together with Br\u0103ila across the border, Gala\u021bi turned peasant harvests into the cash that sustained the princely state."
+ },
+ {
+  "id": "bacau",
+  "name": "Bacau",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 975,
+  "y": 169,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 230,
+  "cultures": {
+   "romanian": 0.9,
+   "jewish": 0.06,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 30,
+   "timber": 26,
+   "wine": 12
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Bac\u0103u stood on the Bistri\u021ba river where Moldavia's plain meets the Carpathian foothills, a market for timber, grain and wine. Catholic Hungarian-speaking Cs\u00e1ng\u00f3 villages nearby remind us that Moldavia's population was never as uniform as national maps suggest. The town's position on the road to the Oituz pass gave it military value whenever Transylvania and Moldavia were at odds."
+ },
+ {
+  "id": "botosani",
+  "name": "Botosani",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 973,
+  "y": 162,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 240,
+  "cultures": {
+   "romanian": 0.82,
+   "jewish": 0.12,
+   "ukrainian": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 42,
+   "timber": 10
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Boto\u0219ani, in northern Moldavia, was a fair town trading grain and cattle toward Bukovina and Galicia, with a large Jewish merchant community. Its prosperity depended on open borders that empires kept redrawing: Austrian Bukovina to the west, Russian Bessarabia to the east. Such towns felt geopolitics first in customs dues and closed markets."
+ },
+ {
+  "id": "piatra_neamt",
+  "name": "Piatra Neamt",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 972,
+  "y": 167,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.93,
+   "jewish": 0.04,
+   "roma": 0.03
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 36,
+   "grain": 16
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Piatra Neam\u021b nestled under forested Carpathian ridges on the Bistri\u021ba, where timber rafting and mountain pastoralism met the plain's agriculture. Monasteries in the surrounding valleys, above all Neam\u021b, preserved manuscripts and trained clergy for centuries. The district shows the ecological gradient \u2014 forest, pasture, field \u2014 that structured Moldavian village life."
+ },
+ {
+  "id": "barlad",
+  "name": "Barlad",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 978,
+  "y": 172,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 220,
+  "cultures": {
+   "romanian": 0.9,
+   "jewish": 0.06,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 42,
+   "wine": 14
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "B\u00e2rlad was a market town on the road from Ia\u0219i to Gala\u021bi, surrounded by grain land and vineyards. Like much of southern Moldavia it had suffered Tatar raids in earlier centuries, which kept settlement sparse and estates large. Its 19th-century growth tracked the grain export boom and the slow arrival of schools, newspapers and party politics."
+ },
+ {
+  "id": "vaslui",
+  "name": "Vaslui",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 979,
+  "y": 169,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 210,
+  "cultures": {
+   "romanian": 0.92,
+   "jewish": 0.05,
+   "roma": 0.03
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 38,
+   "wine": 16
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Vaslui is remembered for Stephen the Great's crushing victory over an Ottoman army in 1475, one of the foundational stories of Moldavian resistance. By 1836 it was a modest agricultural town, but the memory mattered: nationalists invoked Stephen to argue Moldavians had once defended a real state and could again. History here was a political resource, not just a record."
+ },
+ {
+  "id": "roman",
+  "name": "Roman",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 975,
+  "y": 167,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 210,
+  "cultures": {
+   "romanian": 0.88,
+   "jewish": 0.08,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 40,
+   "timber": 12
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Roman, on the Moldova river, was an old market and bishop's seat where roads from Ia\u0219i, Suceava and the passes converged. Its Jewish and Armenian merchants linked Moldavia to wider trading networks. The town's very name, echoing 'Roman', fed the Daco-Roman origin story that Romanian intellectuals used to claim Latin kinship with France and Italy."
+ },
+ {
+  "id": "husi",
+  "name": "Husi",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 980,
+  "y": 169,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 190,
+  "cultures": {
+   "romanian": 0.9,
+   "jewish": 0.06,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 34,
+   "wine": 26
+  },
+  "buildings": {
+   "winery": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Hu\u0219i, near the Prut, was famous for its wines and its bishopric, in rolling hills facing Russian Bessarabia. The Prut border, fixed in 1812 when Russia took Bessarabia, cut through a single cultural region, separating villages from markets and kin. Hu\u0219i's vineyards thrived, but its eastern horizon was an imperial frontier."
+ },
+ {
+  "id": "tecuci",
+  "name": "Tecuci",
+  "state": "Moldavia",
+  "owner1836": "MOL",
+  "x": 977,
+  "y": 174,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.92,
+   "jewish": 0.05,
+   "roma": 0.03
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44,
+   "wine": 12
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Tecuci lay on the southern Moldavian plain between Foc\u0219ani and Gala\u021bi, a grain and wine town on the road to the Danube. Its flat, fertile hinterland was classic export agriculture: big estates, peasant labour, and harvests priced in distant ports. When railways later crossed the plain, towns like Tecuci were remade around the station and the grain elevator."
+ },
+ {
+  "id": "brasov",
+  "name": "Brasov",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 968,
+  "y": 176,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 300,
+  "cultures": {
+   "romanian": 0.44,
+   "german_saxon": 0.3,
+   "hungarian": 0.2,
+   "jewish": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 30,
+   "grain": 16,
+   "iron": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "logging_camp": 1,
+   "tool_workshop": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Bra\u0219ov (German Kronstadt, Hungarian Brass\u00f3) was a Saxon-founded walled city at the foot of the Carpathians, controlling the Predeal and Bran passes into Wallachia. Romanian merchants and craftsmen lived largely outside the walls in \u0218chei, printing books and funding churches, while Saxon guilds dominated the old town. That layered inequality \u2014 ethnic, legal and economic at once \u2014 made Bra\u0219ov a school of Romanian national organisation."
+ },
+ {
+  "id": "sibiu",
+  "name": "Sibiu",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 961,
+  "y": 175,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 280,
+  "cultures": {
+   "romanian": 0.46,
+   "german_saxon": 0.34,
+   "hungarian": 0.16,
+   "roma": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 26,
+   "timber": 22,
+   "wine": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Sibiu (Hermannstadt) was the Saxons' chief city and a seat of Habsburg administration in Transylvania, with guild towers, Lutheran churches and a Romanian Orthodox bishopric nearby. Saxon privileges dated to medieval royal grants, and defending them shaped Transylvanian politics for centuries. For Romanians, Sibiu became a centre of newspapers, banks and the Astra cultural association \u2014 nation-building by institution."
+ },
+ {
+  "id": "cluj",
+  "name": "Cluj",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 958,
+  "y": 168,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 320,
+  "cultures": {
+   "hungarian": 0.44,
+   "romanian": 0.42,
+   "german_saxon": 0.08,
+   "jewish": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "timber": 16,
+   "iron": 10
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "university": 1,
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Cluj (Kolozsv\u00e1r, Klausenburg) was Transylvania's Hungarian cultural capital, with a university tradition, noble palaces and a growing Romanian population largely excluded from political power. The 1848 revolution and the 1867 Austro-Hungarian compromise made it a front line of the language and schooling struggles. Who controlled Cluj's schools and administration was, in effect, who would own Transylvania's future."
+ },
+ {
+  "id": "timisoara",
+  "name": "Timisoara",
+  "state": "Banat",
+  "owner1836": "AUS",
+  "x": 946,
+  "y": 175,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 340,
+  "cultures": {
+   "german": 0.34,
+   "romanian": 0.3,
+   "serbian": 0.18,
+   "hungarian": 0.18
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 46,
+   "wine": 12
+  },
+  "buildings": {
+   "food_industry": 1,
+   "textile_mill": 1,
+   "railway": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Timi\u0219oara (Temesv\u00e1r) was the Banat's fortress-capital, retaken from the Ottomans in 1716 and rebuilt as a Habsburg garrison and administrative city. German, Serbian, Hungarian, Romanian and Jewish communities shared its streets, each with churches and schools. The Banat's fertile plain and early canals made it one of the empire's breadbaskets, which is why every successor state wanted it in 1918."
+ },
+ {
+  "id": "cernauti",
+  "name": "Cernauti",
+  "state": "Bukovina",
+  "owner1836": "AUS",
+  "x": 970,
+  "y": 158,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 280,
+  "cultures": {
+   "ukrainian": 0.4,
+   "romanian": 0.3,
+   "jewish": 0.16,
+   "german": 0.14
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 34,
+   "timber": 26
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Cern\u0103u\u021bi (Czernowitz, Chernivtsi) was capital of Bukovina, annexed by Austria from Moldavia in 1775 \u2014 a loss Moldavians never forgot. Under Habsburg rule it became a strikingly multilingual city of Ukrainians, Romanians, Jews, Germans and Poles, with a university founded in 1875. Its fate, changing hands repeatedly in the 20th century, shows how borderland cities pay for great-power bargains."
+ },
+ {
+  "id": "suceava",
+  "name": "Suceava",
+  "state": "Bukovina",
+  "owner1836": "AUS",
+  "x": 971,
+  "y": 162,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 220,
+  "cultures": {
+   "romanian": 0.62,
+   "ukrainian": 0.22,
+   "jewish": 0.1,
+   "german": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 28,
+   "timber": 30
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Suceava was Moldavia's medieval capital under Stephen the Great, its fortress defying Ottoman sieges, before the court moved to Ia\u0219i. Austria's annexation of Bukovina in 1775 placed it under Habsburg rule, severing it from Moldavia. Romanians read its ruined citadel as proof of past statehood; the empire read the same stones as a borderland to be administered."
+ },
+ {
+  "id": "alba_iulia",
+  "name": "Alba Iulia",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 958,
+  "y": 173,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 240,
+  "cultures": {
+   "romanian": 0.58,
+   "hungarian": 0.3,
+   "german_saxon": 0.12
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 26,
+   "wine": 18,
+   "iron": 12
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Alba Iulia (Gyulafeh\u00e9rv\u00e1r, Karlsburg) was Transylvania's princely seat, where Michael the Brave briefly united the three Romanian lands in 1600. Its fortress and cathedral made it the symbolic capital of the province. Fittingly, the 1918 assembly that proclaimed Transylvania's union with Romania met here \u2014 a deliberate choice of stagecraft linking 1600 to 1918."
+ },
+ {
+  "id": "targu_mures",
+  "name": "Targu Mures",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 963,
+  "y": 169,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 240,
+  "cultures": {
+   "hungarian": 0.42,
+   "romanian": 0.4,
+   "szekler": 0.12,
+   "german_saxon": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 30,
+   "timber": 20
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "T\u00e2rgu Mure\u0219 (Marosv\u00e1s\u00e1rhely) was a Sz\u00e9kely-Hungarian market town on the Mure\u0219 river, surrounded by Romanian villages. The Sz\u00e9kelys, a Hungarian-speaking border-guard community with historic privileges, gave eastern Transylvania its distinct character. Town-versus-village and language-versus-language tensions here previewed the minority questions Greater Romania would inherit."
+ },
+ {
+  "id": "oradea",
+  "name": "Oradea",
+  "state": "Crisana",
+  "owner1836": "AUS",
+  "x": 950,
+  "y": 166,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 300,
+  "cultures": {
+   "hungarian": 0.48,
+   "romanian": 0.4,
+   "jewish": 0.12
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 42,
+   "wine": 12
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Oradea (Nagyv\u00e1rad, Gro\u00dfwardein) guarded the Cri\u0219 river route from the Hungarian plain into Transylvania, a bishop's city with a large Jewish community and Hungarian cultural life. Romanian villages filled much of its hinterland, so census politics \u2014 who counted as what \u2014 became fiercely contested. Its prosperity rested on being a gateway; gateways are also where armies arrive first."
+ },
+ {
+  "id": "arad",
+  "name": "Arad",
+  "state": "Banat",
+  "owner1836": "AUS",
+  "x": 946,
+  "y": 172,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 280,
+  "cultures": {
+   "romanian": 0.46,
+   "hungarian": 0.34,
+   "german": 0.14,
+   "serbian": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44,
+   "wine": 12
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Arad was a fortress and market on the Mure\u0219 where the Banat, Cri\u0219ana and Hungary met, with Romanian, Hungarian, German and Serbian quarters. In 1849 it was the last stronghold of the Hungarian revolution, and the execution of thirteen generals here became a Hungarian national martyrdom. Romanian and Hungarian memories of the same year, 1848-49, point in opposite directions \u2014 a core difficulty of the region."
+ },
+ {
+  "id": "resita",
+  "name": "Resita",
+  "state": "Banat",
+  "owner1836": "AUS",
+  "x": 950,
+  "y": 178,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 220,
+  "cultures": {
+   "romanian": 0.5,
+   "german": 0.28,
+   "hungarian": 0.14,
+   "serbian": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "iron": 38,
+   "coal": 30,
+   "timber": 20
+  },
+  "buildings": {
+   "steel_mill": 1,
+   "mine": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Re\u0219i\u021ba (Reschitz) in the Banat mountains was built around iron and coal: Habsburg planners planted furnaces here in the 18th century, drawing German, Romanian, Hungarian and Serbian workers. It became one of south-eastern Europe's great steel towns, proving the Romanian lands could industrialise where ore, fuel and capital coincided. Its unions and multiethnic workforce also made it a labour-movement centre."
+ },
+ {
+  "id": "deva",
+  "name": "Deva",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 954,
+  "y": 174,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 210,
+  "cultures": {
+   "romanian": 0.62,
+   "hungarian": 0.28,
+   "german_saxon": 0.1
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 24,
+   "iron": 18,
+   "timber": 18
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Deva, under its hilltop fortress on the Mure\u0219, guarded the road between Transylvania and the Banat. Nearby Hunedoara's ironworks and Corvin Castle tied the district to both industry and medieval legend. Romanian villages and Hungarian towns alternated along the valley, a pattern repeated across Transylvania."
+ },
+ {
+  "id": "bistrita",
+  "name": "Bistrita",
+  "state": "Transylvania",
+  "owner1836": "AUS",
+  "x": 962,
+  "y": 166,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.55,
+   "german_saxon": 0.25,
+   "hungarian": 0.2
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 34,
+   "grain": 18
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Bistri\u021ba (Bistritz) was a Saxon town on Transylvania's north-eastern edge, trading toward Moldavia through the Tihu\u021ba pass \u2014 the route Bram Stoker later borrowed for Dracula's journey. Saxon villages with fortified churches dotted its hinterland, built against Tatar and Ottoman raids. Those church-fortresses are the clearest stone record of how insecure this frontier long was."
+ },
+ {
+  "id": "satu_mare",
+  "name": "Satu Mare",
+  "state": "Crisana",
+  "owner1836": "AUS",
+  "x": 954,
+  "y": 162,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 240,
+  "cultures": {
+   "hungarian": 0.44,
+   "romanian": 0.42,
+   "jewish": 0.14
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 40,
+   "timber": 14
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Satu Mare (Szatm\u00e1rn\u00e9meti) sat on the Some\u0219 river where the Hungarian plain meets Transylvania's hills, a market of Hungarian, Romanian and Jewish communities. The 1711 Peace of Szatm\u00e1r, ending the R\u00e1k\u00f3czi revolt, was signed nearby and shaped Hungary's place in the Habsburg monarchy. Its borderland position meant 20th-century frontiers kept moving over it."
+ },
+ {
+  "id": "chisinau",
+  "name": "Chisinau",
+  "state": "Bessarabia",
+  "owner1836": "RUS",
+  "x": 984,
+  "y": 166,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 280,
+  "cultures": {
+   "romanian": 0.62,
+   "ukrainian": 0.14,
+   "jewish": 0.12,
+   "russian": 0.12
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 40,
+   "wine": 22
+  },
+  "buildings": {
+   "winery": 1,
+   "food_industry": 1
+  },
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Chi\u0219in\u0103u (Kishinev) was a Moldavian market town until Russia annexed Bessarabia in 1812 and made it a provincial capital. Russian administration, colonists and a large Jewish community transformed it, while the Romanian-speaking countryside remained largely peasant and Orthodox. The 1903 pogrom here shocked the world and exposed the violence latent in the empire's borderlands."
+ },
+ {
+  "id": "balti",
+  "name": "Balti",
+  "state": "Bessarabia",
+  "owner1836": "RUS",
+  "x": 979,
+  "y": 162,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 230,
+  "cultures": {
+   "romanian": 0.66,
+   "ukrainian": 0.18,
+   "jewish": 0.1,
+   "russian": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 46,
+   "timber": 10
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "B\u0103l\u021bi was northern Bessarabia's market town, trading grain and livestock between Moldavia, Bukovina and the Ukrainian steppe. After 1812 it developed under Russian rule, with Jewish merchants prominent in its fairs. Its hinterland of Romanian and Ukrainian villages illustrates Bessarabia's mixed character, which every census and claimant state described differently."
+ },
+ {
+  "id": "ismail",
+  "name": "Ismail",
+  "state": "Bessarabia",
+  "owner1836": "RUS",
+  "x": 984,
+  "y": 178,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 200,
+  "cultures": {
+   "romanian": 0.5,
+   "ukrainian": 0.24,
+   "bulgarian": 0.14,
+   "russian": 0.12
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 42
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Ismail, on the Danube's Chilia branch, was an Ottoman fortress taken by Russia in 1790 and again in 1812, anchoring Russian control of the delta's northern shore. Grain, fish and customs made it valuable; malaria and shifting channels made it hard to hold. Control of Ismail and the delta mouths was a standing Russo-Ottoman quarrel with direct effects on Romanian trade."
+ },
+ {
+  "id": "bender",
+  "name": "Bender",
+  "state": "Bessarabia",
+  "owner1836": "RUS",
+  "x": 987,
+  "y": 168,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 190,
+  "cultures": {
+   "romanian": 0.56,
+   "ukrainian": 0.2,
+   "russian": 0.16,
+   "jewish": 0.08
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 38,
+   "wine": 14
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Bender (Tighina) guarded a Dniester crossing where Moldavia, the steppe and the Black Sea world met; its Ottoman fortress hosted the exiled Charles XII of Sweden after Poltava. Russia's annexation of Bessarabia in 1812 made the Dniester an imperial border. Fortresses like Bender show why the principalities' fate was decided by empires fighting over river lines."
+ },
+ {
+  "id": "constanta",
+  "name": "Constanta",
+  "state": "Dobruja",
+  "owner1836": "OTT",
+  "x": 983,
+  "y": 185,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 190,
+  "cultures": {
+   "turkish": 0.42,
+   "romanian": 0.3,
+   "bulgarian": 0.16,
+   "greek": 0.12
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 30
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Constan\u021ba, ancient Tomis where Ovid was exiled, was in 1836 a small Ottoman port in Dobruja with Turkish, Tatar, Greek and Bulgarian inhabitants. Romania's acquisition of Dobruja in 1878 turned it into the kingdom's sea gate, with a modern harbour and the Danube bridge at Cernavod\u0103. Few places show state-building as concretely: a backwater became a national port within a generation."
+ },
+ {
+  "id": "tulcea",
+  "name": "Tulcea",
+  "state": "Dobruja",
+  "owner1836": "OTT",
+  "x": 984,
+  "y": 179,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 180,
+  "cultures": {
+   "romanian": 0.44,
+   "turkish": 0.26,
+   "bulgarian": 0.18,
+   "ukrainian": 0.12
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 28,
+   "timber": 10
+  },
+  "buildings": {},
+  "region": "romania",
+  "romanianRegion": true,
+  "history": "Tulcea commanded the Danube where the river splits into its delta channels, a fishing and trading town of Romanians, Turks, Bulgarians, Ukrainians and Lipovan Russians. Whoever held Tulcea could watch traffic to Gala\u021bi and Br\u0103ila. The delta's reeds, fish and shifting sandbars made it rich, unhealthy and nearly impossible to fortify \u2014 geography resisting empire."
+ },
+ {
+  "id": "washington",
+  "name": "Washington",
+  "state": "District of Columbia",
+  "owner1836": "USA",
+  "x": 455,
+  "y": 221,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 620,
+  "cultures": {
+   "american": 0.78,
+   "african_enslaved": 0.16,
+   "german": 0.06
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 22,
+   "timber": 8
+  },
+  "buildings": {
+   "university": 1,
+   "barracks": 1,
+   "construction_sector": 1,
+   "arms_factory": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.16,
+  "history": "The federal capital was still a muddy, half-built city of grand avenues in 1836, its politics dominated by Andrew Jackson and the fight over the national bank. Slavery was legal in the District itself, a fact abolitionists cited constantly."
+ },
+ {
+  "id": "new_york",
+  "name": "New York",
+  "state": "New York",
+  "owner1836": "USA",
+  "x": 470,
+  "y": 209,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 2450,
+  "cultures": {
+   "american": 0.82,
+   "irish": 0.08,
+   "german": 0.06,
+   "african_enslaved": 0.04
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 46,
+   "timber": 14
+  },
+  "buildings": {
+   "shipyard": 2,
+   "textile_mill": 2,
+   "construction_sector": 2,
+   "food_industry": 1,
+   "port": 2
+  },
+  "region": "americas",
+  "history": "America's great port and financial centre, swollen by Erie Canal trade and the first waves of Irish and German immigration. Cotton from the South passed through its counting houses to Liverpool."
+ },
+ {
+  "id": "boston",
+  "name": "Boston",
+  "state": "Massachusetts",
+  "owner1836": "USA",
+  "x": 485,
+  "y": 197,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 1420,
+  "cultures": {
+   "american": 0.9,
+   "irish": 0.07,
+   "african_enslaved": 0.03
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 18,
+   "timber": 10
+  },
+  "buildings": {
+   "shipyard": 2,
+   "textile_mill": 2,
+   "university": 2,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "history": "New England's mercantile and intellectual capital: textile mills at Lowell, clipper ships, and the loudest abolitionist voices in the republic."
+ },
+ {
+  "id": "philadelphia",
+  "name": "Philadelphia",
+  "state": "Pennsylvania",
+  "owner1836": "USA",
+  "x": 464,
+  "y": 213,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 1850,
+  "cultures": {
+   "american": 0.84,
+   "german": 0.1,
+   "african_enslaved": 0.06
+  },
+  "religion": "protestant",
+  "resources": {
+   "coal": 85,
+   "iron": 42,
+   "grain": 34,
+   "oil": 18
+  },
+  "buildings": {
+   "steel_mill": 1,
+   "tool_workshop": 1,
+   "textile_mill": 2,
+   "construction_sector": 1,
+   "shipyard": 1
+  },
+  "region": "americas",
+  "history": "Pennsylvania coal and iron fed early American industry around Philadelphia and Pittsburgh. The city had been the republic's first capital and remained a publishing and banking centre."
+ },
+ {
+  "id": "richmond",
+  "name": "Richmond",
+  "state": "Virginia",
+  "owner1836": "USA",
+  "x": 453,
+  "y": 230,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 1120,
+  "cultures": {
+   "american": 0.55,
+   "african_enslaved": 0.42,
+   "german": 0.03
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 30,
+   "cotton": 34,
+   "timber": 12
+  },
+  "buildings": {
+   "food_industry": 1,
+   "plantation": 1,
+   "barracks": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.42,
+  "history": "Virginia's capital and a tobacco and flour port on the James. Enslaved people were nearly half the population, and Virginia exported enslaved labourers to the cotton frontier."
+ },
+ {
+  "id": "atlanta",
+  "name": "Atlanta",
+  "state": "Georgia",
+  "owner1836": "USA",
+  "x": 418,
+  "y": 255,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 720,
+  "cultures": {
+   "american": 0.58,
+   "african_enslaved": 0.4,
+   "native_american": 0.02
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 72,
+   "grain": 20,
+   "timber": 14
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "americas",
+  "slaveShare": 0.4,
+  "history": "Georgia's cotton upcountry was being cleared and planted at furious speed after Cherokee removal. A rail junction here would soon be called Atlanta."
+ },
+ {
+  "id": "charleston",
+  "name": "Charleston",
+  "state": "South Carolina",
+  "owner1836": "USA",
+  "x": 441,
+  "y": 261,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 830,
+  "cultures": {
+   "american": 0.48,
+   "african_enslaved": 0.5,
+   "french": 0.02
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 64,
+   "grain": 14
+  },
+  "buildings": {
+   "plantation": 2,
+   "port": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.5,
+  "history": "The great rice and cotton port of the lowcountry, where enslaved Africans and their descendants outnumbered whites. Nullification politics made Charleston the ideological capital of states' rights."
+ },
+ {
+  "id": "new_orleans",
+  "name": "New Orleans",
+  "state": "Louisiana",
+  "owner1836": "USA",
+  "x": 390,
+  "y": 280,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 760,
+  "cultures": {
+   "american": 0.52,
+   "french": 0.24,
+   "african_enslaved": 0.24
+  },
+  "religion": "catholic",
+  "resources": {
+   "cotton": 58,
+   "grain": 16
+  },
+  "buildings": {
+   "plantation": 2,
+   "port": 2,
+   "food_industry": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.24,
+  "history": "The mouth of the Mississippi funnelled the continent's cotton and grain to world markets. Creole, French, Spanish and Anglo cultures collided in a slave-trading port of enormous wealth and disease."
+ },
+ {
+  "id": "nashville",
+  "name": "Nashville",
+  "state": "Tennessee",
+  "owner1836": "USA",
+  "x": 406,
+  "y": 239,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 920,
+  "cultures": {
+   "american": 0.76,
+   "african_enslaved": 0.22,
+   "native_american": 0.02
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 34,
+   "cotton": 40,
+   "timber": 12
+  },
+  "buildings": {
+   "plantation": 1,
+   "food_industry": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.22
+ },
+ {
+  "id": "st_louis",
+  "name": "St Louis",
+  "state": "Missouri",
+  "owner1836": "USA",
+  "x": 389,
+  "y": 223,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 1,
+  "fort": 0,
+  "pop": 820,
+  "cultures": {
+   "american": 0.72,
+   "german": 0.12,
+   "french": 0.08,
+   "african_enslaved": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 40,
+   "timber": 16,
+   "iron": 14
+  },
+  "buildings": {
+   "food_industry": 1,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.08,
+  "history": "Gateway to the West on the Mississippi, where steamboats, fur traders and German immigrants met. Missouri's admission as a slave state in 1820 had required the Missouri Compromise."
+ },
+ {
+  "id": "chicago",
+  "name": "Chicago",
+  "state": "Illinois",
+  "owner1836": "USA",
+  "x": 402,
+  "y": 201,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 540,
+  "cultures": {
+   "american": 0.82,
+   "german": 0.1,
+   "irish": 0.08
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 52,
+   "timber": 12
+  },
+  "buildings": {
+   "food_industry": 1,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "history": "A swampy Lake Michigan town in 1836, incorporated the next year. Prairie grain, canals and soon railroads would make it the continent's great inland entrepot."
+ },
+ {
+  "id": "detroit",
+  "name": "Detroit",
+  "state": "Michigan",
+  "owner1836": "USA",
+  "x": 425,
+  "y": 198,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 430,
+  "cultures": {
+   "american": 0.8,
+   "french": 0.1,
+   "german": 0.1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 26,
+   "timber": 18,
+   "iron": 16
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "minneapolis",
+  "name": "Minneapolis",
+  "state": "Minnesota Territory",
+  "owner1836": "USA",
+  "x": 374,
+  "y": 181,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 260,
+  "cultures": {
+   "american": 0.7,
+   "native_american": 0.2,
+   "german": 0.1
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 30,
+   "timber": 22
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "kansas_city",
+  "name": "Kansas City",
+  "state": "Missouri",
+  "owner1836": "USA",
+  "x": 367,
+  "y": 219,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 420,
+  "cultures": {
+   "american": 0.82,
+   "african_enslaved": 0.12,
+   "native_american": 0.06
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 36
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.12
+ },
+ {
+  "id": "little_rock",
+  "name": "Little Rock",
+  "state": "Arkansas",
+  "owner1836": "USA",
+  "x": 379,
+  "y": 249,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 320,
+  "cultures": {
+   "american": 0.72,
+   "african_enslaved": 0.24,
+   "native_american": 0.04
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 44,
+   "timber": 14,
+   "grain": 14
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.24
+ },
+ {
+  "id": "jackson",
+  "name": "Jackson",
+  "state": "Mississippi",
+  "owner1836": "USA",
+  "x": 389,
+  "y": 265,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 540,
+  "cultures": {
+   "american": 0.48,
+   "african_enslaved": 0.5,
+   "native_american": 0.02
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 78,
+   "grain": 12
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "americas",
+  "slaveShare": 0.5
+ },
+ {
+  "id": "montgomery",
+  "name": "Montgomery",
+  "state": "Alabama",
+  "owner1836": "USA",
+  "x": 409,
+  "y": 264,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 620,
+  "cultures": {
+   "american": 0.54,
+   "african_enslaved": 0.44,
+   "native_american": 0.02
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 82,
+   "grain": 14
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "americas",
+  "slaveShare": 0.44
+ },
+ {
+  "id": "florida",
+  "name": "Tallahassee",
+  "state": "Florida",
+  "owner1836": "USA",
+  "x": 419,
+  "y": 277,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 180,
+  "cultures": {
+   "american": 0.52,
+   "african_enslaved": 0.42,
+   "spanish": 0.06
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 30,
+   "timber": 16
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.42
+ },
+ {
+  "id": "austin",
+  "name": "Austin",
+  "state": "Texas",
+  "owner1836": "TEX",
+  "x": 352,
+  "y": 278,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 90,
+  "cultures": {
+   "texan": 0.62,
+   "mexican": 0.22,
+   "african_enslaved": 0.16
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 16,
+   "cotton": 18
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.16,
+  "history": "Anglo settlers had just won Texas independence at San Jacinto in 1836. The republic was land-rich, cash-poor, unrecognized by Mexico, and hungry for annexation to the United States - and for enslaved labour to plant cotton."
+ },
+ {
+  "id": "houston",
+  "name": "Houston",
+  "state": "Texas",
+  "owner1836": "TEX",
+  "x": 363,
+  "y": 281,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 110,
+  "cultures": {
+   "texan": 0.66,
+   "mexican": 0.16,
+   "african_enslaved": 0.18
+  },
+  "religion": "protestant",
+  "resources": {
+   "cotton": 26,
+   "timber": 12,
+   "oil": 26
+  },
+  "buildings": {
+   "plantation": 1,
+   "port": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.18
+ },
+ {
+  "id": "dallas",
+  "name": "Dallas",
+  "state": "Texas",
+  "owner1836": "TEX",
+  "x": 356,
+  "y": 261,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 80,
+  "cultures": {
+   "texan": 0.7,
+   "mexican": 0.14,
+   "african_enslaved": 0.1,
+   "native_american": 0.06
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 20,
+   "cotton": 16
+  },
+  "buildings": {},
+  "region": "americas",
+  "slaveShare": 0.1
+ },
+ {
+  "id": "mexico_city",
+  "name": "Mexico City",
+  "state": "Valley of Mexico",
+  "owner1836": "MEX",
+  "x": 345,
+  "y": 351,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1450,
+  "cultures": {
+   "mexican": 0.86,
+   "spanish": 0.08,
+   "native_american": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 44,
+   "sulphur": 14
+  },
+  "buildings": {
+   "university": 1,
+   "barracks": 1,
+   "construction_sector": 1,
+   "textile_mill": 1
+  },
+  "region": "americas",
+  "history": "Capital of a republic fifteen years from independence, built on Tenochtitlan in a high lake basin. Santa Anna's centralism, church and army privileges, and empty coffers made stability elusive."
+ },
+ {
+  "id": "veracruz",
+  "name": "Veracruz",
+  "state": "Veracruz",
+  "owner1836": "MEX",
+  "x": 360,
+  "y": 352,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 520,
+  "cultures": {
+   "mexican": 0.9,
+   "spanish": 0.06,
+   "african_enslaved": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 18,
+   "tea_coffee": 22
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 1
+  },
+  "region": "americas",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "monterrey",
+  "name": "Monterrey",
+  "state": "Nuevo Leon",
+  "owner1836": "MEX",
+  "x": 339,
+  "y": 309,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 380,
+  "cultures": {
+   "mexican": 0.94,
+   "spanish": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 16,
+   "iron": 12
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "guadalajara",
+  "name": "Guadalajara",
+  "state": "Jalisco",
+  "owner1836": "MEX",
+  "x": 324,
+  "y": 342,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 640,
+  "cultures": {
+   "mexican": 0.94,
+   "spanish": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "food_industry": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "merida",
+  "name": "Merida",
+  "state": "Yucatan",
+  "owner1836": "MEX",
+  "x": 392,
+  "y": 340,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 460,
+  "cultures": {
+   "mexican": 0.55,
+   "native_american": 0.42,
+   "spanish": 0.03
+  },
+  "religion": "catholic",
+  "resources": {
+   "cotton": 22,
+   "grain": 10
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "hermosillo",
+  "name": "Hermosillo",
+  "state": "Sonora",
+  "owner1836": "MEX",
+  "x": 286,
+  "y": 286,
+  "terrain": "desert",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 190,
+  "cultures": {
+   "mexican": 0.88,
+   "native_american": 0.12
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 8,
+   "iron": 18
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "san_francisco",
+  "name": "San Francisco",
+  "state": "Alta California",
+  "owner1836": "MEX",
+  "x": 228,
+  "y": 228,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 120,
+  "cultures": {
+   "mexican": 0.55,
+   "native_american": 0.35,
+   "american": 0.1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 14,
+   "timber": 14,
+   "iron": 20
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "americas",
+  "history": "A Mexican presidio and mission bay with a few hundred settlers in 1836. Gold in the Sierra foothills would transform it within a generation - if it stayed Mexican that long."
+ },
+ {
+  "id": "los_angeles",
+  "name": "Los Angeles",
+  "state": "Alta California",
+  "owner1836": "MEX",
+  "x": 249,
+  "y": 253,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 150,
+  "cultures": {
+   "mexican": 0.7,
+   "native_american": 0.28,
+   "american": 0.02
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 16,
+   "wine": 10
+  },
+  "buildings": {
+   "food_industry": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "santa_fe",
+  "name": "Santa Fe",
+  "state": "New Mexico",
+  "owner1836": "MEX",
+  "x": 311,
+  "y": 242,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 160,
+  "cultures": {
+   "mexican": 0.78,
+   "native_american": 0.22
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 8,
+   "sulphur": 10
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "phoenix",
+  "name": "Phoenix",
+  "state": "Arizona",
+  "owner1836": "MEX",
+  "x": 280,
+  "y": 257,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 70,
+  "cultures": {
+   "mexican": 0.5,
+   "native_american": 0.5
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 6,
+   "iron": 14
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "salt_lake",
+  "name": "Salt Lake",
+  "state": "Utah",
+  "owner1836": "MEX",
+  "x": 281,
+  "y": 208,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 60,
+  "cultures": {
+   "native_american": 0.8,
+   "mexican": 0.2
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 8,
+   "timber": 8
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "denver",
+  "name": "Denver",
+  "state": "Colorado",
+  "owner1836": "UNC",
+  "x": 315,
+  "y": 215,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 90,
+  "cultures": {
+   "native_american": 0.85,
+   "american": 0.15
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 10,
+   "coal": 26,
+   "iron": 24
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "omaha",
+  "name": "Omaha",
+  "state": "Nebraska",
+  "owner1836": "UNC",
+  "x": 361,
+  "y": 205,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 140,
+  "cultures": {
+   "native_american": 0.9,
+   "american": 0.1
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 26
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "seattle",
+  "name": "Seattle",
+  "state": "Puget Sound",
+  "owner1836": "UNC",
+  "x": 229,
+  "y": 163,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 110,
+  "cultures": {
+   "native_american": 0.88,
+   "british": 0.06,
+   "american": 0.06
+  },
+  "religion": "animist",
+  "resources": {
+   "timber": 36,
+   "grain": 8
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "americas",
+  "history": "Coast Salish villages around Puget Sound, with British and American traders contesting the Oregon Country. Timber and a superb harbour awaited whoever colonized it."
+ },
+ {
+  "id": "portland",
+  "name": "Portland",
+  "state": "Oregon Country",
+  "owner1836": "UNC",
+  "x": 227,
+  "y": 177,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 130,
+  "cultures": {
+   "native_american": 0.82,
+   "british": 0.1,
+   "american": 0.08
+  },
+  "religion": "animist",
+  "resources": {
+   "timber": 34,
+   "grain": 14
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "toronto",
+  "name": "Toronto",
+  "state": "Upper Canada",
+  "owner1836": "CAN",
+  "x": 443,
+  "y": 189,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 520,
+  "cultures": {
+   "british": 0.78,
+   "french": 0.1,
+   "native_american": 0.12
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 30,
+   "timber": 16
+  },
+  "buildings": {
+   "construction_sector": 1,
+   "barracks": 1
+  },
+  "region": "americas",
+  "history": "Upper Canada's capital, a Loyalist town of British settlers pressing for responsible government. Rebellion would erupt in 1837."
+ },
+ {
+  "id": "montreal",
+  "name": "Montreal",
+  "state": "Lower Canada",
+  "owner1836": "CAN",
+  "x": 472,
+  "y": 177,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 680,
+  "cultures": {
+   "french": 0.68,
+   "british": 0.28,
+   "native_american": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "timber": 20
+  },
+  "buildings": {
+   "port": 1,
+   "shipyard": 1,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "history": "The St Lawrence entrepot where French-speaking habitants, British merchants and fur-trade wealth met. Patriote resentment of the anglophone oligarchy was near boiling point."
+ },
+ {
+  "id": "quebec",
+  "name": "Quebec City",
+  "state": "Lower Canada",
+  "owner1836": "CAN",
+  "x": 484,
+  "y": 168,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 2,
+  "pop": 460,
+  "cultures": {
+   "french": 0.84,
+   "british": 0.14,
+   "native_american": 0.02
+  },
+  "religion": "catholic",
+  "resources": {
+   "timber": 26,
+   "grain": 16
+  },
+  "buildings": {
+   "barracks": 1,
+   "logging_camp": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "halifax",
+  "name": "Halifax",
+  "state": "Nova Scotia",
+  "owner1836": "CAN",
+  "x": 522,
+  "y": 183,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 2,
+  "pop": 300,
+  "cultures": {
+   "british": 0.88,
+   "french": 0.08,
+   "native_american": 0.04
+  },
+  "religion": "protestant",
+  "resources": {
+   "timber": 18,
+   "grain": 10
+  },
+  "buildings": {
+   "shipyard": 1,
+   "barracks": 1,
+   "port": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "winnipeg",
+  "name": "Winnipeg",
+  "state": "Red River",
+  "owner1836": "CAN",
+  "x": 355,
+  "y": 147,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 120,
+  "cultures": {
+   "native_american": 0.55,
+   "french": 0.3,
+   "british": 0.15
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 22,
+   "timber": 10
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "vancouver",
+  "name": "Vancouver",
+  "state": "British Columbia",
+  "owner1836": "CAN",
+  "x": 225,
+  "y": 151,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 90,
+  "cultures": {
+   "native_american": 0.85,
+   "british": 0.15
+  },
+  "religion": "animist",
+  "resources": {
+   "timber": 38
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "edmonton",
+  "name": "Edmonton",
+  "state": "Saskatchewan",
+  "owner1836": "CAN",
+  "x": 273,
+  "y": 123,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 80,
+  "cultures": {
+   "native_american": 0.8,
+   "french": 0.1,
+   "british": 0.1
+  },
+  "religion": "animist",
+  "resources": {
+   "timber": 22,
+   "grain": 12
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "regina",
+  "name": "Regina",
+  "state": "Saskatchewan",
+  "owner1836": "CAN",
+  "x": 317,
+  "y": 144,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 70,
+  "cultures": {
+   "native_american": 0.92,
+   "british": 0.08
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 24
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "prince_george",
+  "name": "Prince George",
+  "state": "British Columbia",
+  "owner1836": "CAN",
+  "x": 227,
+  "y": 121,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 50,
+  "cultures": {
+   "native_american": 0.9,
+   "british": 0.1
+  },
+  "religion": "animist",
+  "resources": {
+   "timber": 30
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "anchorage",
+  "name": "Anchorage",
+  "state": "Russian America",
+  "owner1836": "RUS",
+  "x": 90,
+  "y": 72,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 60,
+  "cultures": {
+   "native_american": 0.82,
+   "russian": 0.18
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 20
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "americas",
+  "history": "Russian America was run by the Russian-American Company for furs, with Sitka as its capital. The colony cost more than it earned; St Petersburg would eventually sell it."
+ },
+ {
+  "id": "havana",
+  "name": "Havana",
+  "state": "Cuba",
+  "owner1836": "SPA",
+  "x": 428,
+  "y": 326,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 2,
+  "pop": 620,
+  "cultures": {
+   "spanish": 0.52,
+   "african_enslaved": 0.42,
+   "french": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 64,
+   "grain": 12
+  },
+  "buildings": {
+   "plantation": 3,
+   "port": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.42,
+  "islandGroup": "cuba",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Spain's richest remaining colony: sugar plantations worked by enslaved Africans made Havana a glittering, brutal port. The United States coveted Cuba and Spain knew it."
+ },
+ {
+  "id": "san_juan",
+  "name": "San Juan",
+  "state": "Puerto Rico",
+  "owner1836": "SPA",
+  "x": 510,
+  "y": 357,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 2,
+  "pop": 340,
+  "cultures": {
+   "spanish": 0.62,
+   "african_enslaved": 0.34,
+   "french": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 38
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "americas",
+  "slaveShare": 0.34,
+  "islandGroup": "puerto_rico",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "port_au_prince",
+  "name": "Port-au-Prince",
+  "state": "Haiti",
+  "owner1836": "HAI",
+  "x": 479,
+  "y": 357,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 560,
+  "cultures": {
+   "african_enslaved": 0.05,
+   "caribbean": 0.9,
+   "french": 0.05
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 30,
+   "grain": 10
+  },
+  "buildings": {
+   "plantation": 1,
+   "port": 1
+  },
+  "region": "americas",
+  "islandGroup": "hispaniola",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Haiti, born of the only successful slave revolution, still paid France a crippling indemnity for recognition and ruled the whole island of Hispaniola, including Spanish Santo Domingo."
+ },
+ {
+  "id": "guatemala",
+  "name": "Guatemala City",
+  "state": "Central America",
+  "owner1836": "CAM",
+  "x": 388,
+  "y": 383,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 620,
+  "cultures": {
+   "mexican": 0.5,
+   "native_american": 0.46,
+   "spanish": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 26,
+   "grain": 18
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "americas",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "The Federal Republic of Central America, Morazan's liberal project, was already fraying into its constituent states. A canal through Panama or Nicaragua was the region's great temptation."
+ },
+ {
+  "id": "bogota",
+  "name": "Bogota",
+  "state": "New Granada",
+  "owner1836": "COL",
+  "x": 470,
+  "y": 449,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 780,
+  "cultures": {
+   "colombian": 0.82,
+   "spanish": 0.08,
+   "african_enslaved": 0.1
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26,
+   "tea_coffee": 24
+  },
+  "buildings": {
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.1,
+  "history": "A high Andean capital of lawyers, priests and coffee haciendas. New Granada, Venezuela and Ecuador had been Bolivar's Gran Colombia only five years before."
+ },
+ {
+  "id": "panama",
+  "name": "Panama City",
+  "state": "Panama",
+  "owner1836": "COL",
+  "x": 443,
+  "y": 420,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 180,
+  "cultures": {
+   "colombian": 0.7,
+   "spanish": 0.1,
+   "african_enslaved": 0.2
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 8
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.2,
+  "history": "The isthmus crossing between oceans: mule trains and canoes carried treasure and travellers where a canal would one day be cut."
+ },
+ {
+  "id": "caracas",
+  "name": "Caracas",
+  "state": "Venezuela",
+  "owner1836": "VEN",
+  "x": 506,
+  "y": 410,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 520,
+  "cultures": {
+   "venezuelan": 0.72,
+   "spanish": 0.12,
+   "african_enslaved": 0.16
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 34,
+   "grain": 12,
+   "oil": 34
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "americas",
+  "slaveShare": 0.16,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "quito",
+  "name": "Quito",
+  "state": "Ecuador",
+  "owner1836": "ECU",
+  "x": 448,
+  "y": 481,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 560,
+  "cultures": {
+   "ecuadorian": 0.6,
+   "native_american": 0.34,
+   "spanish": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 20
+  },
+  "buildings": {
+   "textile_mill": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "lima",
+  "name": "Lima",
+  "state": "Peru",
+  "owner1836": "PER",
+  "x": 455,
+  "y": 560,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 720,
+  "cultures": {
+   "peruvian": 0.66,
+   "spanish": 0.14,
+   "native_american": 0.12,
+   "african_enslaved": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 22,
+   "cotton": 26,
+   "sulphur": 16
+  },
+  "buildings": {
+   "port": 1,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.08,
+  "history": "The old viceregal capital, living on guano-to-come, silver and coastal cotton. Santa Cruz's Peru-Bolivian Confederation, proclaimed in 1836, alarmed Chile and Argentina."
+ },
+ {
+  "id": "arequipa",
+  "name": "Arequipa",
+  "state": "Peru",
+  "owner1836": "PER",
+  "x": 483,
+  "y": 589,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 380,
+  "cultures": {
+   "peruvian": 0.7,
+   "native_american": 0.26,
+   "spanish": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 14,
+   "wine": 8
+  },
+  "buildings": {},
+  "region": "americas"
+ },
+ {
+  "id": "la_paz",
+  "name": "La Paz",
+  "state": "Bolivia",
+  "owner1836": "BOL",
+  "x": 500,
+  "y": 590,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 620,
+  "cultures": {
+   "bolivian": 0.48,
+   "native_american": 0.48,
+   "spanish": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 16,
+   "iron": 20
+  },
+  "buildings": {
+   "mine": 1
+  },
+  "region": "americas",
+  "history": "A city in a canyon below the Altiplano, seat of Santa Cruz's ambitious confederation with Peru. Indigenous Aymara and Quechua majorities paid tribute that funded the state."
+ },
+ {
+  "id": "potosi",
+  "name": "Potosi",
+  "state": "Bolivia",
+  "owner1836": "BOL",
+  "x": 511,
+  "y": 611,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 340,
+  "cultures": {
+   "bolivian": 0.5,
+   "native_american": 0.46,
+   "spanish": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "iron": 72,
+   "sulphur": 20,
+   "nitrate": 24
+  },
+  "buildings": {
+   "mine": 2
+  },
+  "region": "americas",
+  "history": "The silver mountain that had financed the Spanish empire was much diminished, but Potosi's mines still anchored Bolivia's economy and its forced-labour memories."
+ },
+ {
+  "id": "antofagasta",
+  "name": "Antofagasta",
+  "state": "Atacama",
+  "owner1836": "BOL",
+  "x": 488,
+  "y": 637,
+  "terrain": "desert",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 90,
+  "cultures": {
+   "bolivian": 0.6,
+   "chilean": 0.3,
+   "native_american": 0.1
+  },
+  "religion": "catholic",
+  "resources": {
+   "nitrate": 230,
+   "iron": 30
+  },
+  "buildings": {
+   "mine": 1
+  },
+  "region": "americas",
+  "history": "Bolivia's Pacific outlet in the Atacama desert. Nitrate deposits here would become so valuable that Chile, Bolivia and Peru would fight a war over them."
+ },
+ {
+  "id": "santiago",
+  "name": "Santiago",
+  "state": "Chile",
+  "owner1836": "CHL",
+  "x": 487,
+  "y": 703,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 640,
+  "cultures": {
+   "chilean": 0.88,
+   "spanish": 0.08,
+   "native_american": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "wine": 14,
+   "iron": 18
+  },
+  "buildings": {
+   "construction_sector": 1,
+   "barracks": 1,
+   "food_industry": 1
+  },
+  "region": "americas",
+  "history": "Chile was the most stable republic in Spanish America: a conservative constitution, wheat and copper exports, and an army that would soon march north against the Peru-Bolivian Confederation."
+ },
+ {
+  "id": "valparaiso",
+  "name": "Valparaiso",
+  "state": "Chile",
+  "owner1836": "CHL",
+  "x": 482,
+  "y": 700,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 320,
+  "cultures": {
+   "chilean": 0.86,
+   "british": 0.08,
+   "spanish": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 14
+  },
+  "buildings": {
+   "port": 2,
+   "shipyard": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "buenos_aires",
+  "name": "Buenos Aires",
+  "state": "Argentina",
+  "owner1836": "ARG",
+  "x": 548,
+  "y": 711,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 720,
+  "cultures": {
+   "argentine": 0.78,
+   "spanish": 0.1,
+   "african_enslaved": 0.08,
+   "italian": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 54,
+   "timber": 8
+  },
+  "buildings": {
+   "port": 1,
+   "food_industry": 2,
+   "construction_sector": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.08,
+  "history": "Rosas ruled the Argentine Confederation from Buenos Aires, controlling customs revenue and the pampas cattle frontier. European immigration, barely begun, would remake the city."
+ },
+ {
+  "id": "cordoba",
+  "name": "Cordoba",
+  "state": "Argentina",
+  "owner1836": "ARG",
+  "x": 519,
+  "y": 689,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 360,
+  "cultures": {
+   "argentine": 0.88,
+   "spanish": 0.08,
+   "native_american": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 26
+  },
+  "buildings": {
+   "university": 1
+  },
+  "region": "americas"
+ },
+ {
+  "id": "montevideo",
+  "name": "Montevideo",
+  "state": "Uruguay",
+  "owner1836": "URY",
+  "x": 559,
+  "y": 713,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 240,
+  "cultures": {
+   "uruguayan": 0.76,
+   "spanish": 0.12,
+   "african_enslaved": 0.12
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 22
+  },
+  "buildings": {
+   "port": 1,
+   "food_industry": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.12
+ },
+ {
+  "id": "asuncion",
+  "name": "Asuncion",
+  "state": "Paraguay",
+  "owner1836": "PRY",
+  "x": 552,
+  "y": 649,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 300,
+  "cultures": {
+   "paraguayan": 0.62,
+   "native_american": 0.34,
+   "spanish": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 18,
+   "timber": 20
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "barracks": 1
+  },
+  "region": "americas",
+  "history": "Francia's Paraguay was a hermit state: no foreign trade to speak of, state-run yerba mate, and a Guarani-speaking peasantry under tight central control."
+ },
+ {
+  "id": "rio",
+  "name": "Rio de Janeiro",
+  "state": "Brazil",
+  "owner1836": "BRA",
+  "x": 624,
+  "y": 633,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 1240,
+  "cultures": {
+   "brazilian": 0.54,
+   "african_enslaved": 0.4,
+   "portuguese": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 72,
+   "grain": 16
+  },
+  "buildings": {
+   "port": 2,
+   "plantation": 2,
+   "construction_sector": 1,
+   "shipyard": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.4,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Capital of the Brazilian empire, a slave port where coffee from the Paraiba valley was replacing sugar as the great export. The boy-emperor Pedro II was ten; regents governed amid provincial revolts."
+ },
+ {
+  "id": "sao_paulo",
+  "name": "Sao Paulo",
+  "state": "Brazil",
+  "owner1836": "BRA",
+  "x": 607,
+  "y": 637,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 920,
+  "cultures": {
+   "brazilian": 0.62,
+   "african_enslaved": 0.3,
+   "portuguese": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 66,
+   "grain": 20
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "americas",
+  "slaveShare": 0.3,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "salvador",
+  "name": "Salvador",
+  "state": "Bahia",
+  "owner1836": "BRA",
+  "x": 648,
+  "y": 567,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 1120,
+  "cultures": {
+   "brazilian": 0.44,
+   "african_enslaved": 0.52,
+   "portuguese": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 58,
+   "grain": 12
+  },
+  "buildings": {
+   "plantation": 3,
+   "port": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.52,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "recife",
+  "name": "Recife",
+  "state": "Pernambuco",
+  "owner1836": "BRA",
+  "x": 666,
+  "y": 533,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 940,
+  "cultures": {
+   "brazilian": 0.5,
+   "african_enslaved": 0.46,
+   "portuguese": 0.04
+  },
+  "religion": "catholic",
+  "resources": {
+   "tea_coffee": 54,
+   "cotton": 30
+  },
+  "buildings": {
+   "plantation": 3
+  },
+  "region": "americas",
+  "slaveShare": 0.46,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "belem",
+  "name": "Belem",
+  "state": "Para",
+  "owner1836": "BRA",
+  "x": 598,
+  "y": 490,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 520,
+  "cultures": {
+   "brazilian": 0.58,
+   "african_enslaved": 0.22,
+   "native_american": 0.2
+  },
+  "religion": "catholic",
+  "resources": {
+   "timber": 30,
+   "rubber": 64,
+   "grain": 10
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "plantation": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.22,
+  "buildingPms": {
+   "plantation": "rubber_plantation"
+  }
+ },
+ {
+  "id": "manaus",
+  "name": "Manaus",
+  "state": "Amazonas",
+  "owner1836": "BRA",
+  "x": 540,
+  "y": 501,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 210,
+  "cultures": {
+   "brazilian": 0.45,
+   "native_american": 0.45,
+   "african_enslaved": 0.1
+  },
+  "religion": "catholic",
+  "resources": {
+   "rubber": 88,
+   "timber": 28
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "americas",
+  "slaveShare": 0.1,
+  "buildingPms": {
+   "plantation": "rubber_plantation"
+  },
+  "history": "A river town deep in the Amazon forest. Rubber, still a curiosity in 1836, would make Manaus fabulously rich before the century ended."
+ },
+ {
+  "id": "beijing",
+  "name": "Beijing",
+  "state": "Zhili",
+  "owner1836": "QIN",
+  "x": 1422,
+  "y": 214,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 2,
+  "pop": 28000,
+  "cultures": {
+   "chinese_han": 0.86,
+   "manchu": 0.12,
+   "mongol": 0.02
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 1180,
+   "coal": 240
+  },
+  "buildings": {
+   "university": 1,
+   "barracks": 2,
+   "construction_sector": 1,
+   "textile_mill": 1
+  },
+  "region": "asia",
+  "history": "The Qing capital: the Forbidden City, the examination system, and a bureaucracy ruling some 400 million people. The Daoguang Emperor worried about opium imports, silver drain and British ships at Canton."
+ },
+ {
+  "id": "tianjin",
+  "name": "Tianjin",
+  "state": "Shandong",
+  "owner1836": "QIN",
+  "x": 1426,
+  "y": 219,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 22000,
+  "cultures": {
+   "chinese_han": 0.96,
+   "manchu": 0.04
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 980,
+   "cotton": 260
+  },
+  "buildings": {
+   "port": 1,
+   "textile_mill": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "shenyang",
+  "name": "Shenyang",
+  "state": "Manchuria",
+  "owner1836": "QIN",
+  "x": 1457,
+  "y": 201,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 4200,
+  "cultures": {
+   "manchu": 0.42,
+   "chinese_han": 0.52,
+   "mongol": 0.06
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 210,
+   "timber": 90
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "urumqi",
+  "name": "Urumqi",
+  "state": "Xinjiang",
+  "owner1836": "QIN",
+  "x": 1278,
+  "y": 188,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1300,
+  "cultures": {
+   "uyghur": 0.52,
+   "chinese_han": 0.3,
+   "manchu": 0.1,
+   "mongol": 0.08
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 52
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "dunhuang",
+  "name": "Dunhuang",
+  "state": "Gansu Corridor",
+  "owner1836": "QIN",
+  "x": 1314,
+  "y": 213,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 2100,
+  "cultures": {
+   "chinese_han": 0.82,
+   "uyghur": 0.1,
+   "mongol": 0.08
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 76
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "lanzhou",
+  "name": "Lanzhou",
+  "state": "Gansu",
+  "owner1836": "QIN",
+  "x": 1359,
+  "y": 239,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 15000,
+  "cultures": {
+   "chinese_han": 0.88,
+   "uyghur": 0.08,
+   "mongol": 0.04
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 620,
+   "coal": 120
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "xian",
+  "name": "Xian",
+  "state": "Shaanxi",
+  "owner1836": "QIN",
+  "x": 1385,
+  "y": 251,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 26000,
+  "cultures": {
+   "chinese_han": 0.97,
+   "manchu": 0.03
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 1120,
+   "coal": 340,
+   "iron": 120
+  },
+  "buildings": {
+   "textile_mill": 1,
+   "mine": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "chengdu",
+  "name": "Chengdu",
+  "state": "Sichuan",
+  "owner1836": "QIN",
+  "x": 1361,
+  "y": 275,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 36000,
+  "cultures": {
+   "chinese_han": 0.98,
+   "tibetan": 0.02
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 1580,
+   "tea_coffee": 180
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "food_industry": 1
+  },
+  "region": "asia",
+  "history": "The Sichuan basin, watered by the Dujiangyan irrigation works, was among the most densely farmed places on earth. Its rice fed armies and its silk clothed officials."
+ },
+ {
+  "id": "wuhan",
+  "name": "Wuhan",
+  "state": "Hubei",
+  "owner1836": "QIN",
+  "x": 1412,
+  "y": 276,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 1,
+  "fort": 0,
+  "pop": 62000,
+  "cultures": {
+   "chinese_han": 0.99,
+   "manchu": 0.01
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 2680,
+   "tea_coffee": 320,
+   "iron": 220,
+   "coal": 180
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "food_industry": 1
+  },
+  "region": "asia",
+  "history": "The Yangtze and Han rivers met at Wuhan, the commercial hinge of central China. Hubei, Hunan and Jiangxi together held more people than most empires."
+ },
+ {
+  "id": "nanjing",
+  "name": "Nanjing",
+  "state": "Jiangsu",
+  "owner1836": "QIN",
+  "x": 1434,
+  "y": 267,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 1,
+  "fort": 1,
+  "pop": 58000,
+  "cultures": {
+   "chinese_han": 0.98,
+   "manchu": 0.02
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 2480,
+   "cotton": 420,
+   "tea_coffee": 260
+  },
+  "buildings": {
+   "textile_mill": 3,
+   "university": 1
+  },
+  "region": "asia",
+  "history": "The former Ming capital on the Yangtze, famed for silk, porcelain and examination halls. A rebel kingdom would one day make it a capital again."
+ },
+ {
+  "id": "shanghai",
+  "name": "Shanghai",
+  "state": "Zhejiang",
+  "owner1836": "QIN",
+  "x": 1448,
+  "y": 272,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 42000,
+  "cultures": {
+   "chinese_han": 0.99,
+   "manchu": 0.01
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 1760,
+   "cotton": 520,
+   "tea_coffee": 340
+  },
+  "buildings": {
+   "textile_mill": 3,
+   "port": 1
+  },
+  "region": "asia",
+  "history": "A walled county town and cotton port at the Yangtze mouth, not yet a treaty port. Within a decade foreign concessions would make it China's window on the world."
+ },
+ {
+  "id": "fuzhou",
+  "name": "Fuzhou",
+  "state": "Fujian",
+  "owner1836": "QIN",
+  "x": 1437,
+  "y": 306,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 20000,
+  "cultures": {
+   "chinese_han": 0.99,
+   "manchu": 0.01
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 820,
+   "tea_coffee": 420,
+   "timber": 120
+  },
+  "buildings": {
+   "port": 1,
+   "shipyard": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "guangzhou",
+  "name": "Guangzhou",
+  "state": "Guangdong",
+  "owner1836": "QIN",
+  "x": 1407,
+  "y": 326,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 24000,
+  "cultures": {
+   "chinese_han": 0.98,
+   "manchu": 0.02
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 980,
+   "tea_coffee": 520,
+   "cotton": 180
+  },
+  "buildings": {
+   "port": 2,
+   "textile_mill": 2
+  },
+  "region": "asia",
+  "history": "Canton, the only port open to Western trade under the Canton System. British merchants chafed at restrictions while opium smuggling through Lintin island poisoned relations."
+ },
+ {
+  "id": "hong_kong",
+  "name": "Hong Kong",
+  "state": "Guangdong",
+  "owner1836": "QIN",
+  "x": 1411,
+  "y": 331,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 1600,
+  "cultures": {
+   "chinese_han": 0.99,
+   "british": 0.01
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 52
+  },
+  "buildings": {},
+  "region": "asia",
+  "islandGroup": "hong_kong"
+ },
+ {
+  "id": "taipei",
+  "name": "Taipei",
+  "state": "Taiwan",
+  "owner1836": "QIN",
+  "x": 1448,
+  "y": 313,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 2600,
+  "cultures": {
+   "chinese_han": 0.88,
+   "native_american": 0.12
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 130,
+   "tea_coffee": 90
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "asia",
+  "islandGroup": "taiwan"
+ },
+ {
+  "id": "kunming",
+  "name": "Kunming",
+  "state": "Yunnan",
+  "owner1836": "QIN",
+  "x": 1354,
+  "y": 313,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 12000,
+  "cultures": {
+   "chinese_han": 0.78,
+   "vietnamese": 0.06,
+   "tibetan": 0.16
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 480,
+   "opium": 90,
+   "iron": 80
+  },
+  "buildings": {
+   "mine": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "lhasa",
+  "name": "Lhasa",
+  "state": "Tibet",
+  "owner1836": "QIN",
+  "x": 1296,
+  "y": 282,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1600,
+  "cultures": {
+   "tibetan": 0.92,
+   "chinese_han": 0.06,
+   "manchu": 0.02
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 58
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "vladivostok",
+  "name": "Outer Manchuria",
+  "state": "Manchuria",
+  "owner1836": "QIN",
+  "x": 1500,
+  "y": 193,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 420,
+  "cultures": {
+   "manchu": 0.5,
+   "chinese_han": 0.34,
+   "korean": 0.16
+  },
+  "religion": "confucian",
+  "resources": {
+   "timber": 70,
+   "grain": 26
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "tokyo",
+  "name": "Edo (Tokyo)",
+  "state": "Kanto",
+  "owner1836": "JPN",
+  "x": 1539,
+  "y": 242,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 8200,
+  "cultures": {
+   "japanese": 0.99,
+   "korean": 0.01
+  },
+  "religion": "shinto",
+  "resources": {
+   "grain": 360
+  },
+  "buildings": {
+   "barracks": 1,
+   "university": 1,
+   "construction_sector": 1,
+   "textile_mill": 1
+  },
+  "region": "asia",
+  "islandGroup": "japan",
+  "history": "Edo, seat of the Tokugawa shogunate, was one of the world's largest cities. The shogunate's seclusion policy kept Westerners at arm's length while Dutch learning trickled in through Nagasaki."
+ },
+ {
+  "id": "kyoto",
+  "name": "Kyoto",
+  "state": "Kansai",
+  "owner1836": "JPN",
+  "x": 1519,
+  "y": 247,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 6200,
+  "cultures": {
+   "japanese": 1
+  },
+  "religion": "shinto",
+  "resources": {
+   "grain": 260,
+   "tea_coffee": 90
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "university": 1
+  },
+  "region": "asia",
+  "islandGroup": "japan"
+ },
+ {
+  "id": "osaka",
+  "name": "Osaka",
+  "state": "Kansai",
+  "owner1836": "JPN",
+  "x": 1518,
+  "y": 249,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 7100,
+  "cultures": {
+   "japanese": 1
+  },
+  "religion": "shinto",
+  "resources": {
+   "grain": 300,
+   "cotton": 140
+  },
+  "buildings": {
+   "port": 1,
+   "textile_mill": 2,
+   "food_industry": 1
+  },
+  "region": "asia",
+  "islandGroup": "japan"
+ },
+ {
+  "id": "nagoya",
+  "name": "Nagoya",
+  "state": "Chubu",
+  "owner1836": "JPN",
+  "x": 1525,
+  "y": 245,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 6100,
+  "cultures": {
+   "japanese": 1
+  },
+  "religion": "shinto",
+  "resources": {
+   "grain": 280,
+   "coal": 70
+  },
+  "buildings": {
+   "textile_mill": 1
+  },
+  "region": "asia",
+  "islandGroup": "japan"
+ },
+ {
+  "id": "sapporo",
+  "name": "Sapporo",
+  "state": "Ezo (Hokkaido)",
+  "owner1836": "JPN",
+  "x": 1547,
+  "y": 193,
+  "terrain": "forest",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 820,
+  "cultures": {
+   "japanese": 0.55,
+   "ainu": 0.45
+  },
+  "religion": "shinto",
+  "resources": {
+   "timber": 60,
+   "grain": 30
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "asia",
+  "islandGroup": "japan"
+ },
+ {
+  "id": "seoul",
+  "name": "Seoul",
+  "state": "Joseon Korea",
+  "owner1836": "KOR",
+  "x": 1475,
+  "y": 229,
+  "terrain": "hills",
+  "coastal": true,
+  "port": 0,
+  "fort": 1,
+  "pop": 9800,
+  "cultures": {
+   "korean": 0.99,
+   "chinese_han": 0.01
+  },
+  "religion": "confucian",
+  "resources": {
+   "grain": 430
+  },
+  "buildings": {
+   "barracks": 1,
+   "university": 1
+  },
+  "region": "asia",
+  "history": "Joseon Korea, a Confucian kingdom in China's tributary order, kept its doors shut to Westerners. Regent politics and factional strife marked the court of the young Heonjong."
+ },
+ {
+  "id": "delhi",
+  "name": "Delhi",
+  "state": "North India",
+  "owner1836": "IND",
+  "x": 1226,
+  "y": 289,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 18000,
+  "cultures": {
+   "indian_hindu": 0.68,
+   "indian_muslim": 0.28,
+   "sikh": 0.04
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 780,
+   "cotton": 220
+  },
+  "buildings": {
+   "barracks": 1,
+   "textile_mill": 1
+  },
+  "region": "asia",
+  "history": "The Mughal emperor still reigned in the Red Fort, a pensioner of the East India Company that actually ruled northern India. Delhi's weavers and bankers served both worlds."
+ },
+ {
+  "id": "bombay",
+  "name": "Bombay",
+  "state": "West India",
+  "owner1836": "IND",
+  "x": 1205,
+  "y": 353,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 14000,
+  "cultures": {
+   "indian_hindu": 0.76,
+   "indian_muslim": 0.18,
+   "british": 0.02,
+   "sikh": 0.04
+  },
+  "religion": "hindu",
+  "resources": {
+   "cotton": 520,
+   "grain": 560
+  },
+  "buildings": {
+   "port": 2,
+   "textile_mill": 2,
+   "shipyard": 1
+  },
+  "region": "asia",
+  "history": "Bombay's island harbour exported Malwa opium and Deccan cotton to China and Britain. Parsi, Gujarati and British merchants built the city's first mills and docks."
+ },
+ {
+  "id": "calcutta",
+  "name": "Calcutta",
+  "state": "Bengal",
+  "owner1836": "IND",
+  "x": 1282,
+  "y": 329,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 3,
+  "fort": 1,
+  "pop": 26000,
+  "cultures": {
+   "indian_hindu": 0.72,
+   "indian_muslim": 0.26,
+   "british": 0.02
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 1120,
+   "cotton": 240,
+   "tea_coffee": 120
+  },
+  "buildings": {
+   "port": 2,
+   "textile_mill": 2,
+   "university": 1,
+   "construction_sector": 1
+  },
+  "region": "asia",
+  "history": "Capital of British India and the East India Company's headquarters. Bengal's land revenue paid for the Company's armies; its indigo and opium paid for China tea."
+ },
+ {
+  "id": "madras",
+  "name": "Madras",
+  "state": "South India",
+  "owner1836": "IND",
+  "x": 1242,
+  "y": 393,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 20000,
+  "cultures": {
+   "indian_hindu": 0.86,
+   "indian_muslim": 0.1,
+   "british": 0.02,
+   "sikh": 0.02
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 860,
+   "cotton": 300
+  },
+  "buildings": {
+   "port": 1,
+   "textile_mill": 2
+  },
+  "region": "asia"
+ },
+ {
+  "id": "patna",
+  "name": "Patna",
+  "state": "Bihar",
+  "owner1836": "IND",
+  "x": 1266,
+  "y": 309,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 22000,
+  "cultures": {
+   "indian_hindu": 0.8,
+   "indian_muslim": 0.18,
+   "sikh": 0.02
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 940,
+   "opium": 280
+  },
+  "buildings": {
+   "plantation": 2
+  },
+  "region": "asia",
+  "buildingPms": {
+   "plantation": "opium_plantation"
+  },
+  "history": "Bihar opium, grown under Company monopoly around Patna, was auctioned in Calcutta and smuggled into China. The trade balanced Britain's tea purchases and corrupted two empires."
+ },
+ {
+  "id": "dhaka",
+  "name": "Dhaka",
+  "state": "East Bengal",
+  "owner1836": "IND",
+  "x": 1292,
+  "y": 321,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 24000,
+  "cultures": {
+   "indian_muslim": 0.56,
+   "indian_hindu": 0.42,
+   "british": 0.02
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 1040,
+   "cotton": 260
+  },
+  "buildings": {
+   "textile_mill": 2,
+   "port": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "lahore",
+  "name": "Lahore",
+  "state": "Punjab",
+  "owner1836": "PRI",
+  "x": 1212,
+  "y": 270,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 2,
+  "pop": 12500,
+  "cultures": {
+   "sikh": 0.34,
+   "indian_muslim": 0.48,
+   "indian_hindu": 0.18
+  },
+  "religion": "sikh",
+  "resources": {
+   "grain": 560,
+   "cotton": 160
+  },
+  "buildings": {
+   "barracks": 2,
+   "textile_mill": 1
+  },
+  "region": "asia",
+  "history": "Ranjit Singh's Sikh Empire, the last great Indian power independent of the Company, held the Punjab with a modernized army and French-trained artillery."
+ },
+ {
+  "id": "hyderabad",
+  "name": "Hyderabad",
+  "state": "Deccan",
+  "owner1836": "PRI",
+  "x": 1233,
+  "y": 364,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 16500,
+  "cultures": {
+   "indian_hindu": 0.72,
+   "indian_muslim": 0.26,
+   "british": 0.02
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 700,
+   "cotton": 280
+  },
+  "buildings": {
+   "barracks": 1,
+   "textile_mill": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "bangalore",
+  "name": "Bangalore",
+  "state": "Mysore",
+  "owner1836": "PRI",
+  "x": 1228,
+  "y": 393,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 10500,
+  "cultures": {
+   "indian_hindu": 0.86,
+   "indian_muslim": 0.12,
+   "british": 0.02
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 460,
+   "tea_coffee": 80
+  },
+  "buildings": {
+   "textile_mill": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "lucknow",
+  "name": "Lucknow",
+  "state": "Awadh",
+  "owner1836": "PRI",
+  "x": 1245,
+  "y": 301,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 20500,
+  "cultures": {
+   "indian_hindu": 0.74,
+   "indian_muslim": 0.24,
+   "sikh": 0.02
+  },
+  "religion": "hindu",
+  "resources": {
+   "grain": 880,
+   "opium": 150
+  },
+  "buildings": {
+   "plantation": 1,
+   "textile_mill": 1
+  },
+  "region": "asia",
+  "buildingPms": {
+   "plantation": "opium_plantation"
+  }
+ },
+ {
+  "id": "karachi",
+  "name": "Karachi",
+  "state": "Sindh",
+  "owner1836": "PRI",
+  "x": 1175,
+  "y": 314,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 6200,
+  "cultures": {
+   "indian_muslim": 0.72,
+   "indian_hindu": 0.26,
+   "british": 0.02
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 240,
+   "cotton": 90
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "rangoon",
+  "name": "Rangoon",
+  "state": "Burma",
+  "owner1836": "BUR",
+  "x": 1321,
+  "y": 368,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 3400,
+  "cultures": {
+   "burmese": 0.82,
+   "thai": 0.1,
+   "indian_hindu": 0.08
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 190,
+   "timber": 110
+  },
+  "buildings": {
+   "port": 1,
+   "logging_camp": 1
+  },
+  "region": "asia",
+  "history": "Burma's great port and teak outlet. The Konbaung kingdom had already lost Arakan and Tenasserim to Britain in 1826 and watched the Company warily."
+ },
+ {
+  "id": "bangkok",
+  "name": "Bangkok",
+  "state": "Siam",
+  "owner1836": "SIA",
+  "x": 1343,
+  "y": 388,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 0,
+  "pop": 3600,
+  "cultures": {
+   "thai": 0.78,
+   "chinese_han": 0.16,
+   "malay": 0.06
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 240,
+   "tea_coffee": 60
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "asia",
+  "history": "Rama III's Siam balanced British Burma and French ambitions in Vietnam, trading rice and teak while keeping its independence through diplomacy and reform."
+ },
+ {
+  "id": "saigon",
+  "name": "Saigon",
+  "state": "Cochinchina",
+  "owner1836": "VIE",
+  "x": 1374,
+  "y": 408,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 3200,
+  "cultures": {
+   "vietnamese": 0.88,
+   "chinese_han": 0.08,
+   "thai": 0.04
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 230
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "hanoi",
+  "name": "Hanoi",
+  "state": "Tonkin",
+  "owner1836": "VIE",
+  "x": 1369,
+  "y": 340,
+  "terrain": "plains",
+  "coastal": true,
+  "port": 0,
+  "fort": 1,
+  "pop": 4600,
+  "cultures": {
+   "vietnamese": 0.94,
+   "chinese_han": 0.06
+  },
+  "religion": "buddhist",
+  "resources": {
+   "grain": 300
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia",
+  "history": "Minh Mang's Nguyen empire ruled Vietnam from Hue, persecuting Christians and resisting French pressure. Tonkin's Red River delta fed millions."
+ },
+ {
+  "id": "batavia",
+  "name": "Batavia",
+  "state": "Java",
+  "owner1836": "NLD",
+  "x": 1374,
+  "y": 521,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 5200,
+  "cultures": {
+   "malay": 0.86,
+   "dutch": 0.04,
+   "chinese_han": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "tea_coffee": 240,
+   "grain": 260,
+   "oil": 36
+  },
+  "buildings": {
+   "port": 2,
+   "plantation": 2
+  },
+  "region": "asia",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Capital of the Dutch East Indies, where the Cultivation System forced Javanese peasants to grow coffee and sugar for export. The profits rescued Dutch finances after Belgium's secession."
+ },
+ {
+  "id": "surabaya",
+  "name": "Surabaya",
+  "state": "East Java",
+  "owner1836": "NLD",
+  "x": 1404,
+  "y": 529,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 4600,
+  "cultures": {
+   "malay": 0.92,
+   "dutch": 0.02,
+   "chinese_han": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "tea_coffee": 190,
+   "grain": 240
+  },
+  "buildings": {
+   "plantation": 2,
+   "port": 1
+  },
+  "region": "asia",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "manila",
+  "name": "Manila",
+  "state": "Philippines",
+  "owner1836": "SPA",
+  "x": 1445,
+  "y": 383,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 2800,
+  "cultures": {
+   "filipino": 0.86,
+   "spanish": 0.06,
+   "chinese_han": 0.08
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 150,
+   "tea_coffee": 90
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 1
+  },
+  "region": "asia",
+  "islandGroup": "philippines",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Spain's Asian colony, long sustained by the Manila galleon trade with Mexico. Tobacco and sugar haciendas spread as the galleon era ended."
+ },
+ {
+  "id": "singapore",
+  "name": "Singapore",
+  "state": "Straits Settlements",
+  "owner1836": "GBR",
+  "x": 1359,
+  "y": 471,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 260,
+  "cultures": {
+   "malay": 0.44,
+   "chinese_han": 0.42,
+   "british": 0.06,
+   "indian_hindu": 0.08
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 14
+  },
+  "buildings": {
+   "port": 2
+  },
+  "region": "asia",
+  "islandGroup": "malaya",
+  "history": "Founded by Raffles in 1819, Singapore was a free port strangling Dutch trade monopolies at the tip of the Malay Peninsula."
+ },
+ {
+  "id": "kuala_lumpur",
+  "name": "Kuala Lumpur",
+  "state": "Malaya",
+  "owner1836": "UNC",
+  "x": 1349,
+  "y": 459,
+  "terrain": "forest",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 420,
+  "cultures": {
+   "malay": 0.78,
+   "chinese_han": 0.18,
+   "indian_hindu": 0.04
+  },
+  "religion": "sunni",
+  "resources": {
+   "rubber": 70,
+   "timber": 40,
+   "iron": 36
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "asia",
+  "islandGroup": "malaya"
+ },
+ {
+  "id": "tehran",
+  "name": "Tehran",
+  "state": "Persia",
+  "owner1836": "IRN",
+  "x": 1097,
+  "y": 242,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 3600,
+  "cultures": {
+   "persian": 0.82,
+   "turkish": 0.14,
+   "arab": 0.04
+  },
+  "religion": "shia",
+  "resources": {
+   "grain": 170,
+   "opium": 64
+  },
+  "buildings": {
+   "barracks": 1,
+   "construction_sector": 1
+  },
+  "region": "asia",
+  "history": "Qajar Persia was squeezed between Russia, which had taken the Caucasus, and British India. Mohammad Shah dreamed of retaking Herat while courtiers sold offices."
+ },
+ {
+  "id": "isfahan",
+  "name": "Isfahan",
+  "state": "Persia",
+  "owner1836": "IRN",
+  "x": 1099,
+  "y": 262,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 3400,
+  "cultures": {
+   "persian": 0.9,
+   "turkish": 0.06,
+   "arab": 0.04
+  },
+  "religion": "shia",
+  "resources": {
+   "grain": 160,
+   "oil": 44
+  },
+  "buildings": {
+   "textile_mill": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "kabul",
+  "name": "Kabul",
+  "state": "Afghanistan",
+  "owner1836": "AFG",
+  "x": 1186,
+  "y": 250,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1500,
+  "cultures": {
+   "afghan": 0.72,
+   "persian": 0.2,
+   "indian_hindu": 0.08
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 70
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia",
+  "history": "Dost Mohammad Khan was reuniting Afghanistan from Kabul while Britain and Russia played the Great Game over its passes. The road to India ran through here."
+ },
+ {
+  "id": "herat",
+  "name": "Herat",
+  "state": "Afghanistan",
+  "owner1836": "AFG",
+  "x": 1151,
+  "y": 251,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 2,
+  "pop": 900,
+  "cultures": {
+   "afghan": 0.55,
+   "persian": 0.4,
+   "turkish": 0.05
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 52
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "kandahar",
+  "name": "Kandahar",
+  "state": "Afghanistan",
+  "owner1836": "AFG",
+  "x": 1169,
+  "y": 269,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 950,
+  "cultures": {
+   "afghan": 0.8,
+   "persian": 0.14,
+   "indian_hindu": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 48
+  },
+  "buildings": {},
+  "region": "asia"
+ },
+ {
+  "id": "mecca",
+  "name": "Mecca",
+  "state": "Hejaz",
+  "owner1836": "OTT",
+  "x": 1039,
+  "y": 337,
+  "terrain": "desert",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 900,
+  "cultures": {
+   "arab": 0.94,
+   "turkish": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 26
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "asia",
+  "history": "The holy cities of the Hejaz were nominally Ottoman, recently recovered from the Wahhabis by Muhammad Ali's Egyptians. Pilgrim traffic was the region's economy."
+ },
+ {
+  "id": "kazan",
+  "name": "Kazan",
+  "state": "Volga",
+  "owner1836": "RUS",
+  "x": 1086,
+  "y": 108,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 1900,
+  "cultures": {
+   "russian": 0.72,
+   "turkish": 0.24,
+   "mongol": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 86,
+   "timber": 40
+  },
+  "buildings": {
+   "university": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "yekaterinburg",
+  "name": "Yekaterinburg",
+  "state": "Urals",
+  "owner1836": "RUS",
+  "x": 1143,
+  "y": 101,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 1100,
+  "cultures": {
+   "russian": 0.92,
+   "turkish": 0.08
+  },
+  "religion": "orthodox",
+  "resources": {
+   "iron": 64,
+   "timber": 36
+  },
+  "buildings": {
+   "mine": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "omsk",
+  "name": "Omsk",
+  "state": "Siberia",
+  "owner1836": "RUS",
+  "x": 1207,
+  "y": 113,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 800,
+  "cultures": {
+   "russian": 0.78,
+   "mongol": 0.14,
+   "turkish": 0.08
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 44,
+   "timber": 30
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "novosibirsk",
+  "name": "Novosibirsk",
+  "state": "Siberia",
+  "owner1836": "RUS",
+  "x": 1255,
+  "y": 113,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 700,
+  "cultures": {
+   "russian": 0.84,
+   "mongol": 0.16
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 44,
+   "grain": 36
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "krasnoyarsk",
+  "name": "Krasnoyarsk",
+  "state": "Siberia",
+  "owner1836": "RUS",
+  "x": 1305,
+  "y": 107,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 620,
+  "cultures": {
+   "russian": 0.82,
+   "mongol": 0.18
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 48,
+   "iron": 30
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "asia"
+ },
+ {
+  "id": "irkutsk",
+  "name": "Irkutsk",
+  "state": "Siberia",
+  "owner1836": "RUS",
+  "x": 1362,
+  "y": 131,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 760,
+  "cultures": {
+   "russian": 0.76,
+   "mongol": 0.2,
+   "chinese_han": 0.04
+  },
+  "religion": "orthodox",
+  "resources": {
+   "timber": 52,
+   "grain": 30
+  },
+  "buildings": {
+   "logging_camp": 1,
+   "barracks": 1
+  },
+  "region": "asia",
+  "history": "Siberia's administrative capital and fur-trade hub, a city of exiles and merchants on the road to Kyakhta and the China trade."
+ },
+ {
+  "id": "suez",
+  "name": "Suez",
+  "state": "Egypt",
+  "owner1836": "EGY",
+  "x": 1003,
+  "y": 280,
+  "terrain": "desert",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 420,
+  "cultures": {
+   "arab": 0.94,
+   "turkish": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 18
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "africa",
+  "history": "The isthmus between the Mediterranean and Red Sea, crossed by caravan since antiquity. French engineers dreamed of a canal that would halve the voyage to India."
+ },
+ {
+  "id": "aswan",
+  "name": "Aswan",
+  "state": "Upper Egypt",
+  "owner1836": "EGY",
+  "x": 1005,
+  "y": 319,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 780,
+  "cultures": {
+   "arab": 0.9,
+   "african_enslaved": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 44,
+   "cotton": 36
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.1
+ },
+ {
+  "id": "khartoum",
+  "name": "Khartoum",
+  "state": "Sudan",
+  "owner1836": "EGY",
+  "x": 1003,
+  "y": 376,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 640,
+  "cultures": {
+   "arab": 0.62,
+   "african_enslaved": 0.3,
+   "turkish": 0.08
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 36,
+   "cotton": 28
+  },
+  "buildings": {
+   "barracks": 1,
+   "plantation": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.3,
+  "history": "Founded by Muhammad Ali's conquering armies at the confluence of the Blue and White Niles, Khartoum was a garrison and slave-trading entrepot ruling Sudan for Egypt."
+ },
+ {
+  "id": "addis_ababa",
+  "name": "Addis Ababa",
+  "state": "Shewa",
+  "owner1836": "ETH",
+  "x": 1034,
+  "y": 420,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 1100,
+  "cultures": {
+   "ethiopian": 0.92,
+   "arab": 0.08
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 62,
+   "tea_coffee": 36
+  },
+  "buildings": {},
+  "region": "africa"
+ },
+ {
+  "id": "gondar",
+  "name": "Gondar",
+  "state": "Amhara",
+  "owner1836": "ETH",
+  "x": 1028,
+  "y": 396,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1350,
+  "cultures": {
+   "ethiopian": 0.94,
+   "arab": 0.06
+  },
+  "religion": "orthodox",
+  "resources": {
+   "grain": 74,
+   "tea_coffee": 30
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "africa",
+  "history": "The old imperial capital of Ethiopia, a city of castles and churches. In the Era of the Princes, regional warlords held real power while emperors reigned in name."
+ },
+ {
+  "id": "harar",
+  "name": "Harar",
+  "state": "Harar",
+  "owner1836": "ETH",
+  "x": 1051,
+  "y": 418,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 720,
+  "cultures": {
+   "ethiopian": 0.52,
+   "arab": 0.3,
+   "african_enslaved": 0.18
+  },
+  "religion": "sunni",
+  "resources": {
+   "tea_coffee": 48,
+   "grain": 30
+  },
+  "buildings": {
+   "plantation": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.18,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "mogadishu",
+  "name": "Mogadishu",
+  "state": "Somali Coast",
+  "owner1836": "UNC",
+  "x": 1067,
+  "y": 467,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 520,
+  "cultures": {
+   "arab": 0.34,
+   "swahili": 0.4,
+   "african_enslaved": 0.26
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 24
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.26
+ },
+ {
+  "id": "nairobi",
+  "name": "Nairobi",
+  "state": "East Africa",
+  "owner1836": "UNC",
+  "x": 1024,
+  "y": 489,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 680,
+  "cultures": {
+   "swahili": 0.7,
+   "arab": 0.08,
+   "african_enslaved": 0.22
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 40,
+   "timber": 18
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.1
+ },
+ {
+  "id": "dar_es_salaam",
+  "name": "Dar es Salaam",
+  "state": "East Africa",
+  "owner1836": "UNC",
+  "x": 1037,
+  "y": 525,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 740,
+  "cultures": {
+   "swahili": 0.72,
+   "arab": 0.14,
+   "african_enslaved": 0.14
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 34
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.14
+ },
+ {
+  "id": "zanzibar",
+  "name": "Zanzibar",
+  "state": "East Africa",
+  "owner1836": "UNC",
+  "x": 1036,
+  "y": 521,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 460,
+  "cultures": {
+   "arab": 0.3,
+   "swahili": 0.44,
+   "african_enslaved": 0.26
+  },
+  "religion": "sunni",
+  "resources": {
+   "tea_coffee": 44,
+   "grain": 16
+  },
+  "buildings": {
+   "plantation": 2,
+   "port": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.26,
+  "islandGroup": "zanzibar",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "The Omani sultan's island capital, where clove plantations and the slave trade made Zanzibar the commercial heart of the East African coast."
+ },
+ {
+  "id": "kinshasa",
+  "name": "Kinshasa",
+  "state": "Congo Basin",
+  "owner1836": "UNC",
+  "x": 917,
+  "y": 509,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 980,
+  "cultures": {
+   "congolese": 0.94,
+   "african_enslaved": 0.06
+  },
+  "religion": "animist",
+  "resources": {
+   "rubber": 130,
+   "timber": 44,
+   "grain": 36
+  },
+  "buildings": {},
+  "region": "africa",
+  "history": "Kingdoms and chiefdoms along the Congo river traded ivory and enslaved people to the coast. The basin's rubber vines would later draw a uniquely brutal colonization."
+ },
+ {
+  "id": "brazzaville",
+  "name": "Brazzaville",
+  "state": "Congo Basin",
+  "owner1836": "UNC",
+  "x": 917,
+  "y": 508,
+  "terrain": "forest",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 760,
+  "cultures": {
+   "congolese": 0.96,
+   "african_enslaved": 0.04
+  },
+  "religion": "animist",
+  "resources": {
+   "rubber": 96,
+   "timber": 40,
+   "grain": 30
+  },
+  "buildings": {},
+  "region": "africa"
+ },
+ {
+  "id": "libreville",
+  "name": "Libreville",
+  "state": "Gabon",
+  "owner1836": "UNC",
+  "x": 887,
+  "y": 477,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 540,
+  "cultures": {
+   "congolese": 0.94,
+   "french": 0.06
+  },
+  "religion": "animist",
+  "resources": {
+   "timber": 42,
+   "rubber": 60,
+   "grain": 20
+  },
+  "buildings": {
+   "logging_camp": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "lagos",
+  "name": "Lagos",
+  "state": "West Africa",
+  "owner1836": "UNC",
+  "x": 857,
+  "y": 437,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 880,
+  "cultures": {
+   "yoruba": 0.78,
+   "african_enslaved": 0.16,
+   "british": 0.06
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 36,
+   "cotton": 28
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.16,
+  "history": "A Yoruba island kingdom and slave port, soon to draw British gunboats. Palm oil was beginning to replace enslaved people as the export that mattered."
+ },
+ {
+  "id": "accra",
+  "name": "Accra",
+  "state": "Gold Coast",
+  "owner1836": "GBR",
+  "x": 839,
+  "y": 443,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 620,
+  "cultures": {
+   "yoruba": 0.6,
+   "african_enslaved": 0.3,
+   "british": 0.1
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 26,
+   "iron": 24
+  },
+  "buildings": {
+   "port": 1,
+   "barracks": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.1
+ },
+ {
+  "id": "dakar",
+  "name": "Dakar",
+  "state": "Senegal",
+  "owner1836": "FRA",
+  "x": 753,
+  "y": 382,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 480,
+  "cultures": {
+   "hausa": 0.62,
+   "african_enslaved": 0.28,
+   "french": 0.1
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 24
+  },
+  "buildings": {
+   "port": 1,
+   "barracks": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.2
+ },
+ {
+  "id": "abidjan",
+  "name": "Abidjan",
+  "state": "Ivory Coast",
+  "owner1836": "UNC",
+  "x": 820,
+  "y": 445,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 0,
+  "fort": 0,
+  "pop": 560,
+  "cultures": {
+   "yoruba": 0.82,
+   "african_enslaved": 0.18
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 28,
+   "timber": 24
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.18
+ },
+ {
+  "id": "sokoto_city",
+  "name": "Sokoto",
+  "state": "Sokoto Caliphate",
+  "owner1836": "SOK",
+  "x": 866,
+  "y": 393,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1250,
+  "cultures": {
+   "hausa": 0.72,
+   "african_enslaved": 0.24,
+   "arab": 0.04
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 66,
+   "cotton": 36
+  },
+  "buildings": {
+   "barracks": 1,
+   "university": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.24,
+  "history": "Capital of the Sokoto Caliphate, the largest state in West Africa, founded by Usman dan Fodio's jihad. Its emirates taxed trade across the savanna to the Sahara."
+ },
+ {
+  "id": "kano",
+  "name": "Kano",
+  "state": "Sokoto Caliphate",
+  "owner1836": "SOK",
+  "x": 883,
+  "y": 400,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1080,
+  "cultures": {
+   "hausa": 0.78,
+   "african_enslaved": 0.18,
+   "arab": 0.04
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 58,
+   "cotton": 44
+  },
+  "buildings": {
+   "textile_mill": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.18
+ },
+ {
+  "id": "timbuktu",
+  "name": "Timbuktu",
+  "state": "Sahara",
+  "owner1836": "UNC",
+  "x": 825,
+  "y": 368,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 420,
+  "cultures": {
+   "hausa": 0.55,
+   "arab": 0.25,
+   "african_enslaved": 0.2
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 18
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.2
+ },
+ {
+  "id": "algiers",
+  "name": "Algiers",
+  "state": "Algeria",
+  "owner1836": "FRA",
+  "x": 856,
+  "y": 235,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 2,
+  "pop": 720,
+  "cultures": {
+   "arab": 0.62,
+   "berber": 0.3,
+   "french": 0.08
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 40,
+   "wine": 16
+  },
+  "buildings": {
+   "port": 1,
+   "barracks": 2
+  },
+  "region": "africa",
+  "history": "France had seized Algiers in 1830 and was fighting a grinding conquest of the interior against Abd al-Qadir. Colonists demanded land; the army demanded budgets."
+ },
+ {
+  "id": "tunis",
+  "name": "Tunis",
+  "state": "Tunisia",
+  "owner1836": "OTT",
+  "x": 891,
+  "y": 235,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 780,
+  "cultures": {
+   "arab": 0.76,
+   "berber": 0.18,
+   "turkish": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 44,
+   "wine": 12
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "tripoli",
+  "name": "Tripoli",
+  "state": "Libya",
+  "owner1836": "OTT",
+  "x": 906,
+  "y": 261,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 560,
+  "cultures": {
+   "arab": 0.74,
+   "berber": 0.2,
+   "turkish": 0.06
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 28
+  },
+  "buildings": {
+   "port": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "fez",
+  "name": "Fez",
+  "state": "Morocco",
+  "owner1836": "MOR",
+  "x": 815,
+  "y": 253,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 980,
+  "cultures": {
+   "arab": 0.58,
+   "berber": 0.38,
+   "african_enslaved": 0.04
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 52
+  },
+  "buildings": {
+   "university": 1,
+   "barracks": 1
+  },
+  "region": "africa",
+  "history": "The sultan's scholarly capital, a maze of madrasas and workshops. Morocco balanced French Algeria, Spanish presidios and British trade while aiding Abd al-Qadir."
+ },
+ {
+  "id": "marrakech",
+  "name": "Marrakech",
+  "state": "Morocco",
+  "owner1836": "MOR",
+  "x": 800,
+  "y": 269,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 860,
+  "cultures": {
+   "arab": 0.5,
+   "berber": 0.46,
+   "african_enslaved": 0.04
+  },
+  "religion": "sunni",
+  "resources": {
+   "grain": 46
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "cape_town",
+  "name": "Cape Town",
+  "state": "Cape Colony",
+  "owner1836": "GBR",
+  "x": 932,
+  "y": 706,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 2,
+  "pop": 640,
+  "cultures": {
+   "boer": 0.34,
+   "british": 0.3,
+   "african_enslaved": 0.24,
+   "swahili": 0.12
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 36,
+   "wine": 22
+  },
+  "buildings": {
+   "port": 2,
+   "barracks": 1,
+   "food_industry": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.12,
+  "history": "Britain's waystation to India. The 1834 abolition of slavery enraged Boer farmers, who were trekking north beyond British rule - the Great Trek had just begun."
+ },
+ {
+  "id": "durban",
+  "name": "Durban",
+  "state": "Natal",
+  "owner1836": "GBR",
+  "x": 995,
+  "y": 679,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 380,
+  "cultures": {
+   "zulu": 0.62,
+   "british": 0.18,
+   "boer": 0.2
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 24,
+   "tea_coffee": 20
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 1
+  },
+  "region": "africa",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "pretoria",
+  "name": "Pretoria",
+  "state": "Transvaal",
+  "owner1836": "TRV",
+  "x": 981,
+  "y": 651,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 320,
+  "cultures": {
+   "boer": 0.52,
+   "african_enslaved": 0.2,
+   "zulu": 0.28
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 22,
+   "iron": 34
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.2,
+  "history": "Boer trekkers fleeing British rule were founding republics in the interior - Natalia, the Orange Free State and the Transvaal in time. Gold under the Witwatersrand would one day make this frontier the richest spot on earth."
+ },
+ {
+  "id": "bloemfontein",
+  "name": "Bloemfontein",
+  "state": "Orange Free State",
+  "owner1836": "TRV",
+  "x": 971,
+  "y": 674,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 280,
+  "cultures": {
+   "boer": 0.56,
+   "african_enslaved": 0.18,
+   "zulu": 0.26
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 24
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.18
+ },
+ {
+  "id": "johannesburg",
+  "name": "Johannesburg",
+  "state": "Transvaal",
+  "owner1836": "TRV",
+  "x": 980,
+  "y": 655,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 240,
+  "cultures": {
+   "boer": 0.48,
+   "african_enslaved": 0.2,
+   "zulu": 0.32
+  },
+  "religion": "protestant",
+  "resources": {
+   "iron": 66,
+   "coal": 30,
+   "grain": 16
+  },
+  "buildings": {
+   "mine": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.2
+ },
+ {
+  "id": "kimberley",
+  "name": "Kimberley",
+  "state": "Griqualand",
+  "owner1836": "UNC",
+  "x": 964,
+  "y": 671,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 220,
+  "cultures": {
+   "boer": 0.3,
+   "zulu": 0.5,
+   "african_enslaved": 0.2
+  },
+  "religion": "animist",
+  "resources": {
+   "iron": 54,
+   "grain": 14
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.1,
+  "history": "Griqua and Tswana country on the Cape frontier. Diamonds in the Vaal river gravels would trigger a rush that redrew southern Africa's map."
+ },
+ {
+  "id": "zululand",
+  "name": "Zululand",
+  "state": "Zulu Kingdom",
+  "owner1836": "ZUL",
+  "x": 1000,
+  "y": 669,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 720,
+  "cultures": {
+   "zulu": 0.94,
+   "boer": 0.06
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 44
+  },
+  "buildings": {
+   "barracks": 2
+  },
+  "region": "africa",
+  "history": "Dingane ruled the Zulu kingdom Shaka had forged, its age-regiments still formidable. Boer trekkers and British traders pressed on its borders."
+ },
+ {
+  "id": "windhoek",
+  "name": "Windhoek",
+  "state": "South-West Africa",
+  "owner1836": "UNC",
+  "x": 926,
+  "y": 631,
+  "terrain": "desert",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 300,
+  "cultures": {
+   "zulu": 0.7,
+   "boer": 0.12,
+   "african_enslaved": 0.18
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 16,
+   "iron": 28
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.1
+ },
+ {
+  "id": "lusaka",
+  "name": "Lusaka",
+  "state": "Zambia",
+  "owner1836": "UNC",
+  "x": 982,
+  "y": 583,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 640,
+  "cultures": {
+   "swahili": 0.82,
+   "african_enslaved": 0.18
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 38,
+   "iron": 40
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.12
+ },
+ {
+  "id": "harare",
+  "name": "Harare",
+  "state": "Zimbabwe",
+  "owner1836": "UNC",
+  "x": 995,
+  "y": 599,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 580,
+  "cultures": {
+   "zulu": 0.78,
+   "african_enslaved": 0.22
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 36,
+   "iron": 44
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.12
+ },
+ {
+  "id": "maputo",
+  "name": "Maputo",
+  "state": "Mozambique",
+  "owner1836": "POR",
+  "x": 1003,
+  "y": 653,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 520,
+  "cultures": {
+   "swahili": 0.66,
+   "african_enslaved": 0.28,
+   "portuguese": 0.06
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 28,
+   "tea_coffee": 22
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.28,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "luanda",
+  "name": "Luanda",
+  "state": "Angola",
+  "owner1836": "POR",
+  "x": 906,
+  "y": 539,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 2,
+  "fort": 1,
+  "pop": 680,
+  "cultures": {
+   "congolese": 0.58,
+   "african_enslaved": 0.36,
+   "portuguese": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 30,
+   "tea_coffee": 28
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 2
+  },
+  "region": "africa",
+  "slaveShare": 0.36,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Portugal's Angolan capital, for centuries a slave-exporting port feeding Brazil's plantations. As the trade was suppressed, coffee and wax took its place."
+ },
+ {
+  "id": "benguela",
+  "name": "Benguela",
+  "state": "Angola",
+  "owner1836": "POR",
+  "x": 907,
+  "y": 564,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 0,
+  "pop": 440,
+  "cultures": {
+   "congolese": 0.64,
+   "african_enslaved": 0.3,
+   "portuguese": 0.06
+  },
+  "religion": "catholic",
+  "resources": {
+   "grain": 22
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.3,
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  }
+ },
+ {
+  "id": "antananarivo",
+  "name": "Antananarivo",
+  "state": "Madagascar",
+  "owner1836": "MAD",
+  "x": 1078,
+  "y": 606,
+  "terrain": "mountains",
+  "coastal": false,
+  "port": 0,
+  "fort": 1,
+  "pop": 1180,
+  "cultures": {
+   "malagasy": 0.88,
+   "african_enslaved": 0.12
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 64
+  },
+  "buildings": {
+   "barracks": 1
+  },
+  "region": "africa",
+  "slaveShare": 0.12,
+  "islandGroup": "madagascar",
+  "history": "Ranavalona I ruled the Merina kingdom from its highland capital, expelling missionaries and resisting French designs on Madagascar with fierce isolation."
+ },
+ {
+  "id": "monrovia",
+  "name": "Monrovia",
+  "state": "Liberia",
+  "owner1836": "LBR",
+  "x": 786,
+  "y": 438,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 260,
+  "cultures": {
+   "caribbean": 0.3,
+   "african_enslaved": 0.1,
+   "yoruba": 0.6
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 16,
+   "tea_coffee": 18
+  },
+  "buildings": {
+   "port": 1,
+   "plantation": 1
+  },
+  "region": "africa",
+  "buildingPms": {
+   "plantation": "sugar_coffee"
+  },
+  "history": "Founded by freed American slaves under the American Colonization Society, Liberia was a republic of settlers ruling a coast of indigenous peoples - freedom and hierarchy transplanted together."
+ },
+ {
+  "id": "freetown",
+  "name": "Freetown",
+  "state": "Sierra Leone",
+  "owner1836": "GBR",
+  "x": 774,
+  "y": 423,
+  "terrain": "coast",
+  "coastal": true,
+  "port": 1,
+  "fort": 1,
+  "pop": 340,
+  "cultures": {
+   "yoruba": 0.58,
+   "caribbean": 0.22,
+   "african_enslaved": 0.12,
+   "british": 0.08
+  },
+  "religion": "protestant",
+  "resources": {
+   "grain": 18
+  },
+  "buildings": {
+   "port": 1,
+   "barracks": 1
+  },
+  "region": "africa"
+ },
+ {
+  "id": "juba",
+  "name": "Juba",
+  "state": "South Sudan",
+  "owner1836": "UNC",
+  "x": 998,
+  "y": 447,
+  "terrain": "plains",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 720,
+  "cultures": {
+   "swahili": 0.8,
+   "african_enslaved": 0.2
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 40
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.14
+ },
+ {
+  "id": "kampala",
+  "name": "Kampala",
+  "state": "Buganda",
+  "owner1836": "UNC",
+  "x": 1003,
+  "y": 478,
+  "terrain": "hills",
+  "coastal": false,
+  "port": 0,
+  "fort": 0,
+  "pop": 860,
+  "cultures": {
+   "swahili": 0.88,
+   "african_enslaved": 0.12
+  },
+  "religion": "animist",
+  "resources": {
+   "grain": 52,
+   "tea_coffee": 24
+  },
+  "buildings": {},
+  "region": "africa",
+  "slaveShare": 0.08,
+  "history": "Buganda was a powerful lacustrine kingdom on Lake Victoria, with a royal court, canoe fleets and banana gardens feeding a dense population."
+ }
+];
+export const PROVINCE_BY_ID = Object.fromEntries(PROVINCES.map((p) => [p.id, p]));
+
+// Manual straits / passes / river crossings (in addition to distance adjacency).
+// These are the ONLY land-adjacency edges that may cross between continent
+// groups or to island groups; everything else is same-group k-nearest below,
+// so e.g. Brazil-West Africa and Britain-India are never neighbours.
+export const MANUAL_LINKS = [["ploiesti","brasov"],["ramnicu_valcea","sibiu"],["bacau","brasov"],["drobeta","resita"],["drobeta","belgrade"],["giurgiu","ruse"],["braila","galati"],["focsani","galati"],["iasi","chisinau"],["husi","chisinau"],["galati","ismail"],["tulcea","ismail"],["constanta","varna"],["suceava","iasi"],["cernauti","botosani"],["suceava","bistrita"],["brasov","buzau"],["brasov","pitesti"],["timisoara","belgrade"],["london","lille"],["dublin","liverpool"],["belfast","edinburgh"],["copenhagen","malmo"],["copenhagen","kiel"],["st_petersburg","moscow"],["st_petersburg","riga"],["moscow","kiev"],["moscow","kharkov"],["bergen","gothenburg"],["stockholm","malmo"],["christiania","stockholm"],["stockholm","helsinki"],["palermo","naples"],["cagliari","rome"],["istanbul","izmir"],["odessa","constanta"],["alexandria","jerusalem"],["cairo","jerusalem"],["trieste","venice"],["sarajevo","cetinje"],["belgrade","nis"],["athens","izmir"],["patras","naples"],["bergen","christiania"],["tbilisi","erzurum"],["baghdad","aleppo"],["salonica","athens"],["varna","istanbul"],
+// world straits / land bridges
+["seville","fez"],["cairo","suez"],["alexandria","suez"],["suez","jerusalem"],["panama","bogota"],["havana","florida"],["havana","port_au_prince"],["seoul","osaka"],["fuzhou","taipei"],["manila","taipei"],["singapore","batavia"],["singapore","kuala_lumpur"],["kuala_lumpur","bangkok"],["dar_es_salaam","zanzibar"],["guangzhou","hong_kong"],["hong_kong","fuzhou"],["sapporo","vladivostok"],["detroit","toronto"],["new_york","toronto"],["boston","halifax"],["quebec","halifax"],["santiago","buenos_aires"],["lima","la_paz"],["quito","bogota"],["guatemala","panama"],["mecca","cairo"]];
+// Pairs that distance alone would wrongly join across water (same continent group).
+const BLOCKED_LINKS = new Set(['veracruz|merida', 'chicago|toronto', 'halifax|boston',
+  'halifax|washington', 'halifax|philadelphia', 'halifax|new_york', 'madras|rangoon',
+  'beijing|seoul', 'tianjin|seoul', 'houston|merida', 'montevideo|valparaiso',
+  'montevideo|santiago', 'washington|toronto', 'madras|bangkok', 'calcutta|rangoon', 'london|rouen', 'london|paris', 'london|rotterdam', 'london|amsterdam', 'london|antwerp', 'london|brussels',
+  'stockholm|danzig', 'stockholm|koenigsberg', 'stockholm|riga', 'helsinki|riga',
+  'helsinki|vilnius', 'helsinki|koenigsberg', 'bergen|hamburg', 'bergen|kiel',
+  'bergen|malmo', 'christiania|kiel', 'gothenburg|kiel', 'gothenburg|hamburg', 'athens|naples', 'patras|palermo']
+  .flatMap((k) => { const [a, b] = k.split('|'); return [k, b + '|' + a]; }));
+// Continent groups for adjacency: Europe+Asia are one landmass (Ottoman/Russian
+// borderlands join them); Africa joins only via Sinai/Gibraltar manual links;
+// the Americas join nothing by land.
+export function continentGroupOf(province) {
+  const r = province.region || 'europe';
+  if (r === 'americas') return 'americas';
+  if (r === 'africa') return 'africa';
+  return 'eurasia'; // europe, romania, germany, italy, balkans, asia
+}
+const ADJ = (() => {
+  const adj = new Map(PROVINCES.map((p) => [p.id, new Set()]));
+  const link = (a, b) => { if (adj.has(a) && adj.has(b) && a !== b) { adj.get(a).add(b); adj.get(b).add(a); } };
+  for (const a of PROVINCES) {
+    const ga = continentGroupOf(a);
+    const near = PROVINCES
+      .filter((b) => b.id !== a.id && continentGroupOf(b) === ga
+        && (!a.islandGroup && !b.islandGroup || a.islandGroup === b.islandGroup)
+        && !BLOCKED_LINKS.has(a.id + '|' + b.id))
+      .map((b) => [Math.hypot(a.x - b.x, a.y - b.y), b.id])
+      .sort((u, v) => u[0] - v[0]);
+    // Dense regions (Romania/Europe): all close neighbours. Sparse world:
+    // up to 5 nearest within reach, so frontiers still connect by land.
+    // Dense Europe/Romania: short reach (no Baltic/North Sea crossings).
+    // Sparse world: long reach so frontiers connect by land.
+    const dense = ['europe', 'germany', 'italy', 'balkans', 'romania'].includes(a.region);
+    const maxD = dense ? 34 : 86;
+    for (const [d, id] of near) if (d <= 8) link(a.id, id);
+    for (const [d, id] of near.slice(0, 5)) if (d <= maxD) link(a.id, id);
+  }
+  for (const [a, b] of MANUAL_LINKS) link(a, b);
+  return adj;
+})();
+export function neighborsOf(provinceId) {
+  return [...(ADJ.get(provinceId) || [])].sort();
+}
+// Sea links: coastal province pairs across oceans that army/fleet movement may
+// traverse slowly (military.js pathfinding). NOT land adjacency: armies need
+// transport, and these never make provinces neighbours for other purposes.
+export const SEA_LINKS = [
+  ['london', 'new_york'], ['london', 'boston'], ['liverpool', 'new_york'], ['london', 'halifax'],
+  ['london', 'cape_town'], ['london', 'bombay'], ['london', 'calcutta'], ['london', 'singapore'],
+  ['london', 'lagos'], ['london', 'accra'], ['london', 'freetown'],
+  ['lisbon', 'rio'], ['lisbon', 'luanda'], ['lisbon', 'maputo'], ['lisbon', 'bombay'], ['lisbon', 'batavia'],
+  ['marseille', 'algiers'], ['marseille', 'alexandria'], ['bordeaux', 'new_orleans'], ['nantes', 'dakar'],
+  ['amsterdam', 'batavia'], ['amsterdam', 'cape_town'], ['rotterdam', 'new_york'],
+  ['seville', 'havana'], ['seville', 'veracruz'], ['barcelona', 'havana'],
+  ['new_york', 'havana'], ['new_orleans', 'havana'], ['new_york', 'rio'], ['new_york', 'buenos_aires'],
+  ['san_francisco', 'shanghai'], ['san_francisco', 'tokyo'], ['san_francisco', 'manila'],
+  ['los_angeles', 'manila'], ['seattle', 'anchorage'], ['vancouver', 'anchorage'], ['anchorage', 'vladivostok'],
+  ['cape_town', 'bombay'], ['cape_town', 'maputo'], ['cape_town', 'rio'], ['cape_town', 'antananarivo'],
+  ['maputo', 'antananarivo'], ['dar_es_salaam', 'antananarivo'], ['zanzibar', 'bombay'], ['mogadishu', 'bombay'],
+  ['mecca', 'bombay'], ['suez', 'bombay'], ['suez', 'mecca'], ['alexandria', 'bombay'],
+  ['singapore', 'hong_kong'], ['singapore', 'batavia'], ['singapore', 'calcutta'], ['singapore', 'manila'],
+  ['hong_kong', 'manila'], ['hong_kong', 'shanghai'], ['shanghai', 'tokyo'], ['shanghai', 'seoul'],
+  ['tokyo', 'seoul'], ['tokyo', 'manila'], ['batavia', 'surabaya'], ['manila', 'taipei'],
+  ['havana', 'san_juan'], ['havana', 'veracruz'], ['port_au_prince', 'san_juan'], ['panama', 'lima'],
+  ['panama', 'san_francisco'], ['valparaiso', 'san_francisco'], ['buenos_aires', 'cape_town'],
+  ['rio', 'luanda'], ['recife', 'lagos'], ['dakar', 'recife'], ['monrovia', 'new_york'],
+  ['istanbul', 'alexandria'], ['istanbul', 'odessa'], ['athens', 'alexandria'], ['naples', 'tunis'],
+  ['palermo', 'tunis'], ['marseille', 'tunis'], ['algiers', 'seville'], ['stockholm', 'st_petersburg'],
+];
+const SEA_ADJ = (() => {
+  const m = new Map(PROVINCES.map((p) => [p.id, new Set()]));
+  for (const [a, b] of SEA_LINKS) { m.get(a).add(b); m.get(b).add(a); }
+  return m;
+})();
+export function seaLinksOf(provinceId) {
+  return [...(SEA_ADJ.get(provinceId) || [])].sort();
+}

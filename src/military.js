@@ -1,0 +1,1497 @@
+// Victoria-Ian military: Vic2-style brigades/stacks/battles + wars/peace/fleets.
+// Codes against docs/SPEC.md. Defensive about data shapes (unit/terrain/law ids
+// are classified by pattern, stats normalized) so balance survives data tuning.
+import * as DATA from './data.js';
+import * as SIM from './sim.js';
+
+const GOODS = DATA.GOODS || {};
+const UNIT_TYPES = DATA.UNIT_TYPES || {};
+const GENERALS = DATA.GENERALS || {};
+const NATIONS = DATA.NATIONS || {};
+const TECHS = DATA.TECHS || {};
+const PROVINCES_DEF = DATA.PROVINCES || [];
+const PROVINCE_BY_ID = DATA.PROVINCE_BY_ID || Object.fromEntries(PROVINCES_DEF.map(p => [p.id, p]));
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+
+function rng(state) {
+  if (typeof SIM.rng === 'function') { const r = SIM.rng(state); if (isNum(r)) return clamp(r, 0, 0.999999); }
+  // Deterministic fallback (LCG on rngState) if sim rng is unavailable.
+  state.rngState = ((state.rngState || state.seed || 1836) * 1103515245 + 12345) % 2147483648;
+  return state.rngState / 2147483648;
+}
+function notify(state, text, kind = 'military') {
+  if (typeof SIM.addNotification === 'function') { try { SIM.addNotification(state, text, kind); return; } catch { /* fall through */ } }
+  (state.notifications ||= []).push({ day: state.day || 0, text, kind });
+}
+function ensure(state) {
+  state.armies ||= {}; state.fleets ||= {}; state.wars ||= []; state.battles ||= {};
+  state.truces ||= []; state.relations ||= {}; state.notifications ||= [];
+  if (!isNum(state.nextId)) state.nextId = 1;
+  if (!isNum(state.day)) state.day = 0;
+  return state;
+}
+function newId(state, prefix, table) {
+  let id;
+  do { id = `${prefix}${state.nextId++}`; } while (table && table[id]);
+  return id;
+}
+export function provincesList(state) { return Object.values(state.provinces || {}); }
+export function provincesOwned(state, nationId) { return provincesList(state).filter(p => p.owner === nationId); }
+function nation(state, id) { return state.nations?.[id] || null; }
+function nationName(state, id) { return nation(state, id)?.name || NATIONS[id]?.name || id; }
+function yearOf(state) { return state.date?.y ?? (1836 + Math.floor((state.day || 0) / 365)); }
+
+const _adjCache = {};
+const _seaEdges = new Set();
+let _seaParsed = false;
+function parseSeaLinks() {
+  if (_seaParsed) return;
+  _seaParsed = true;
+  const raw = DATA.SEA_LINKS || DATA.SEA_ROUTES || [];
+  const add = (a, b) => { if (a && b) { _seaEdges.add(`${a}|${b}`); _seaEdges.add(`${b}|${a}`); } };
+  if (Array.isArray(raw)) {
+    for (const link of raw) {
+      if (Array.isArray(link)) add(link[0], link[1]);
+      else if (link && typeof link === 'object') add(link.from || link.a || link[0], link.to || link.b || link[1]);
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [a, bs] of Object.entries(raw)) for (const b of [].concat(bs)) add(a, b);
+  }
+}
+export function isSeaEdge(a, b) { parseSeaLinks(); return _seaEdges.has(`${a}|${b}`); }
+export function neighborsOf(state, provinceId) {
+  if (_adjCache[provinceId]) return _adjCache[provinceId];
+  parseSeaLinks();
+  const sea = [..._seaEdges].filter(e => e.startsWith(`${provinceId}|`)).map(e => e.split('|')[1]);
+  if (typeof DATA.neighborsOf === 'function') {
+    try {
+      const n = DATA.neighborsOf(provinceId);
+      if (Array.isArray(n)) {
+        const all = [...new Set([...n, ...sea])].filter(id => state.provinces?.[id]);
+        return (_adjCache[provinceId] = all);
+      }
+    } catch { /* fallback */ }
+  }
+  const p = state.provinces?.[provinceId] || PROVINCE_BY_ID[provinceId];
+  if (!p || !isNum(p.x)) return [];
+  return provincesList(state)
+    .filter(q => q.id !== provinceId && isNum(q.x))
+    .map(q => ({ id: q.id, d: Math.hypot(q.x - p.x, q.y - p.y) }))
+    .filter(o => o.d < 75).sort((a, b) => a.d - b.d).slice(0, 8).map(o => o.id);
+}
+
+// ---------- classification helpers ----------
+export function unitKind(type) {
+  const def = UNIT_TYPES[type] || {};
+  const s = `${type} ${def.name || ''}`.toLowerCase();
+  if (/artiller|cannon|gun|howitzer/.test(s)) return 'artillery';
+  if (/cavalry|hussar|dragoon|cuirassier|lancer|horse/.test(s)) return 'cavalry';
+  if (/guard/.test(s)) return 'guard';
+  if (/engineer|pioneer|sapper/.test(s)) return 'engineer';
+  if (/tank|armor|armour/.test(s)) return 'armor';
+  if (/plane|air/.test(s)) return 'air';
+  return 'infantry';
+}
+const _avg = key => {
+  const vals = Object.values(UNIT_TYPES).map(u => u?.[key]).filter(isNum);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 1;
+};
+const AVG_ATTACK = Math.max(0.1, _avg('attack')), AVG_DEFENSE = Math.max(0.1, _avg('defense'));
+// Normalized so a typical unit is ~1.0 regardless of the data's stat scale.
+function unitStat(type, key) {
+  const def = UNIT_TYPES[type] || {};
+  const fallback = { infantry: 1, guard: 1.25, cavalry: 1.1, artillery: 1.3, engineer: 0.6, armor: 1.8, air: 1.2 }[unitKind(type)] || 1;
+  if (!isNum(def[key])) return fallback;
+  return def[key] / (key === 'attack' ? AVG_ATTACK : AVG_DEFENSE);
+}
+export function maxOrgOf(type) {
+  const o = UNIT_TYPES[type]?.org;
+  if (!isNum(o)) return 60;
+  return clamp(o > 10 ? o : 40 + o * 4, 30, 100);
+}
+function defaultUnitType(kind = 'infantry') {
+  const ids = Object.keys(UNIT_TYPES);
+  if (!ids.length) return kind;
+  const ofKind = ids.filter(id => unitKind(id) === kind);
+  const pool = ofKind.length ? ofKind : ids;
+  // Cheapest available (no tech gate preferred) of that kind.
+  return pool.slice().sort((a, b) =>
+    ((UNIT_TYPES[a].tech ? 1 : 0) - (UNIT_TYPES[b].tech ? 1 : 0)) ||
+    ((UNIT_TYPES[a].cost || 0) - (UNIT_TYPES[b].cost || 0)))[0];
+}
+function armsGoodId() {
+  return Object.keys(GOODS).find(id => /small.?arms|^arms$|weapon|rifle/.test(id.toLowerCase())) || null;
+}
+function armsPrice(state) {
+  const id = armsGoodId();
+  if (!id) return 20;
+  return state.market?.[id]?.price ?? GOODS[id]?.basePrice ?? 20;
+}
+
+const PASS_RE = /predeal|bran\b|oituz|turnu.?rosu|iron.?gates|pasul|pass\b|defile/i;
+export function isPass(p) { return !!(p && (p.pass || p.isPass || PASS_RE.test(`${p.id} ${p.name || ''}`))); }
+export function terrainKind(p) {
+  const t = `${p?.terrain || ''}`.toLowerCase();
+  if (isPass(p)) return 'pass';
+  if (/mountain|alpine|peak/.test(t)) return 'mountains';
+  if (/hill|highland/.test(t)) return 'hills';
+  if (/forest|wood|jungle/.test(t)) return 'forest';
+  if (/jungle|tropical|rainforest/.test(t)) return 'jungle';
+  if (/marsh|swamp|wetland/.test(t)) return 'marsh';
+  if (/tundra|arctic|taiga/.test(t)) return 'tundra';
+  if (/desert|arid/.test(t)) return 'desert';
+  if (/steppe|plain|grass|farmland|coast/.test(t)) return 'plains';
+  return 'plains';
+}
+function hasRiver(p) { return !!(p && (p.river || (Array.isArray(p.rivers) && p.rivers.length) || p.riverCrossing)); }
+function fortLevel(p) { return isNum(p?.fort) ? p.fort : (p?.fort ? 1 : 0); }
+function hasRailway(p) {
+  if (!p) return false;
+  if (p.railway || p.railroad) return true;
+  return Object.entries(p.buildings || {}).some(([id, b]) => /rail/.test(id.toLowerCase()) && (b?.level ?? 1) > 0);
+}
+function isPort(p) {
+  if (!p) return false;
+  if (p.port) return true;
+  return !!(p.coastal && Object.keys(p.buildings || {}).some(id => /port|dock|harbor|harbour|naval/.test(id.toLowerCase())));
+}
+function militaryTechCount(state, nationId) {
+  const n = nation(state, nationId);
+  if (!n?.techs) return 0;
+  return n.techs.filter(t => TECHS[t]?.category === 'military' || /military|army|tactic|weapon|rifle|artillery|cavalry|infantry|fort|naval|conscription/.test(`${t}`.toLowerCase())).length;
+}
+function relation(state, a, b) {
+  const r = state.relations || {};
+  return r[`${a}|${b}`] ?? r[`${b}|${a}`] ?? 0;
+}
+const SUZERAIN = { WAL: 'OTT', MOL: 'OTT', SRB: 'OTT' };
+export function suzerainOf(state, nationId) {
+  const n = nation(state, nationId);
+  const s = n?.suzerain || n?.overlord || n?.subjectOf || SUZERAIN[nationId] || null;
+  if (!s || s === nationId) return null;
+  const sn = nation(state, s);
+  return sn && sn.alive !== false ? s : null;
+}
+
+// ---------- diplomacy predicates ----------
+export function warBetween(state, a, b) {
+  ensure(state);
+  return state.wars.find(w =>
+    (w.attackers.includes(a) && w.defenders.includes(b)) ||
+    (w.attackers.includes(b) && w.defenders.includes(a))) || null;
+}
+export function atWar(state, a, b) { return a !== b && !!warBetween(state, a, b); }
+export function isAlly(state, a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (atWar(state, a, b)) return false; // war overrides suzerainty/alliance
+  if (suzerainOf(state, a) === b || suzerainOf(state, b) === a) return true;
+  ensure(state);
+  if (state.wars.some(w => (w.attackers.includes(a) && w.attackers.includes(b)) ||
+                           (w.defenders.includes(a) && w.defenders.includes(b)))) return true;
+  return relation(state, a, b) >= 150;
+}
+function canEnter(state, nationId, p) {
+  if (!p) return false;
+  if (!p.owner || !nation(state, p.owner) || nation(state, p.owner).alive === false) return true;
+  for (const holder of [p.owner, p.controller]) {
+    if (!holder) continue;
+    if (holder === nationId || isAlly(state, nationId, holder) || atWar(state, nationId, holder)) return true;
+  }
+  return false;
+}
+// BFS path (excluding start, including dest). opts.ignoreBorders for retreats/evacuation.
+export function findPath(state, nationId, fromId, destId, opts = {}) {
+  if (fromId === destId) return [];
+  if (!state.provinces?.[destId]) return null;
+  const cost = { [fromId]: 0 }, prev = { [fromId]: null };
+  const open = [[0, fromId]];
+  const edgeCost = (a, b) => {
+    if (isSeaEdge(a, b)) {
+      const pa = state.provinces[a], pb = state.provinces[b];
+      const dist = pa && pb && isNum(pa.x) && isNum(pb.x) ? Math.hypot(pa.x - pb.x, pa.y - pb.y) : 300;
+      return 18 + dist / 22; // slow ocean transport
+    }
+    return { plains: 6, hills: 9, forest: 9, marsh: 12, desert: 10, mountains: 15, pass: 13, jungle: 13, tundra: 11 }[terrainKind(state.provinces[b])] || 7;
+  };
+  while (open.length) {
+    open.sort((x, y) => x[0] - y[0]);
+    const [c, cur] = open.shift();
+    if (c > (cost[cur] ?? Infinity)) continue;
+    if (cur === destId) break;
+    for (const nb of neighborsOf(state, cur)) {
+      const p = state.provinces[nb];
+      if (!opts.ignoreBorders && !canEnter(state, nationId, p)) continue;
+      const nc = c + edgeCost(cur, nb);
+      if (nc < (cost[nb] ?? Infinity)) { cost[nb] = nc; prev[nb] = cur; open.push([nc, nb]); }
+    }
+  }
+  if (!(destId in prev)) return null;
+  const path = [];
+  let c = destId;
+  while (c && c !== fromId) { path.unshift(c); c = prev[c]; }
+  return path;
+}
+// Naval interdiction: an enemy fleet blockading either endpoint closes a sea leg.
+export function seaLegInterdicted(state, nationId, a, b) {
+  if (!isSeaEdge(a, b)) return false;
+  for (const fleet of Object.values(state.fleets || {})) {
+    if (!fleet.blockading) continue;
+    if (fleet.blockading !== a && fleet.blockading !== b) continue;
+    if (atWar(state, nationId, fleet.nation)) return true;
+  }
+  return false;
+}
+export function navalStrength(state, nationId) {
+  return Object.values(state.fleets || {})
+    .filter(f => f.nation === nationId)
+    .reduce((s, f) => s + (f.ships || 0) * ((f.strength ?? 100) / 100), 0);
+}
+
+// ---------- pops (professions in thousands; share-shaped data handled too) ----------
+function professionsAreShares(p) {
+  const vals = Object.values(p.professions || {}).filter(isNum);
+  const sum = vals.reduce((a, b) => a + b, 0);
+  return sum > 0 && sum <= 1.5 && (p.pop || 0) > 10;
+}
+function profThousands(p, prof) {
+  const v = p.professions?.[prof];
+  if (!isNum(v)) return 0;
+  return professionsAreShares(p) ? v * (p.pop || 0) : v;
+}
+// Draw `amount` thousands from professions in priority order. Returns drawn.
+function drawPops(p, amount, priority) {
+  if (!p || amount <= 0) return 0;
+  p.professions ||= {};
+  let remaining = amount, drawn = 0;
+  if (professionsAreShares(p)) {
+    const oldPop = p.pop || 0;
+    const abs = {};
+    for (const [k, v] of Object.entries(p.professions)) abs[k] = isNum(v) ? v * oldPop : 0;
+    for (const prof of priority) {
+      const take = Math.min(remaining, abs[prof] || 0);
+      abs[prof] = (abs[prof] || 0) - take; remaining -= take; drawn += take;
+      if (remaining <= 0.0001) break;
+    }
+    p.pop = Math.max(1, oldPop - drawn);
+    for (const k of Object.keys(abs)) p.professions[k] = abs[k] / p.pop;
+    return drawn;
+  }
+  for (const prof of priority) {
+    const avail = Math.max(0, p.professions[prof] || 0);
+    const take = Math.min(remaining, avail);
+    p.professions[prof] = avail - take; remaining -= take; drawn += take;
+    if (remaining <= 0.0001) break;
+  }
+  p.pop = Math.max(1, (p.pop || 0) - drawn);
+  return drawn;
+}
+function returnPops(p, amount, prof = 'farmers') {
+  if (!p || amount <= 0) return;
+  p.professions ||= {};
+  if (professionsAreShares(p)) {
+    const oldPop = p.pop || 0;
+    const abs = {};
+    for (const [k, v] of Object.entries(p.professions)) abs[k] = isNum(v) ? v * oldPop : 0;
+    abs[prof] = (abs[prof] || 0) + amount;
+    p.pop = oldPop + amount;
+    for (const k of Object.keys(abs)) p.professions[k] = abs[k] / p.pop;
+    return;
+  }
+  p.professions[prof] = (p.professions[prof] || 0) + amount;
+  p.pop = (p.pop || 0) + amount;
+}
+
+// ---------- armies ----------
+export function armiesOf(state, nationId) {
+  ensure(state);
+  return Object.values(state.armies).filter(a => a.nation === nationId);
+}
+export function brigadeCount(state, nationId) {
+  return armiesOf(state, nationId).reduce((s, a) => s + a.brigades.length, 0);
+}
+export function armyStrength(army) {
+  return (army?.brigades || []).reduce((s, b) => s + Math.max(0, b.strength || 0), 0);
+}
+export function armyOrg(army) {
+  const bs = (army?.brigades || []).filter(b => b.strength > 0);
+  if (!bs.length) return 0;
+  return bs.reduce((s, b) => s + (b.org || 0), 0) / bs.length;
+}
+function makeBrigade(state, type, home, opts = {}) {
+  return {
+    type, strength: opts.strength ?? 3000,
+    org: opts.org ?? maxOrgOf(type),
+    home, reserve: !!opts.reserve,
+    readyDay: opts.readyDay ?? (state.day || 0),
+  };
+}
+function createArmy(state, nationId, provinceId, brigades, name) {
+  const id = newId(state, 'army', state.armies);
+  const n = armiesOf(state, nationId).length + 1;
+  state.armies[id] = {
+    id, nation: nationId, province: provinceId,
+    name: name || `${nationName(state, nationId)} Army ${n}`,
+    general: null, brigades, move: null, inBattle: null, stance: 'normal',
+    enteredDay: state.day || 0, riverCrossing: false, shattered: false,
+  };
+  return state.armies[id];
+}
+function removeArmy(state, army) {
+  if (army.general) army.general = null;
+  delete state.armies[army.id];
+}
+
+export function availableGenerals(state, nationId) {
+  ensure(state);
+  const assigned = new Set(Object.values(state.armies).map(a => a.general).filter(Boolean));
+  return Object.entries(GENERALS)
+    .filter(([id, g]) => (g.nation === nationId || (g.nations || []).includes(nationId)) && !assigned.has(id))
+    .map(([id, g]) => ({ id, ...g }))
+    .sort((a, b) => ((b.attack || 0) + (b.defense || 0)) - ((a.attack || 0) + (a.defense || 0)));
+}
+export function assignGeneral(state, armyId, generalId) {
+  ensure(state);
+  const army = state.armies[armyId];
+  if (!army) return { ok: false, msg: 'Army not found.' };
+  if (!generalId) { army.general = null; return { ok: true, msg: 'General unassigned.' }; }
+  const g = GENERALS[generalId];
+  if (!g) return { ok: false, msg: 'General not found.' };
+  if (g.nation && g.nation !== army.nation && !(g.nations || []).includes(army.nation)) return { ok: false, msg: `${g.name} does not serve ${nationName(state, army.nation)}.` };
+  for (const a of Object.values(state.armies)) if (a.general === generalId && a.id !== armyId) a.general = null;
+  army.general = generalId;
+  return { ok: true, msg: `${g.name} takes command of ${army.name}.` };
+}
+function generalMod(state, armies, kind) {
+  // Best general on the side counts (Vic2 uses the commanding general).
+  let best = 0, found = false;
+  for (const a of armies) {
+    const g = a.general && GENERALS[a.general];
+    if (!g) continue;
+    let v = isNum(g[kind]) ? g[kind] : 0;
+    if (v > 6) v = (v - 5) * 0.6; // tolerate 0..10 stat scales
+    const trait = `${g.trait || ''}`.toLowerCase();
+    if (kind === 'attack' && /offensive|aggressive|bold|shock/.test(trait)) v += 1;
+    if (kind === 'defense' && /defensive|stubborn|engineer|fort/.test(trait)) v += 1;
+    if (!found || v > best) { best = v; found = true; }
+  }
+  return found ? clamp(best, -2, 5) : 0;
+}
+
+// Starting force size scaled to nation size; WAL/MOL deliberately small.
+export function targetBrigades(state, nationId) {
+  const provs = provincesOwned(state, nationId);
+  const pop = provs.reduce((s, p) => s + (p.pop || 0), 0);
+  if (nationId === 'WAL' || nationId === 'MOL') return 3;
+  return clamp(Math.round(2 + provs.length * 0.22 + pop / 1600), 1, 14);
+}
+export function initArmies(state) {
+  ensure(state);
+  state._armiesInitialized = true;
+  if (Object.keys(state.armies).length) return { armies: Object.keys(state.armies).length, fleets: Object.keys(state.fleets).length };
+  const inf = defaultUnitType('infantry'), cav = defaultUnitType('cavalry'),
+        art = defaultUnitType('artillery'), grd = defaultUnitType('guard');
+  state._seededArmies ||= {};
+  for (const n of Object.values(state.nations || {})) {
+    if (n.alive === false) continue;
+    const provs = provincesOwned(state, n.id);
+    if (!provs.length) continue;
+    state._seededArmies[n.id] = true;
+    if (n.id === 'UNC') {
+      // Uncolonized peoples: scattered native brigades resist colonization.
+      const irr = UNIT_TYPES.irregular ? 'irregular' : defaultUnitType('infantry');
+      for (const p of provs.slice(0, 28))
+        createArmy(state, n.id, p.id, [makeBrigade(state, irr, p.id, { org: maxOrgOf(irr) })]);
+      continue;
+    }
+    const total = targetBrigades(state, n.id);
+    const nArt = total >= 5 ? Math.max(1, Math.round(total * 0.2)) : 0;
+    const nCav = total >= 4 ? Math.max(1, Math.round(total * 0.2)) : 0;
+    const nGuard = total >= 9 && grd !== inf && (!UNIT_TYPES[grd]?.tech || (n.techs || []).includes(UNIT_TYPES[grd].tech)) ? 1 : 0;
+    const types = [];
+    const irr = defaultUnitType('infantry') === inf && UNIT_TYPES.irregular ? 'irregular' : inf;
+    const nIrr = ['OTT','EGY','SRB','MNE','GRE','WAL','MOL','QIN','TPG','IND','PRI','IRN','AFG','SIA','VIE','BUR','ETH','ZUL','MOR','SOK','MAH','MEX','UNC'].includes(n.id)
+      ? Math.floor((total - nArt - nCav - nGuard) / 3) : 0;
+    for (let i = 0; i < total - nArt - nCav - nGuard - nIrr; i++) types.push(inf);
+    for (let i = 0; i < nIrr; i++) types.push(irr);
+    for (let i = 0; i < nGuard; i++) types.push(grd);
+    for (let i = 0; i < nCav; i++) types.push(cav);
+    for (let i = 0; i < nArt; i++) types.push(art);
+    // Stack locations: capital, then border provinces (by pop), then biggest.
+    const isBorder = p => neighborsOf(state, p.id).some(id => state.provinces[id]?.owner !== n.id);
+    const spots = [];
+    const cap = state.provinces[n.capital];
+    if (cap && cap.owner === n.id) spots.push(cap);
+    for (const p of provs.filter(isBorder).sort((a, b) => (b.pop || 0) - (a.pop || 0))) if (!spots.includes(p)) spots.push(p);
+    for (const p of provs.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))) if (!spots.includes(p)) spots.push(p);
+    const nStacks = total >= 9 ? 4 : total >= 6 ? 3 : total >= 3 ? 2 : 1;
+    const stacks = [];
+    for (let i = 0; i < Math.min(nStacks, spots.length); i++) stacks.push({ province: spots[i].id, brigades: [] });
+    // Round-robin by type so each stack is combined-arms; capital gets the extras.
+    types.forEach((t, i) => {
+      const s = stacks[i % stacks.length];
+      s.brigades.push(makeBrigade(state, t, s.province));
+    });
+    const made = stacks.filter(s => s.brigades.length)
+      .map(s => createArmy(state, n.id, s.province, s.brigades));
+    // Generals to the largest stacks.
+    const gens = availableGenerals(state, n.id);
+    made.sort((a, b) => b.brigades.length - a.brigades.length)
+      .forEach((army, i) => { if (gens[i]) army.general = gens[i].id; });
+    // Fleets for naval powers (sizeable nations with ports).
+    const ports = provs.filter(isPort).sort((a, b) => (b.pop || 0) - (a.pop || 0));
+    if (ports.length && total >= 6) {
+      const nFleets = total >= 12 ? 2 : 1;
+      for (let i = 0; i < Math.min(nFleets, ports.length); i++) {
+        const id = newId(state, 'fleet', state.fleets);
+        const ships = clamp(Math.round(total * (i === 0 ? 1.4 : 0.8)), 4, 24);
+        state.fleets[id] = { id, nation: n.id, province: ports[i].id, ships, strength: 100, blockading: null };
+      }
+    }
+  }
+  return { armies: Object.keys(state.armies).length, fleets: Object.keys(state.fleets).length };
+}
+
+export function recruitBrigade(state, nationId, provinceId, type) {
+  ensure(state);
+  const n = nation(state, nationId), p = state.provinces?.[provinceId];
+  if (!n || n.alive === false) return { ok: false, msg: 'Nation not found.' };
+  if (!p) return { ok: false, msg: 'Province not found.' };
+  if (p.owner !== nationId && p.controller !== nationId)
+    return { ok: false, msg: `Cannot recruit in ${p.name}: not controlled by ${nationName(state, nationId)}.` };
+  type = type && UNIT_TYPES[type] ? type : defaultUnitType(type && ['cavalry','artillery','guard','engineer'].includes(type) ? type : 'infantry');
+  const def = UNIT_TYPES[type] || {};
+  if (def.tech && !(n.techs || []).includes(def.tech))
+    return { ok: false, msg: `${def.name || type} requires ${TECHS[def.tech]?.name || def.tech}.` };
+  const cost = (def.cost || 40) + armsPrice(state) * 0.5;
+  if ((n.treasury || 0) < cost)
+    return { ok: false, msg: `Not enough treasury: need £${Math.round(cost)}k, have £${Math.round(n.treasury || 0)}k.` };
+  const available = profThousands(p, 'soldiers') + profThousands(p, 'farmers') + profThousands(p, 'laborers');
+  if (available < 1.5) return { ok: false, msg: `Not enough manpower in ${p.name} to raise a brigade.` };
+  n.treasury -= cost;
+  const drawn = drawPops(p, 3, ['soldiers', 'farmers', 'laborers']);
+  const brigade = makeBrigade(state, type, provinceId, {
+    strength: Math.round(3000 * clamp(drawn / 3, 0.4, 1)),
+    org: 20, readyDay: (state.day || 0) + 45, // training: org ramps after readyDay
+  });
+  // Join the largest idle stack in the province, else form a new one.
+  const here = armiesOf(state, nationId).filter(a => a.province === provinceId && !a.inBattle)
+    .sort((a, b) => b.brigades.length - a.brigades.length)[0];
+  const army = here || createArmy(state, nationId, provinceId, []);
+  army.brigades.push(brigade);
+  return { ok: true, msg: `${def.name || type} brigade raised in ${p.name} (training ~45 days).`, armyId: army.id, cost };
+}
+
+export function splitArmy(state, armyId, brigadeIndexes) {
+  ensure(state);
+  const army = state.armies[armyId];
+  if (!army || !Array.isArray(brigadeIndexes) || !brigadeIndexes.length) return null;
+  const idx = [...new Set(brigadeIndexes)].filter(i => army.brigades[i]).sort((a, b) => b - a);
+  if (!idx.length || idx.length >= army.brigades.length) return armyId; // nothing / everything: no split
+  const moved = idx.map(i => army.brigades.splice(i, 1)[0]).reverse();
+  const fresh = createArmy(state, army.nation, army.province, moved);
+  fresh.stance = army.stance;
+  return fresh.id;
+}
+export function mergeArmies(state, armyId, otherId) {
+  ensure(state);
+  const a = state.armies[armyId], b = state.armies[otherId];
+  if (!a || !b || a === b) return { ok: false, msg: 'Army not found.' };
+  if (a.nation !== b.nation) return { ok: false, msg: 'Cannot merge armies of different nations.' };
+  if (a.province !== b.province) return { ok: false, msg: 'Armies must be in the same province to merge.' };
+  if (a.inBattle || b.inBattle) return { ok: false, msg: 'Cannot merge during battle.' };
+  a.brigades.push(...b.brigades);
+  if (!a.general && b.general) a.general = b.general;
+  a.move = null;
+  removeArmy(state, b);
+  return { ok: true, msg: `Merged into ${a.name} (${a.brigades.length} brigades).`, armyId: a.id };
+}
+
+// ---------- movement ----------
+export function orderMove(state, armyId, destProvince) {
+  ensure(state);
+  const army = state.armies[armyId];
+  if (!army) return { ok: false, msg: 'Army not found.' };
+  const dest = state.provinces?.[destProvince];
+  if (!dest) return { ok: false, msg: 'Destination not found.' };
+  if (army.inBattle && armyOrg(army) > 20) return { ok: false, msg: `${army.name} is locked in battle.` };
+  if (destProvince === army.province) { army.move = null; return { ok: true, msg: 'Already there.', path: [] }; }
+  const path = findPath(state, army.nation, army.province, destProvince);
+  if (!path) {
+    const holder = dest.owner;
+    return { ok: false, msg: `No route to ${dest.name}: neutral borders block the way${holder && holder !== army.nation ? ` (${nationName(state, holder)} is neither ally nor enemy)` : ''}.` };
+  }
+  let prevId = army.province;
+  for (const step of path) {
+    if (seaLegInterdicted(state, army.nation, prevId, step))
+      return { ok: false, msg: `Sea route interdicted: enemy fleet blockades ${state.provinces[step]?.name || step}. Break the blockade first.` };
+    prevId = step;
+  }
+  army.move = { path, progress: 0 };
+  army.stance = 'normal'; army.shattered = false; army.evacuating = false;
+  if (army.inBattle) { // breaking off a losing battle
+    const battle = state.battles[army.inBattle];
+    if (battle) { battle.attackerArmies = battle.attackerArmies.filter(id => id !== armyId); battle.defenderArmies = battle.defenderArmies.filter(id => id !== armyId); }
+    army.inBattle = null; army.stance = 'retreat';
+  }
+  return { ok: true, msg: `${army.name} marching to ${dest.name} (${path.length} provinces).`, path };
+}
+function moveDays(state, army, fromP, toP) {
+  if (fromP && toP && isSeaEdge(fromP.id, toP.id)) {
+    const dist = isNum(fromP.x) && isNum(toP.x) ? Math.hypot(fromP.x - toP.x, fromP.y - toP.y) : 300;
+    let days = 18 + dist / 22;
+    if (navalStrength(state, army.nation) > 10) days *= 0.8; // proper transports/escorts
+    return Math.max(10, days);
+  }
+  const base = { plains: 6, hills: 9, forest: 9, marsh: 12, desert: 10, mountains: 15, pass: 13, jungle: 13, tundra: 11 }[terrainKind(toP)] || 7;
+  let days = base;
+  if (hasRailway(fromP) && hasRailway(toP)) days *= 0.45;
+  else if (hasRailway(toP) || hasRailway(fromP)) days *= 0.7;
+  days *= 1 - Math.min(0.25, militaryTechCount(state, army.nation) * 0.02);
+  const cavShare = army.brigades.length
+    ? army.brigades.filter(b => unitKind(b.type) === 'cavalry').length / army.brigades.length : 0;
+  days *= 1 - cavShare * 0.25;
+  if (army.stance === 'retreat') days *= 0.65;
+  return Math.max(2, days);
+}
+function tickMovement(state) {
+  for (const army of Object.values(state.armies)) {
+    if (!army.move?.path?.length || army.inBattle) continue;
+    const nextId = army.move.path[0];
+    const fromP = state.provinces[army.province], toP = state.provinces[nextId];
+    if (!toP) { army.move = null; continue; }
+    if (!army.evacuating && army.stance !== 'retreat' && !canEnter(state, army.nation, toP)) {
+      army.move = null; // borders closed under us (peace): stop; evacuation handles the rest
+      continue;
+    }
+    if (seaLegInterdicted(state, army.nation, army.province, nextId)) {
+      // Blockade closed over the route mid-crossing: convoy holds, takes losses.
+      for (const b of army.brigades) b.strength = Math.max(0, b.strength * 0.998);
+      continue;
+    }
+    army.move.progress = (army.move.progress || 0) + 1 / moveDays(state, army, fromP, toP);
+    // Mountain/pass marching attrition, worse in winter.
+    const kind = terrainKind(toP);
+    if (kind === 'mountains' || kind === 'pass') {
+      const winter = [11, 0, 1].includes((state.date?.m ?? 6) - 1);
+      const rate = (kind === 'pass' ? 0.0016 : 0.0011) * (winter ? 1.8 : 1);
+      for (const b of army.brigades) b.strength = Math.max(0, b.strength * (1 - rate));
+    }
+    if (army.move.progress >= 1) {
+      const foreign = toP.owner !== army.nation && !isAlly(state, army.nation, toP.owner);
+      army.province = nextId;
+      army.enteredDay = state.day;
+      army.riverCrossing = hasRiver(toP) && foreign; // attacker penalty in the coming battle
+      army.move.path.shift();
+      army.move.progress = 0;
+      if (!army.move.path.length) {
+        army.move = null;
+        if (army.stance === 'retreat') { army.stance = 'normal'; army.shattered = false; }
+        army.evacuating = false;
+      }
+    }
+  }
+}
+
+// ---------- mobilization ----------
+function mobilizationRate(state, nationId) {
+  const n = nation(state, nationId);
+  const laws = Object.values(n?.laws || {}).join(' ').toLowerCase();
+  if (/mass.?conscription|universal|nation.?in.?arms/.test(laws)) return 0.0035;
+  if (/conscription|draft/.test(laws)) return 0.0022;
+  if (/professional/.test(laws)) return 0.0011;
+  if (/volunteer|militia/.test(laws)) return 0.0007;
+  return 0.0015;
+}
+export function mobilize(state, nationId) {
+  ensure(state);
+  const n = nation(state, nationId);
+  if (!n || n.alive === false) return { ok: false, msg: 'Nation not found.', brigades: 0 };
+  if (n.mobilized) return { ok: false, msg: `${nationName(state, nationId)} is already mobilized.`, brigades: 0 };
+  const provs = provincesOwned(state, nationId).filter(p => p.controller === nationId || !p.controller);
+  const pop = provs.reduce((s, p) => s + (p.pop || 0), 0);
+  const standing = brigadeCount(state, nationId);
+  // Scaled to game brigade counts (not raw Vic2 hundreds), capped vs standing army.
+  const target = clamp(Math.round(pop * mobilizationRate(state, nationId) / 3), 2, Math.min(24, standing + 12));
+  const inf = defaultUnitType('infantry');
+  // Draw farmers/laborers proportionally; group reserves at capital + border stacks.
+  const byPop = provs.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0));
+  const spots = [];
+  const cap = state.provinces[n.capital];
+  if (cap && cap.owner === nationId) spots.push(cap);
+  for (const p of byPop) { if (spots.length >= 3) break; if (!spots.includes(p)) spots.push(p); }
+  if (!spots.length) return { ok: false, msg: 'No provinces to mobilize from.', brigades: 0 };
+  let raised = 0;
+  for (let i = 0; i < target; i++) {
+    const home = byPop[i % byPop.length];
+    const drawn = drawPops(home, 3, ['farmers', 'laborers', 'craftsmen']);
+    if (drawn < 1) continue;
+    const spot = spots[i % spots.length];
+    const brigade = makeBrigade(state, inf, home.id, {
+      strength: Math.round(3000 * clamp(drawn / 3, 0.4, 1)), org: 15,
+      reserve: true, readyDay: (state.day || 0) + 30,
+    });
+    let stack = armiesOf(state, nationId).find(a => a.province === spot.id && a.reserveStack && !a.inBattle);
+    if (!stack) { stack = createArmy(state, nationId, spot.id, [], `${nationName(state, nationId)} Reserves ${armiesOf(state, nationId).filter(a => a.reserveStack).length + 1}`); stack.reserveStack = true; }
+    stack.brigades.push(brigade);
+    raised++;
+  }
+  n.mobilized = true;
+  n.modifiers ||= [];
+  if (!n.modifiers.some(m => m.id === 'mobilization'))
+    n.modifiers.push({ id: 'mobilization', label: 'Mobilization: farms and workshops emptied', untilDay: (state.day || 0) + 3650, effects: { agriculture: -0.12, industry: -0.08, taxEfficiency: -0.06, radicals: 0.04 } });
+  if (nationId === state.player) notify(state, `Mobilization! ${raised} reserve brigades called up. The economy feels the drain.`, 'war');
+  return { ok: true, msg: `${nationName(state, nationId)} mobilizes ${raised} reserve brigades.`, brigades: raised };
+}
+export function demobilize(state, nationId) {
+  ensure(state);
+  const n = nation(state, nationId);
+  if (!n) return { ok: false, msg: 'Nation not found.', brigades: 0 };
+  let returned = 0;
+  for (const army of armiesOf(state, nationId)) {
+    const reserves = army.brigades.filter(b => b.reserve);
+    for (const b of reserves) {
+      const home = state.provinces[b.home];
+      if (home) returnPops(home, Math.max(0, b.strength) / 1000, 'farmers');
+      returned++;
+    }
+    army.brigades = army.brigades.filter(b => !b.reserve);
+    if (!army.brigades.length) removeArmy(state, army);
+  }
+  n.mobilized = false;
+  if (Array.isArray(n.modifiers)) n.modifiers = n.modifiers.filter(m => m.id !== 'mobilization');
+  if (nationId === state.player && returned) notify(state, `Demobilized: ${returned} reserve brigades return to their farms.`, 'war');
+  return { ok: true, msg: `${nationName(state, nationId)} demobilizes ${returned} reserve brigades.`, brigades: returned };
+}
+
+// ---------- wars & peace ----------
+function normalizeGoal(state, attacker, defender, goal) {
+  if (!goal) return null;
+  const g = typeof goal === 'string' ? { type: goal } : { ...goal };
+  g.nation = g.nation || attacker;
+  g.type = g.type || 'annex_state';
+  if (g.type !== 'liberate' && !g.target) g.target = defender;
+  if (g.type === 'annex_state' && !g.state) {
+    // Default: a defender border state adjacent to the attacker, else capital state.
+    const attProvs = new Set(provincesOwned(state, attacker).map(p => p.id));
+    const border = provincesOwned(state, defender)
+      .find(p => neighborsOf(state, p.id).some(id => attProvs.has(id)));
+    g.state = border?.state || state.provinces[nation(state, defender)?.capital]?.state || null;
+  }
+  if (g.type === 'liberate' && !g.state && g.target) {
+    const p = provincesList(state).find(q => q.culture && NATIONS[g.target] && q.owner === defender);
+    g.state = p?.state || null;
+  }
+  return g;
+}
+export function goalCost(state, goal) {
+  if (!goal) return 0;
+  switch (goal.type) {
+    case 'humiliate': return 10;
+    case 'reparations': return 15;
+    case 'liberate': return 25;
+    case 'annex_state': {
+      const provs = provincesList(state).filter(p => p.state === goal.state);
+      const pop = provs.reduce((s, p) => s + (p.pop || 0), 0);
+      return clamp(12 + provs.length * 3.5 + pop / 100, 16, 60);
+    }
+    default: return 10;
+  }
+}
+function dominantCulture(p) {
+  if (!p) return null;
+  if (typeof p.culture === 'string') return p.culture;
+  const entries = Object.entries(p.cultures || {});
+  return entries.length ? entries.sort((a, b) => b[1] - a[1])[0][0] : null;
+}
+function infamyCost(state, attacker, defender, goal) {
+  if ((attacker === 'WAL' || attacker === 'MOL') && defender === 'OTT') return 15; // revolt vs suzerain
+  if (!goal) return 5;
+  if (goal.type === 'annex_state' && goal.state) {
+    const myCulture = dominantCulture(state.provinces[nation(state, attacker)?.capital]);
+    const stateProvs = provincesList(state).filter(p => p.state === goal.state);
+    if (myCulture && stateProvs.length &&
+        stateProvs.every(p => dominantCulture(p) === myCulture)) return 5; // unification
+  }
+  return { annex_state: 11, humiliate: 3, reparations: 4, liberate: 2 }[goal.type] ?? 5;
+}
+export function truceBetween(state, a, b) {
+  ensure(state);
+  return state.truces.find(t => t.untilDay > state.day &&
+    ((t.a === a && t.b === b) || (t.a === b && t.b === a))) || null;
+}
+export function declareWar(state, attacker, defender, goal) {
+  ensure(state);
+  const A = nation(state, attacker), D = nation(state, defender);
+  if (!A || !D || A.alive === false || D.alive === false) return { ok: false, msg: 'Nation not found or no longer exists.' };
+  if (attacker === defender) return { ok: false, msg: 'A nation cannot declare war on itself.' };
+  if (atWar(state, attacker, defender)) return { ok: false, msg: `${nationName(state, attacker)} is already at war with ${nationName(state, defender)}.` };
+  const truce = truceBetween(state, attacker, defender);
+  if (truce) return { ok: false, msg: `Truce with ${nationName(state, defender)} holds until day ${truce.untilDay}.` };
+  const g = normalizeGoal(state, attacker, defender, goal);
+  const defenders = [defender];
+  const notes = [];
+  // Suzerain protection: attacking WAL/MOL brings in the Ottomans.
+  const suz = suzerainOf(state, defender);
+  if (suz && suz !== attacker && !defenders.includes(suz)) {
+    defenders.push(suz);
+    notes.push(`${nationName(state, suz)} intervenes as suzerain of ${nationName(state, defender)}.`);
+  }
+  // Principalities revolting against the Porte: Ottomans get defensive allies.
+  if ((attacker === 'WAL' || attacker === 'MOL') && defender === 'OTT') {
+    const allies = Object.values(state.nations)
+      .filter(n => n.alive !== false && n.id !== attacker && n.id !== defender && relation(state, n.id, defender) >= 80)
+      .sort((a, b) => relation(state, b.id, defender) - relation(state, a.id, defender))
+      .slice(0, 2).map(n => n.id);
+    for (const id of allies) if (!defenders.includes(id)) defenders.push(id);
+    if (allies.length) notes.push(`${allies.map(id => nationName(state, id)).join(', ')} rally to the Porte.`);
+    notes.push('Revolt against the suzerain: heavy infamy.');
+  }
+  const inf = infamyCost(state, attacker, defender, g);
+  A.infamy = clamp((A.infamy || 0) + inf, 0, 60);
+  state.relations[`${attacker}|${defender}`] = clamp(relation(state, attacker, defender) - 60, -200, 200);
+  const war = {
+    id: newId(state, 'war', null), attackers: [attacker], defenders,
+    goals: g ? [g] : [], score: {}, startDay: state.day, battles: [],
+    battleScore: 0, blockadeScore: 0,
+  };
+  state.wars.push(war);
+  updateWarScore(state, war);
+  const goalText = g ? ` Goal: ${goalLabel(state, g)}.` : '';
+  notify(state, `${nationName(state, attacker)} declares war on ${nationName(state, defender)}!${goalText} ${notes.join(' ')}`.trim(), 'war');
+  return { ok: true, msg: `War declared.${goalText} ${notes.join(' ')}`.trim(), warId: war.id, infamy: inf };
+}
+export function goalLabel(state, goal) {
+  if (!goal) return 'no stated goal';
+  switch (goal.type) {
+    case 'annex_state': return `annex ${goal.state || 'border state'} from ${nationName(state, goal.target)}`;
+    case 'humiliate': return `humiliate ${nationName(state, goal.target)}`;
+    case 'reparations': return `extract reparations from ${nationName(state, goal.target)}`;
+    case 'liberate': return `liberate ${nationName(state, goal.target)}${goal.state ? ` (${goal.state})` : ''}`;
+    default: return goal.type;
+  }
+}
+export function addWarGoal(state, warId, goal) {
+  ensure(state);
+  const war = state.wars.find(w => w.id === warId);
+  if (!war) return { ok: false, msg: 'War not found.' };
+  const g = normalizeGoal(state, goal?.nation || war.attackers[0],
+    war.defenders.includes(goal?.nation) ? war.attackers[0] : war.defenders[0], goal);
+  if (!g) return { ok: false, msg: 'No goal given.' };
+  const side = war.attackers.includes(g.nation) ? war.attackers : war.defenders.includes(g.nation) ? war.defenders : null;
+  if (!side) return { ok: false, msg: `${nationName(state, g.nation)} is not in this war.` };
+  war.goals.push(g);
+  const n = nation(state, g.nation);
+  if (n) n.infamy = clamp((n.infamy || 0) + infamyCost(state, g.nation, g.target, g) * 0.7, 0, 60);
+  updateWarScore(state, war);
+  return { ok: true, msg: `War goal added: ${goalLabel(state, g)}.` };
+}
+function occupationScore(state, holders, owners) {
+  let s = 0;
+  for (const p of provincesList(state))
+    if (holders.includes(p.controller) && owners.includes(p.owner))
+      s += clamp(1 + (p.pop || 0) / 200, 1, 4);
+  return Math.min(40, s);
+}
+function goalControlScore(state, war, side) {
+  let s = 0;
+  for (const g of war.goals.filter(g => side.includes(g.nation))) {
+    if (g.type !== 'annex_state' && g.type !== 'liberate') continue;
+    const provs = provincesList(state).filter(p => p.state === g.state);
+    if (provs.length && provs.every(p => side.includes(p.controller) || side.includes(p.owner))) s += 12;
+    else if (provs.some(p => side.includes(p.controller))) s += 4;
+  }
+  return Math.min(20, s);
+}
+// Net score from the attackers' perspective, -100..100; mirrored per participant.
+export function updateWarScore(state, war) {
+  const occ = occupationScore(state, war.attackers, war.defenders)
+            - occupationScore(state, war.defenders, war.attackers);
+  const goals = goalControlScore(state, war, war.attackers)
+              - goalControlScore(state, war, war.defenders);
+  const net = clamp((war.battleScore || 0) + occ + goals + clamp(war.blockadeScore || 0, -10, 10), -100, 100);
+  war.score = {};
+  for (const id of war.attackers) war.score[id] = Math.round(net * 10) / 10;
+  for (const id of war.defenders) war.score[id] = Math.round(-net * 10) / 10;
+  return net;
+}
+export function sideScore(state, war, nationId) {
+  const net = updateWarScore(state, war);
+  return war.attackers.includes(nationId) ? net : -net;
+}
+export function peaceOffer(state, warId, fromNation) {
+  ensure(state);
+  const war = state.wars.find(w => w.id === warId);
+  if (!war) return { score: 0, terms: [], acceptable: false, msg: 'War not found.' };
+  const fromSide = war.attackers.includes(fromNation) ? war.attackers
+                 : war.defenders.includes(fromNation) ? war.defenders : null;
+  if (!fromSide) return { score: 0, terms: [], acceptable: false, msg: 'Nation is not in this war.' };
+  const oppSide = fromSide === war.attackers ? war.defenders : war.attackers;
+  const score = sideScore(state, war, fromNation);
+  const years = (state.day - war.startDay) / 365;
+  const oppExhaustion = Math.max(...oppSide.map(id => nation(state, id)?.warExhaustion || 0), 0);
+  // Winning: demand our goals. Losing: offer to concede theirs (or white peace).
+  const terms = score >= -5 ? war.goals.filter(g => fromSide.includes(g.nation))
+                            : war.goals.filter(g => oppSide.includes(g.nation));
+  const required = terms.reduce((s, g) => s + goalCost(state, g), 0);
+  let acceptable;
+  if (!terms.length) {
+    acceptable = oppExhaustion > 0.25 || score > -15 || years > 2.5;
+  } else if (score >= -5) {
+    // Opponent concedes when beaten on score, exhausted, or the war drags on.
+    acceptable = score >= required - oppExhaustion * 45 - Math.max(0, years - 1) * 4;
+  } else {
+    acceptable = -score >= required * 0.6 || oppExhaustion > 0.5;
+  }
+  return { score: Math.round(score * 10) / 10, terms, required: Math.round(required), acceptable };
+}
+function transferProvince(state, p, toNation) {
+  p.owner = toNation; p.controller = toNation; p.occupation = 0; p.occupyingNation = null;
+}
+function ensureNationEntry(state, id) {
+  if (state.nations[id]) return state.nations[id];
+  const def = NATIONS[id];
+  if (!def) return null;
+  state.nations[id] = {
+    id, name: def.name || id, color: def.color || '#888', capital: def.capital || null,
+    treasury: def.treasury ?? 300, prestige: def.prestige ?? 10, infamy: 0, warExhaustion: 0,
+    taxRate: def.taxRate ?? 0.3, tariffRate: 0.1, govSpending: 0.5,
+    techs: [...(def.techs || [])], research: null, laws: { ...(def.startingLaws || {}) },
+    lawEnactment: null, igs: {}, constructionQueue: [], tradeRoutes: [],
+    mobilized: false, modifiers: [], objectivesDone: [], decisionsTaken: [], alive: true,
+  };
+  return state.nations[id];
+}
+function applyGoal(state, war, goal) {
+  const winner = goal.nation;
+  const winnerSide = war.attackers.includes(winner) ? war.attackers : war.defenders;
+  const loserSide = winnerSide === war.attackers ? war.defenders : war.attackers;
+  const W = nation(state, winner);
+  switch (goal.type) {
+    case 'annex_state': {
+      let provs = provincesList(state).filter(p => p.state === goal.state && loserSide.includes(p.owner));
+      if (!provs.length && state.provinces[goal.state] && loserSide.includes(state.provinces[goal.state].owner))
+        provs = [state.provinces[goal.state]];
+      for (const p of provs) transferProvince(state, p, winner);
+      if (W) W.prestige = (W.prestige || 0) + provs.length * 2;
+      return provs.length ? `${nationName(state, winner)} annexes ${goal.state} (${provs.length} provinces).`
+                          : `Annexation of ${goal.state} yields nothing (already held).`;
+    }
+    case 'liberate': {
+      const recipient = NATIONS[goal.target] || nation(state, goal.target) ? goal.target : winner;
+      const entry = ensureNationEntry(state, recipient);
+      let provs = provincesList(state).filter(p => p.state === goal.state && loserSide.includes(p.owner));
+      if (!provs.length && goal.state && state.provinces[goal.state]) provs = [state.provinces[goal.state]];
+      for (const p of provs) transferProvince(state, p, recipient);
+      if (entry) {
+        entry.alive = true;
+        if (!entry.capital || state.provinces[entry.capital]?.owner !== recipient) {
+          const biggest = provs.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))[0];
+          if (biggest) entry.capital = biggest.id;
+        }
+        entry.treasury = (entry.treasury || 0) + 200;
+        if (provs.length && !armiesOf(state, recipient).length) {
+          const cap = entry.capital || provs[0].id;
+          createArmy(state, recipient, cap, [
+            makeBrigade(state, defaultUnitType('infantry'), cap),
+            makeBrigade(state, defaultUnitType('infantry'), cap),
+          ]);
+        }
+      }
+      return `${nationName(state, recipient)} is liberated in ${goal.state || 'its homeland'} (${provs.length} provinces).`;
+    }
+    case 'humiliate': {
+      const L = nation(state, goal.target);
+      if (L) L.prestige = Math.max(0, (L.prestige || 0) - 20);
+      if (W) W.prestige = (W.prestige || 0) + 10;
+      return `${nationName(state, goal.target)} is humiliated (-20 prestige).`;
+    }
+    case 'reparations': {
+      const L = nation(state, goal.target);
+      const amount = L ? clamp((L.treasury || 0) * 0.25, 50, 600) : 0;
+      if (L) L.treasury -= amount;
+      if (W) W.treasury = (W.treasury || 0) + amount;
+      return `${nationName(state, goal.target)} pays £${Math.round(amount)}k in reparations.`;
+    }
+    default: return '';
+  }
+}
+function evacuateArmies(state, war) {
+  const participants = [...war.attackers, ...war.defenders];
+  for (const army of Object.values(state.armies)) {
+    if (!participants.includes(army.nation)) continue;
+    const p = state.provinces[army.province];
+    if (!p || canEnter(state, army.nation, p)) continue;
+    // March home ignoring (now neutral) borders.
+    let best = null;
+    for (const q of provincesOwned(state, army.nation)) {
+      const path = findPath(state, army.nation, army.province, q.id, { ignoreBorders: true });
+      if (path && (!best || path.length < best.length)) best = path;
+    }
+    if (best?.length) { army.move = { path: best, progress: 0 }; army.evacuating = true; army.stance = 'retreat'; }
+    else if (best) army.move = null;
+  }
+}
+export function makePeace(state, warId, opts = {}) {
+  ensure(state);
+  const idx = state.wars.findIndex(w => w.id === warId);
+  if (idx < 0) return { ok: false, msg: 'War not found.', termsApplied: [] };
+  const war = state.wars[idx];
+  let terms;
+  if (Array.isArray(opts.terms)) terms = opts.terms;
+  else if (Array.isArray(opts.goals)) terms = opts.goals;
+  else if (opts.whitePeace) terms = [];
+  else {
+    // Enforce the leading side's goals up to what the score can buy.
+    const net = updateWarScore(state, war);
+    const side = net >= 0 ? war.attackers : war.defenders;
+    const oppExhaustion = Math.max(...(net >= 0 ? war.defenders : war.attackers)
+      .map(id => nation(state, id)?.warExhaustion || 0), 0);
+    let budget = Math.abs(net) + oppExhaustion * 45;
+    terms = [];
+    for (const g of war.goals.filter(g => side.includes(g.nation))) {
+      const c = goalCost(state, g);
+      if (c <= budget) { terms.push(g); budget -= c; }
+    }
+  }
+  const applied = terms.map(g => applyGoal(state, war, g)).filter(Boolean);
+  // Truces between every opposing pair, 5 years.
+  for (const a of war.attackers) for (const d of war.defenders) {
+    state.truces = state.truces.filter(t => !((t.a === a && t.b === d) || (t.a === d && t.b === a)));
+    state.truces.push({ a, b: d, untilDay: state.day + 5 * 365 });
+  }
+  // End battles between participants, send stranded armies home.
+  for (const battle of Object.values(state.battles)) {
+    const ids = [...battle.attackerArmies, ...battle.defenderArmies];
+    if (ids.some(id => state.armies[id] && [...war.attackers, ...war.defenders].includes(state.armies[id].nation))) {
+      for (const id of ids) if (state.armies[id]) { state.armies[id].inBattle = null; state.armies[id].riverCrossing = false; }
+      delete state.battles[battle.id];
+    }
+  }
+  for (const fleet of Object.values(state.fleets))
+    if (fleet.blockading && [...war.attackers, ...war.defenders].includes(fleet.nation)) fleet.blockading = null;
+  state.wars.splice(idx, 1);
+  evacuateArmies(state, war);
+  // Nations stripped of all provinces cease to exist; their armies disband.
+  for (const id of [...war.attackers, ...war.defenders]) {
+    const n = nation(state, id);
+    if (n && n.alive !== false && !provincesOwned(state, id).length) {
+      n.alive = false; n.mobilized = false;
+      for (const army of armiesOf(state, id)) removeArmy(state, army);
+      applied.push(`${nationName(state, id)} ceases to exist.`);
+    }
+  }
+  const headline = `Peace between ${war.attackers.map(id => nationName(state, id)).join(', ')} and ${war.defenders.map(id => nationName(state, id)).join(', ')}.`;
+  notify(state, applied.length ? `${headline} ${applied.join(' ')}` : `${headline} Status quo ante bellum.`, 'war');
+  return { ok: true, msg: headline, termsApplied: applied };
+}
+
+// ---------- battles (Vic2 model) ----------
+export function frontWidth(state, province, attNations = [], defNations = []) {
+  const base = { plains: 10, desert: 9, hills: 8, forest: 7, marsh: 7, mountains: 4, pass: 3, jungle: 5, tundra: 8 }[terrainKind(province)] ?? 8;
+  const tech = Math.max(0, ...[...attNations, ...defNations].map(id => militaryTechCount(state, id)));
+  return base + Math.min(4, Math.floor(tech / 3));
+}
+// Split a side's brigades into front line / back row (artillery) / reserve.
+// Infantry & guards hold the front, cavalry fills gaps and flanks, artillery fires from behind.
+function deploySide(armies, width) {
+  const all = [];
+  for (const army of armies) for (const b of army.brigades) if (b.strength > 0) all.push(b);
+  const byKind = k => all.filter(b => unitKind(b.type) === k)
+    .sort((a, b) => (b.strength * (0.4 + b.org / 100)) - (a.strength * (0.4 + a.org / 100)));
+  const front = [], back = [];
+  let used = 0;
+  const frontage = b => Math.max(0.5, UNIT_TYPES[b.type]?.frontage || 1);
+  for (const b of [...byKind('guard'), ...byKind('infantry'), ...byKind('armor'), ...byKind('engineer')]) {
+    if (used + frontage(b) > width && front.length) break;
+    front.push(b); used += frontage(b);
+  }
+  let flank = false;
+  for (const b of byKind('cavalry')) {
+    if (used + frontage(b) > width) { if (front.length >= width - 1) flank = true; break; }
+    front.push(b); used += frontage(b);
+  }
+  for (const b of [...byKind('artillery'), ...byKind('air')]) {
+    if (back.length >= width) break;
+    back.push(b);
+  }
+  return { front, back, flank, all };
+}
+function sideFire(deploy, statKey) {
+  const eff = b => (b.strength / 3000) * (0.35 + 0.65 * clamp(b.org / maxOrgOf(b.type), 0, 1));
+  let fire = deploy.front.reduce((s, b) => s + unitStat(b.type, statKey) * eff(b), 0);
+  fire += deploy.back.reduce((s, b) => s + unitStat(b.type, statKey) * eff(b), 0) * 0.85;
+  if (deploy.flank) fire *= 1.15;
+  return fire;
+}
+function applyDamage(deploy, casualties, orgLoss) {
+  const targets = [
+    ...deploy.front.map(b => ({ b, w: 1 })),
+    ...deploy.back.map(b => ({ b, w: 0.35 })),
+  ];
+  const totalW = targets.reduce((s, t) => s + t.w * (t.b.strength / 3000), 0) || 1;
+  let actual = 0;
+  for (const t of targets) {
+    const share = casualties * (t.w * (t.b.strength / 3000)) / totalW;
+    const lost = Math.min(t.b.strength, share);
+    t.b.strength -= lost; actual += lost;
+    t.b.org = Math.max(0, t.b.org - orgLoss * (t.w === 1 ? 1 : 0.5));
+  }
+  return actual;
+}
+function sideOrg(armies) {
+  const bs = armies.flatMap(a => a.brigades).filter(b => b.strength > 0);
+  return bs.length ? bs.reduce((s, b) => s + b.org, 0) / bs.length : 0;
+}
+function sideStrength(armies) { return armies.reduce((s, a) => s + armyStrength(a), 0); }
+function retreatArmies(state, armies, battleProvince) {
+  let surrendered = 0;
+  for (const army of armies) {
+    // Nearest friendly-controlled province within 3 hops, avoiding hostile stacks.
+    let best = null;
+    const seen = new Set([army.province]);
+    let frontier = [army.province];
+    for (let depth = 0; depth < 3 && !best; depth++) {
+      const next = [];
+      for (const cur of frontier) for (const nb of neighborsOf(state, cur)) {
+        if (seen.has(nb)) continue;
+        seen.add(nb); next.push(nb);
+        const p = state.provinces[nb];
+        const friendly = p && (p.controller === army.nation || isAlly(state, army.nation, p.controller) || p.owner === army.nation);
+        const hostileHere = Object.values(state.armies).some(a => a.province === nb && atWar(state, a.nation, army.nation));
+        if (friendly && !hostileHere) {
+          const path = findPath(state, army.nation, army.province, nb, { ignoreBorders: true });
+          if (path && (!best || path.length < best.length)) best = path;
+        }
+      }
+      frontier = next;
+    }
+    army.inBattle = null; army.riverCrossing = false;
+    if (best?.length) {
+      army.move = { path: best, progress: 0 };
+      army.stance = 'retreat'; army.shattered = true;
+      for (const b of army.brigades) b.org = Math.min(b.org, 8);
+    } else {
+      surrendered += armyStrength(army); // encircled: surrender
+      removeArmy(state, army);
+    }
+  }
+  return surrendered;
+}
+function endBattle(state, battle, attArmies, defArmies, winnerSide) {
+  const prov = state.provinces[battle.province];
+  // Warscore from casualties inflicted, capped per battle.
+  const attNations = [...new Set(attArmies.map(a => a.nation))];
+  const defNations = [...new Set(defArmies.map(a => a.nation))];
+  for (const war of state.wars) {
+    const attIn = attNations.some(id => war.attackers.includes(id)) && defNations.some(id => war.defenders.includes(id));
+    const defIn = defNations.some(id => war.attackers.includes(id)) && attNations.some(id => war.defenders.includes(id));
+    if (!attIn && !defIn) continue;
+    const total = Math.max(1, battle.attCasualties + battle.defCasualties);
+    let pts = clamp((battle.defCasualties - battle.attCasualties) / total, -1, 1)
+      * clamp(total / 4000, 0.5, 4) * 2;
+    if (winnerSide === 'attacker') pts = Math.max(pts, 1.5);
+    if (winnerSide === 'defender') pts = Math.min(pts, -1.5);
+    war.battleScore = clamp((war.battleScore || 0) + (attIn ? pts : -pts), -60, 60);
+    war.battles.push({
+      province: battle.province, day: state.day, winner: winnerSide,
+      attCasualties: Math.round(battle.attCasualties), defCasualties: Math.round(battle.defCasualties),
+    });
+    updateWarScore(state, war);
+  }
+  const involved = [...attNations, ...defNations];
+  if (involved.includes(state.player) && prov) {
+    const won = (winnerSide === 'attacker' && attNations.includes(state.player)) ||
+                (winnerSide === 'defender' && defNations.includes(state.player));
+    notify(state, `Battle of ${prov.name} ${winnerSide ? (won ? 'won' : 'lost') : 'ends in mutual retreat'}: ` +
+      `${Math.round(battle.attCasualties)} attacker / ${Math.round(battle.defCasualties)} defender casualties.`, 'battle');
+  }
+  delete state.battles[battle.id];
+}
+function resolveBattleDay(state, battle) {
+  const prov = state.provinces[battle.province];
+  const attArmies = battle.attackerArmies.map(id => state.armies[id]).filter(a => a && armyStrength(a) > 0);
+  const defArmies = battle.defenderArmies.map(id => state.armies[id]).filter(a => a && armyStrength(a) > 0);
+  battle.attackerArmies = attArmies.map(a => a.id);
+  battle.defenderArmies = defArmies.map(a => a.id);
+  if (!attArmies.length || !defArmies.length) {
+    for (const a of [...attArmies, ...defArmies]) { a.inBattle = null; a.riverCrossing = false; }
+    endBattle(state, battle, attArmies, defArmies, attArmies.length ? 'attacker' : defArmies.length ? 'defender' : null);
+    return;
+  }
+  const attNations = [...new Set(attArmies.map(a => a.nation))];
+  const defNations = [...new Set(defArmies.map(a => a.nation))];
+  const width = frontWidth(state, prov, attNations, defNations);
+  const att = deploySide(attArmies, width), def = deploySide(defArmies, width);
+  const kind = terrainKind(prov);
+  const terrainDef = { mountains: 3, pass: 3.5, hills: 2, forest: 1.5, marsh: 1.5, desert: 0, plains: 0, jungle: 2.5, tundra: 0.5 }[kind] ?? 0;
+  const river = attArmies.some(a => a.riverCrossing);
+  const fort = Math.min(2.5, fortLevel(prov) * 0.8);
+  const techDiff = clamp((Math.max(...attNations.map(id => militaryTechCount(state, id)), 0) -
+                          Math.max(...defNations.map(id => militaryTechCount(state, id)), 0)) * 0.15, -1.5, 1.5);
+  const attDice = Math.floor(rng(state) * 10), defDice = Math.floor(rng(state) * 10);
+  const attMod = attDice + generalMod(state, attArmies, 'attack') - terrainDef * 0.5 - (river ? 2 : 0) + techDiff;
+  const defCap = state.provinces[nation(state, defNations[0])?.capital];
+  const attCap = state.provinces[nation(state, attNations[0])?.capital];
+  const homeDefense = prov && defCap && attCap && prov.region &&
+    defCap.region === prov.region && attCap.region !== prov.region ? 1 : 0;
+  const defMod = defDice + generalMod(state, defArmies, 'defense') + terrainDef + fort + homeDefense - techDiff;
+  battle.modifiers = [
+    `${kind} (front width ${width})`,
+    ...(terrainDef ? [`defender terrain +${terrainDef}`] : []),
+    ...(river ? ['river crossing -2'] : []),
+    ...(fort ? [`fort +${fort.toFixed(1)}`] : []),
+    ...(homeDefense ? ['home defense +1'] : []),
+    `dice ${attDice} vs ${defDice}`,
+  ];
+  const mult = m => clamp(0.35 + m * 0.085, 0.12, 1.7);
+  const casToDef = sideFire(att, 'attack') * mult(attMod) * 85;
+  const casToAtt = sideFire(def, 'defense') * mult(defMod) * 85;
+  const orgLoss = (cas, strength) => 1.6 + clamp(cas / Math.max(1, strength), 0, 0.25) * 55;
+  battle.defCasualties += applyDamage(def, casToDef, orgLoss(casToDef, sideStrength(defArmies)));
+  battle.attCasualties += applyDamage(att, casToAtt, orgLoss(casToAtt, sideStrength(attArmies)));
+  battle.attOrg = Math.round(sideOrg(attArmies));
+  battle.defOrg = Math.round(sideOrg(defArmies));
+  battle.day = state.day;
+  // Prune destroyed brigades/armies.
+  for (const army of [...attArmies, ...defArmies]) {
+    army.brigades = army.brigades.filter(b => b.strength >= 30);
+    if (!army.brigades.length && state.armies[army.id]) removeArmy(state, army);
+  }
+  const attAlive = attArmies.filter(a => state.armies[a.id]);
+  const defAlive = defArmies.filter(a => state.armies[a.id]);
+  const attBroken = !attAlive.length || sideOrg(attAlive) < 12 ||
+    sideStrength(attAlive) < 0.16 * Math.max(1, battle.attInitial || sideStrength(attAlive));
+  const defBroken = !defAlive.length || sideOrg(defAlive) < 12 ||
+    sideStrength(defAlive) < 0.16 * Math.max(1, battle.defInitial || sideStrength(defAlive));
+  if (attBroken || defBroken) {
+    let surrendered = 0;
+    if (defBroken && defAlive.length) surrendered += retreatArmies(state, defAlive, prov);
+    if (attBroken && attAlive.length) surrendered += retreatArmies(state, attAlive, prov);
+    if (surrendered) { if (defBroken) battle.defCasualties += surrendered; else battle.attCasualties += surrendered; }
+    for (const a of [...attAlive, ...defAlive]) if (state.armies[a.id] && a.inBattle === battle.id && !(attBroken && attAlive.includes(a)) && !(defBroken && defAlive.includes(a))) {
+      a.inBattle = null; a.riverCrossing = false; // victors hold the field
+    }
+    endBattle(state, battle, attArmies, defArmies,
+      attBroken && defBroken ? null : defBroken ? 'attacker' : 'defender');
+  }
+}
+function tickBattles(state) {
+  // Form battles where hostile armies share a province.
+  const byProvince = {};
+  for (const army of Object.values(state.armies)) {
+    if (armyStrength(army) <= 0) continue;
+    (byProvince[army.province] ||= []).push(army);
+  }
+  for (const [provinceId, armies] of Object.entries(byProvince)) {
+    if (armies.length < 2) continue;
+    const first = armies[0];
+    const sideA = armies.filter(a => a.nation === first.nation || isAlly(state, a.nation, first.nation));
+    const sideB = armies.filter(a => atWar(state, a.nation, first.nation));
+    if (!sideA.length || !sideB.length) continue;
+    const prov = state.provinces[provinceId];
+    // Defender: side holding the province, else side that arrived first.
+    let defenders, attackers;
+    if (sideA.some(a => a.nation === prov?.controller || a.nation === prov?.owner)) { defenders = sideA; attackers = sideB; }
+    else if (sideB.some(a => a.nation === prov?.controller || a.nation === prov?.owner)) { defenders = sideB; attackers = sideA; }
+    else {
+      const avg = s => s.reduce((t, a) => t + (a.enteredDay || 0), 0) / s.length;
+      if (avg(sideA) <= avg(sideB)) { defenders = sideA; attackers = sideB; } else { defenders = sideB; attackers = sideA; }
+    }
+    let battle = Object.values(state.battles).find(b => b.province === provinceId);
+    if (!battle) {
+      battle = {
+        id: newId(state, 'battle', state.battles), province: provinceId,
+        attackerArmies: [], defenderArmies: [], day: state.day,
+        attCasualties: 0, defCasualties: 0, attOrg: 0, defOrg: 0, modifiers: [],
+        attInitial: 0, defInitial: 0,
+      };
+      state.battles[battle.id] = battle;
+      const involved = [...attackers, ...defenders].map(a => a.nation);
+      if (involved.includes(state.player))
+        notify(state, `Battle joined at ${prov?.name || provinceId}!`, 'battle');
+    }
+    for (const a of attackers) if (!battle.attackerArmies.includes(a.id) && !battle.defenderArmies.includes(a.id)) {
+      battle.attackerArmies.push(a.id); battle.attInitial += armyStrength(a);
+    }
+    for (const a of defenders) if (!battle.defenderArmies.includes(a.id) && !battle.attackerArmies.includes(a.id)) {
+      battle.defenderArmies.push(a.id); battle.defInitial += armyStrength(a);
+    }
+    for (const a of [...attackers, ...defenders]) { a.inBattle = battle.id; a.move = null; }
+  }
+  for (const battle of Object.values(state.battles)) resolveBattleDay(state, battle);
+}
+
+// ---------- occupation / siege ----------
+function tickOccupation(state) {
+  const battleProvinces = new Set(Object.values(state.battles).map(b => b.province));
+  const byProvince = {};
+  for (const army of Object.values(state.armies)) {
+    if (army.inBattle || army.move || armyStrength(army) <= 0) continue;
+    (byProvince[army.province] ||= []).push(army);
+  }
+  for (const [provinceId, armies] of Object.entries(byProvince)) {
+    if (battleProvinces.has(provinceId)) continue;
+    const p = state.provinces[provinceId];
+    if (!p) continue;
+    // Strongest hostile-to-owner stack sieges; owner/allied stack liberates.
+    const occupiers = armies.filter(a => atWar(state, a.nation, p.owner) && p.controller !== a.nation && !isAlly(state, a.nation, p.controller));
+    const liberators = armies.filter(a => (a.nation === p.owner || isAlly(state, a.nation, p.owner)) && p.controller !== p.owner && atWar(state, a.nation, p.controller));
+    const siegeRate = stack => {
+      const brigades = stack.reduce((s, a) => s + a.brigades.length, 0);
+      return (0.016 + Math.min(10, brigades) * 0.0045) / (1 + fortLevel(p) * 0.65);
+    };
+    if (occupiers.length) {
+      const lead = occupiers.slice().sort((a, b) => armyStrength(b) - armyStrength(a))[0];
+      if (p.occupyingNation && p.occupyingNation !== lead.nation && p.controller === p.owner) p.occupation = 0;
+      p.occupyingNation = lead.nation;
+      p.occupation = clamp((p.occupation || 0) + siegeRate(occupiers), 0, 1);
+      if (p.occupation >= 1) {
+        p.controller = lead.nation;
+        p.occupation = 1;
+        if (lead.nation === state.player || p.owner === state.player)
+          notify(state, `${p.name} ${lead.nation === state.player ? 'occupied' : 'has fallen to ' + nationName(state, lead.nation)}.`, 'war');
+        for (const war of state.wars) updateWarScore(state, war);
+      }
+    } else if (liberators.length) {
+      p.occupation = clamp((p.occupation || 0) - siegeRate(liberators) * 1.4, 0, 1);
+      if (p.occupation <= 0) {
+        p.controller = p.owner; p.occupyingNation = null;
+        if (p.owner === state.player) notify(state, `${p.name} liberated.`, 'war');
+        for (const war of state.wars) updateWarScore(state, war);
+      }
+    }
+  }
+}
+
+// ---------- supply, attrition, reinforcement, org ----------
+export function supplyLimit(state, province, nationId) {
+  if (!province) return 4;
+  let limit = 5 + (province.pop || 0) / 55;
+  if (hasRailway(province)) limit += 5;
+  if (isPort(province)) limit += 4;
+  limit += fortLevel(province);
+  const kind = terrainKind(province);
+  if (kind === 'mountains' || kind === 'pass') limit *= 0.6;
+  else if (kind === 'jungle') limit *= 0.55;
+  else if (kind === 'desert' || kind === 'marsh' || kind === 'tundra') limit *= 0.75;
+  if (nationId && province.controller !== nationId && !isAlly(state, nationId, province.controller)) limit *= 0.7;
+  return Math.max(2, limit);
+}
+function isTropical(p) {
+  if (!p) return false;
+  const kind = terrainKind(p);
+  if (kind === 'jungle' || kind === 'marsh') return true;
+  const region = `${p.region || ''}`.toLowerCase();
+  return /africa|asia|india|indochina|caribbean|amazon|oceania/.test(region) &&
+    !/mountains|tundra/.test(kind);
+}
+function tickSupplyAndRecovery(state) {
+  const byProvince = {};
+  for (const army of Object.values(state.armies)) (byProvince[army.province] ||= []).push(army);
+  for (const [provinceId, armies] of Object.entries(byProvince)) {
+    const p = state.provinces[provinceId];
+    if (!p) continue;
+    // Attrition per side (allied brigades share the province's supply).
+    const sides = [];
+    for (const army of armies) {
+      let side = sides.find(s => s.nations.some(id => id === army.nation || isAlly(state, id, army.nation)));
+      if (!side) { side = { nations: [], armies: [] }; sides.push(side); }
+      if (!side.nations.includes(army.nation)) side.nations.push(army.nation);
+      side.armies.push(army);
+    }
+    for (const side of sides) {
+      const brigades = side.armies.reduce((s, a) => s + a.brigades.length, 0);
+      const limit = supplyLimit(state, p, side.nations[0]);
+      if (brigades > limit) {
+        const excess = (brigades - limit) / limit;
+        const rate = Math.min(0.012, 0.0022 * excess + 0.0006);
+        for (const army of side.armies) for (const b of army.brigades) {
+          b.strength = Math.max(0, b.strength * (1 - rate));
+          b.org = Math.max(0, b.org - 0.25);
+        }
+      }
+    }
+    for (const army of armies) {
+      const friendly = p.controller === army.nation || isAlly(state, army.nation, p.controller);
+      // Tropical disease: underprepared colonial expeditions melt away.
+      // Natives (capital in-region) and medicine tech mitigate.
+      if (isTropical(p) && !army.inBattle) {
+        const cap = state.provinces[nation(state, army.nation)?.capital];
+        const native = cap && p.region && cap.region === p.region;
+        if (!native) {
+          let rate = friendly ? 0.00035 : 0.0009;
+          if ((nation(state, army.nation)?.techs || []).includes('medicine')) rate *= 0.45;
+          for (const b of army.brigades) {
+            b.strength = Math.max(0, b.strength * (1 - rate));
+            b.org = Math.max(0, b.org - 0.06);
+          }
+        }
+      }
+      const n = nation(state, army.nation);
+      for (const b of army.brigades) {
+        // Org recovery (training ramp until readyDay, shattered armies recover slowly).
+        const cap = maxOrgOf(b.type);
+        if (!army.inBattle && b.org < cap) {
+          let gain = friendly ? 1.6 : 0.7;
+          if (state.day < (b.readyDay || 0)) gain *= 0.55;
+          if (army.shattered) gain *= 0.5;
+          b.org = Math.min(cap, b.org + gain);
+        }
+        // Reinforcement from soldier pops at home (fallback: current province),
+        // paid in arms. Only in friendly territory, not in battle.
+        if (!army.inBattle && friendly && b.strength < 3000 && state.day >= (b.readyDay || 0)) {
+          const home = state.provinces[b.home]?.owner === army.nation ? state.provinces[b.home] : p;
+          const want = Math.min(36, 3000 - b.strength);
+          const cost = (want / 1000) * armsPrice(state) * 0.35;
+          if (n && (n.treasury || 0) > -100) {
+            const drawn = drawPops(home, want / 1000, ['soldiers', 'farmers', 'laborers']);
+            const men = Math.min(want, drawn * 1000);
+            if (men > 0) {
+              b.strength += men;
+              n.treasury -= cost * (men / want);
+            }
+          }
+        }
+      }
+      army.brigades = army.brigades.filter(b => b.strength >= 30 || b.reserve);
+      if (!army.brigades.length && state.armies[army.id]) removeArmy(state, army);
+    }
+  }
+}
+
+// ---------- fleets & blockade ----------
+export function recruitFleet(state, nationId, provinceId) {
+  ensure(state);
+  const n = nation(state, nationId), p = state.provinces?.[provinceId];
+  if (!n || !p) return { ok: false, msg: 'Nation or province not found.' };
+  if (p.owner !== nationId) return { ok: false, msg: `Cannot build ships in ${p.name}: not your province.` };
+  if (!isPort(p) && !p.coastal) return { ok: false, msg: `${p.name} has no port.` };
+  const cost = 140;
+  if ((n.treasury || 0) < cost) return { ok: false, msg: `Not enough treasury: need £${cost}k.` };
+  n.treasury -= cost;
+  let fleet = Object.values(state.fleets).find(f => f.nation === nationId && f.province === provinceId && !f.blockading);
+  if (fleet) fleet.ships += 5;
+  else {
+    const id = newId(state, 'fleet', state.fleets);
+    fleet = state.fleets[id] = { id, nation: nationId, province: provinceId, ships: 5, strength: 100, blockading: null };
+  }
+  return { ok: true, msg: `5 ships commissioned at ${p.name} (${fleet.ships} total).`, fleetId: fleet.id };
+}
+export function orderBlockade(state, fleetId, provinceId) {
+  ensure(state);
+  const fleet = state.fleets[fleetId], p = state.provinces?.[provinceId];
+  if (!fleet || !p) return { ok: false, msg: 'Fleet or province not found.' };
+  if (!p.coastal && !isPort(p)) return { ok: false, msg: `${p.name} is not on the coast.` };
+  if (p.owner === fleet.nation) return { ok: false, msg: 'Cannot blockade your own port.' };
+  if (!atWar(state, fleet.nation, p.owner))
+    return { ok: false, msg: `Blockading ${p.name} requires war with ${nationName(state, p.owner)}.` };
+  fleet.blockading = provinceId;
+  fleet.province = provinceId; // abstracted sea zone off the port
+  return { ok: true, msg: `${nationName(state, fleet.nation)} fleet blockades ${p.name}.` };
+}
+function tickFleets(state) {
+  for (const p of provincesList(state)) p.blockaded = false;
+  for (const fleet of Object.values(state.fleets)) {
+    if (!fleet.blockading) continue;
+    const p = state.provinces[fleet.blockading];
+    if (!p || !atWar(state, fleet.nation, p.owner)) { fleet.blockading = null; continue; }
+    p.blockaded = true;
+    const owner = nation(state, p.owner);
+    // Port income/trade hit, scaled by fleet size and port importance.
+    if (owner) owner.treasury = (owner.treasury || 0) - Math.min(0.6, 0.012 * fleet.ships + (p.pop || 0) / 4000);
+    const war = warBetween(state, fleet.nation, p.owner);
+    if (war) {
+      const sign = war.attackers.includes(fleet.nation) ? 1 : -1;
+      war.blockadeScore = clamp((war.blockadeScore || 0) + sign * 0.02, -10, 10);
+    }
+  }
+  // Simple naval combat: hostile fleets in the same sea zone wear each other down.
+  const byZone = {};
+  for (const fleet of Object.values(state.fleets)) (byZone[fleet.province] ||= []).push(fleet);
+  for (const fleets of Object.values(byZone)) {
+    for (const a of fleets) for (const b of fleets) {
+      if (a === b || !atWar(state, a.nation, b.nation)) continue;
+      const dmg = (a.ships * (0.5 + rng(state) * 0.5)) * 0.06;
+      b.strength = (b.strength ?? 100) - dmg;
+      if (b.strength <= 25) {
+        b.ships = Math.max(1, Math.floor(b.ships * 0.7));
+        b.strength = 45; b.blockading = null;
+        const homePort = provincesOwned(state, b.nation).find(isPort);
+        if (homePort) b.province = homePort.id;
+      }
+    }
+  }
+}
+
+// ---------- daily tick & score ----------
+function seedFormedNationArmies(state) {
+  // A nation that appears mid-game with land but no army (CSA, Taiping,
+  // Mahdist, liberated states...) raises militia at its capital, once.
+  state._seededArmies ||= {};
+  for (const n of Object.values(state.nations || {})) {
+    if (n.alive === false || state._seededArmies[n.id]) continue;
+    const provs = provincesOwned(state, n.id);
+    if (!provs.length) continue;
+    state._seededArmies[n.id] = true;
+    if (armiesOf(state, n.id).length) continue;
+    const cap = state.provinces[n.capital]?.owner === n.id
+      ? state.provinces[n.capital] : provs.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))[0];
+    const count = clamp(Math.round(targetBrigades(state, n.id) * 0.8), 2, 8);
+    const inf = defaultUnitType('infantry');
+    const brigades = [];
+    for (let i = 0; i < count; i++)
+      brigades.push(makeBrigade(state, i === count - 1 && count >= 4 ? defaultUnitType('cavalry') : inf,
+        cap.id, { org: 35, readyDay: state.day + 20 }));
+    const army = createArmy(state, n.id, cap.id, brigades, `${nationName(state, n.id)} Army`);
+    const gens = availableGenerals(state, n.id);
+    if (gens.length) army.general = gens[0].id;
+    if (n.id === state.player) notify(state, `${nationName(state, n.id)} raises ${count} militia brigades.`, 'military');
+  }
+}
+export function tickMilitary(state) {
+  ensure(state);
+  if (!state._armiesInitialized && !Object.keys(state.armies).length) initArmies(state);
+  if (state.day % 30 === 0) seedFormedNationArmies(state);
+  tickMovement(state);
+  tickBattles(state);
+  tickOccupation(state);
+  tickSupplyAndRecovery(state);
+  tickFleets(state);
+  // War exhaustion accrual/decay, infamy decay, score refresh, truce cleanup.
+  const inWar = new Set(state.wars.flatMap(w => [...w.attackers, ...w.defenders]));
+  const occupiedByOwner = {};
+  for (const p of provincesList(state))
+    if (p.controller !== p.owner) occupiedByOwner[p.owner] = (occupiedByOwner[p.owner] || 0) + 1;
+  for (const n of Object.values(state.nations || {})) {
+    if (n.alive === false) continue;
+    if (inWar.has(n.id)) {
+      const occupied = occupiedByOwner[n.id] || 0;
+      n.warExhaustion = clamp((n.warExhaustion || 0) + 0.00025 + occupied * 0.00008, 0, 1); // 0..1 scale
+    } else {
+      n.warExhaustion = clamp((n.warExhaustion || 0) - 0.0006, 0, 1);
+    }
+    if ((n.infamy || 0) > 0) n.infamy = Math.max(0, n.infamy - 0.004);
+  }
+  for (const war of state.wars) updateWarScore(state, war);
+  state.truces = state.truces.filter(t => t.untilDay > state.day);
+  // Wars where a whole side has ceased to exist end quietly.
+  for (const war of [...state.wars]) {
+    const alive = ids => ids.some(id => nation(state, id)?.alive !== false && provincesOwned(state, id).length);
+    if (!alive(war.attackers) || !alive(war.defenders)) makePeace(state, war.id, { whitePeace: true });
+  }
+}
+export function militaryScore(state, nationId) {
+  ensure(state);
+  let score = 0;
+  for (const army of armiesOf(state, nationId))
+    for (const b of army.brigades)
+      score += (b.strength / 3000) * (0.7 + 0.3 * unitStat(b.type, 'attack')) * (b.reserve ? 0.7 : 1);
+  for (const fleet of Object.values(state.fleets))
+    if (fleet.nation === nationId) score += fleet.ships * 0.35;
+  score *= 1 + Math.min(0.3, militaryTechCount(state, nationId) * 0.02);
+  if (nation(state, nationId)?.mobilized) score *= 1.1;
+  return Math.round(score * 10) / 10;
+}

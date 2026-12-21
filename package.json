@@ -1,0 +1,10 @@
+{
+  "name": "pax-industria",
+  "private": true,
+  "type": "module",
+  "description": "Pax Industria (Victoria-Ian): browser grand strategy, Victoria 3 simulation + Victoria 2 warfare, 1836-1900",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "observer": "node tools/observer-runs.mjs"
+  }
+}
