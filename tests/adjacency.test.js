@@ -244,7 +244,7 @@ test('no Moldavian enclaves east of the Prut (Bessarabia geometry)', () => {
   assert.deepEqual(at(28.62, 45.68), ['ismail/RUS']); // Bolgrad
   assert.deepEqual(at(28.59, 46.83), ['chisinau/RUS']); // Hincesti
   assert.deepEqual(at(28.20, 46.28), ['ismail/RUS']); // Cantemir
-  assert.deepEqual(at(28.25, 46.48), ['bender/RUS']); // Leova
+  assert.deepEqual(at(28.25, 46.48), ['ismail/RUS']); // Leova (round-4 exclave repair moved Bender's cut-off southern piece to Ismail; still Russian Bessarabia, no Moldavian enclave)
   assert.deepEqual(at(28.83, 47.01), ['chisinau/RUS']);
   assert.deepEqual(at(27.93, 47.76), ['balti/RUS']);
   assert.deepEqual(at(28.06, 46.68), ['husi/MOL']); // Husi town, west bank

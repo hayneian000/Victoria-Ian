@@ -952,6 +952,169 @@ const unByAdm0 = {};
 for (const p of unassigned) unByAdm0[p.adm0] = (unByAdm0[p.adm0] || 0) + 1;
 log('unassigned by adm0 (top):', Object.entries(unByAdm0).sort((a, b) => b[1] - a[1]).slice(0, 18));
 
+
+/* --- exclave repair (round 4, Ian: "a province should be continual
+   unless an island") ---------------------------------------------------
+   A province's pieces must form ONE contiguous landmass. Stray components
+   that touch another province (merged-admin fragments, ghost-seed cells
+   cut off by a neighbour, river-bank slivers) are reassigned to the
+   province they touch most / are enclosed by, so borders regenerate with
+   no gaps. Components separated by water (real islands, straits,
+   archipelagos) or large separated national territory (e.g. north Norway
+   in bergen, Chilean Patagonia in santiago) are kept and reported as the
+   documented whitelist in docs/QA_EXCLAVES.md. */
+const EXCLAVE_TOUCH = 0.4;
+// Strait/archipelago provinces whose separated pieces are real geography,
+// not exclaves: Istanbul spans the Bosphorus, Copenhagen is Jutland plus
+// the Danish islands.
+const EXCLAVE_KEEP = new Set(['istanbul', 'copenhagen']); // map units; shared-border pieces share points
+function repairExclaves() {
+  const report = { reassigned: [], kept: [] };
+  for (let round = 0; round < 4; round++) {
+    // Flatten pieces with province tags.
+    const flat = [];
+    for (const prov of PROVINCES) {
+      for (const piece of piecesByProv.get(prov.id) || []) {
+        piece._prov = prov.id;
+        piece._area = Math.abs(signedArea(piece.outer));
+        flat.push(piece);
+      }
+    }
+    // Point grid for touch detection.
+    const CELL = 1.2; const grid = new Map();
+    flat.forEach((piece, i) => {
+      for (const [x, y] of piece.outer) {
+        const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push([x, y, i]);
+      }
+    });
+    const touch = new Map(); // "i|j" -> contact point count
+    for (const [k, list] of grid) {
+      const [gx, gy] = k.split(',').map(Number);
+      const near = [];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        near.push(...(grid.get(`${gx + dx},${gy + dy}`) || []));
+      }
+      for (const [x, y, i] of list) for (const [x2, y2, j] of near) {
+        if (j <= i) continue;
+        if ((x - x2) ** 2 + (y - y2) ** 2 < EXCLAVE_TOUCH ** 2) {
+          const key = `${i}|${j}`;
+          touch.set(key, (touch.get(key) || 0) + 1);
+        }
+      }
+    }
+    const touchAdj = flat.map(() => []);
+    for (const [key, count] of touch) {
+      const [a, b] = key.split('|').map(Number);
+      touchAdj[a].push([b, count]); touchAdj[b].push([a, count]);
+    }
+    // Components per province (touching pieces of the same province).
+    const parent = flat.map((_, i) => i);
+    const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+    for (const key of touch.keys()) {
+      const [i, j] = key.split('|').map(Number);
+      if (flat[i]._prov === flat[j]._prov) {
+        const a = find(i); const b = find(j);
+        if (a !== b) parent[a] = b;
+      }
+    }
+    const compsByProv = new Map();
+    flat.forEach((piece, i) => {
+      const r = find(i);
+      if (!compsByProv.has(piece._prov)) compsByProv.set(piece._prov, new Map());
+      const m = compsByProv.get(piece._prov);
+      if (!m.has(r)) m.set(r, []);
+      m.get(r).push(i);
+    });
+    let moved = 0;
+    for (const prov of PROVINCES) {
+      const comps = [...(compsByProv.get(prov.id)?.values() || [])]
+        .map((idxs) => ({ idxs, area: idxs.reduce((s, i) => s + flat[i]._area, 0) }))
+        .sort((a, b) => b.area - a.area);
+      if (comps.length <= 1 || EXCLAVE_KEEP.has(prov.id)) continue;
+      const total = comps.reduce((s, c) => s + c.area, 0);
+      // Main component: the one containing the province centre, else largest.
+      let main = comps.find((c) => c.idxs.some((i) =>
+        pointInRing([prov.x, prov.y], flat[i].outer)));
+      if (!main) {
+        // Coastal centres can sit just offshore: the component nearest the
+        // centre is the province's home piece, never reassigned away.
+        let bestD = Infinity;
+        for (const c of comps) {
+          for (const i of c.idxs) for (const [x, y] of flat[i].outer) {
+            const d = (x - prov.x) ** 2 + (y - prov.y) ** 2;
+            if (d < bestD) { bestD = d; main = c; }
+          }
+        }
+        if (bestD > 9) main = comps[0];
+      }
+      for (const comp of comps) {
+        if (comp === main || comp.area < 0.05) continue;
+        // Contact with other provinces.
+        const contact = new Map();
+        for (const i of comp.idxs) {
+          for (const [other, count] of touchAdj[i]) {
+            if (flat[other]._prov === prov.id) continue;
+            contact.set(flat[other]._prov, (contact.get(flat[other]._prov) || 0) + count);
+          }
+        }
+        const centroid = comp.idxs.reduce((acc, i) => {
+          const c = centroidOf(flat[i].outer);
+          return [acc[0] + c[0] * flat[i]._area, acc[1] + c[1] * flat[i]._area];
+        }, [0, 0]).map((v) => v / Math.max(1e-9, comp.area));
+        const [bestProv, bestContact] = [...contact.entries()]
+          .sort((a, b) => b[1] - a[1])[0] || [null, 0];
+        // Enclosed by the recipient? (centroid inside one of its pieces)
+        const enclosed = bestProv && (piecesByProv.get(bestProv) || [])
+          .some((piece) => pointInRing(centroid, piece.outer));
+        const sameOwner = bestProv &&
+          PROVINCES.find((p) => p.id === bestProv)?.owner1836 === prov.owner1836;
+        const small = comp.area <= (sameOwner
+          ? Math.max(8, total * 0.35) : Math.max(6, total * 0.12));
+        if (bestProv && bestContact >= 1 && (enclosed || small) &&
+            !comp.idxs.some((i) => flat[i]._exclaveMoved)) {
+          for (const i of comp.idxs) {
+            const piece = flat[i];
+            piece._exclaveMoved = true;
+            const from = piecesByProv.get(prov.id);
+            from.splice(from.indexOf(piece), 1);
+            piecesByProv.get(bestProv).push(piece);
+          }
+          moved++;
+          if (round === 0 || true) report.reassigned.push({
+            from: prov.id, to: bestProv, area: Math.round(comp.area * 10) / 10,
+            share: Math.round(1000 * comp.area / total) / 10,
+            at: centroid.map((v) => Math.round(v)), enclosed: !!enclosed,
+          });
+        } else if (round === 3) {
+          report.kept.push({
+            province: prov.id, area: Math.round(comp.area * 10) / 10,
+            share: Math.round(1000 * comp.area / total) / 10,
+            at: centroid.map((v) => Math.round(v)),
+            touches: bestProv, contact: bestContact,
+          });
+        }
+      }
+    }
+    log('exclave repair round', round, 'components moved', moved);
+    if (!moved) {
+      // Final kept-list pass happens on round 3; force it if we stop early.
+      if (round < 3) { round = 2; continue; }
+      break;
+    }
+  }
+  return report;
+}
+const exclaveReport = repairExclaves();
+log('exclaves reassigned', exclaveReport.reassigned.length,
+  'kept (island/strait/territory)', exclaveReport.kept.length);
+for (const r of exclaveReport.reassigned) {
+  log('  exclave', r.from, '->', r.to, 'area', r.area, `(${r.share}%)`, 'at', r.at.join(','), r.enclosed ? 'enclosed' : '');
+}
+writeFileSync(path.join(ROOT, 'docs', 'exclave-report.json'),
+  JSON.stringify(exclaveReport, null, 1));
+
 /* --- land base (50m), lakes, rivers --- */
 function geoPolys(gj) {
   const out = [];

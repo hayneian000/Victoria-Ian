@@ -59,6 +59,18 @@
       </div>
     </header>
 
+    <details class="how60" open>
+      <summary><b>How to play in 60 seconds</b> — new here? Start with Wallachia (guided) or a Great Power (easy)</summary>
+      <ol>
+        <li><b>The loop:</b> build the economy → pops and politics react → diplomacy sets up your goals → the army you can afford settles them. Victoria 3 economy, Victoria 2 warfare.</li>
+        <li><b>Unpause</b> with Play; speed is the compact − ▶ n + control. Hover or tap any number for a tooltip.</li>
+        <li><b>Politics</b> opens with your scorecard and “What should I do now?”; <b>Economy</b> shows the budget and capitalists investing on their own.</li>
+        <li><b>Decisions</b> (Politics) show requirements, cost and effects. Locked = greyed with the missing piece named. Wallachia's path: Unite → Independence → Kingdom.</li>
+        <li><b>Diplomacy:</b> court one nation at a time (+2 relations/month). Court Moldavia first as Wallachia.</li>
+        <li>Phone: panels are a bottom sheet — drag it up. Laptop: Space pauses, 1–5 set speed, R jumps to Romania.</li>
+      </ol>
+    </details>
+
     <div data-nation-section="featured">
       <h2 class="select-section-title">★ Featured: learn Romania</h2>
       <button type="button" id="romanianWord" class="romanian-word" data-action="flavor-next"
@@ -115,12 +127,12 @@
         <svg id="map" role="img" aria-label="World province map"></svg>
 
         <div id="mapModes" role="group" aria-label="Map mode">
-          <button type="button" data-action="map-mode" data-mode="political" class="mode-btn active">Political</button>
-          <button type="button" data-action="map-mode" data-mode="culture" class="mode-btn">Culture</button>
-          <button type="button" data-action="map-mode" data-mode="terrain" class="mode-btn">Terrain</button>
-          <button type="button" data-action="map-mode" data-mode="population" class="mode-btn">Population</button>
-          <button type="button" data-action="map-mode" data-mode="industry" class="mode-btn">Industry</button>
-          <button type="button" data-action="map-mode" data-mode="military" class="mode-btn">Military</button>
+          <button type="button" data-action="map-mode" data-mode="political" data-tip="Political — who owns what. Owner colour over relief; heavy line = national frontier." class="mode-btn active">Political</button>
+          <button type="button" data-action="map-mode" data-mode="culture" data-tip="Culture — majority culture per province. Watch minorities inside empires." class="mode-btn">Culture</button>
+          <button type="button" data-action="map-mode" data-mode="terrain" data-tip="Terrain — mountains, hills, forest, plains. Terrain decides battle frontage and defender bonuses." class="mode-btn">Terrain</button>
+          <button type="button" data-action="map-mode" data-mode="population" data-tip="Population — where the people are. Dense provinces tax, recruit and industrialize best." class="mode-btn">Population</button>
+          <button type="button" data-action="map-mode" data-mode="industry" data-tip="Industry — factory and building levels. Your war economy lives here." class="mode-btn">Industry</button>
+          <button type="button" data-action="map-mode" data-mode="military" data-tip="Military — armies, fleets, forts and occupation. Foreign counters show at every zoom." class="mode-btn">Military</button>
         </div>
 
         <nav id="regionJumps" aria-label="Jump to region">

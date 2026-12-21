@@ -1,0 +1,9070 @@
+{
+ "reassigned": [
+  {
+   "from": "liverpool",
+   "to": "manchester",
+   "area": 0.3,
+   "share": 2.1,
+   "at": [
+    825,
+    121
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "cardiff",
+   "to": "london",
+   "area": 14.7,
+   "share": 15.7,
+   "at": [
+    825,
+    139
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "belfast",
+   "to": "edinburgh",
+   "area": 2.8,
+   "share": 2.3,
+   "at": [
+    809,
+    108
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "lille",
+   "to": "rouen",
+   "area": 8.3,
+   "share": 13.7,
+   "at": [
+    847,
+    148
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "nantes",
+   "to": "bordeaux",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    829,
+    167
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "seville",
+   "to": "fez",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    813,
+    241
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "amsterdam",
+   "to": "kiel",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    875,
+    122
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "hamburg",
+   "to": "berlin",
+   "area": 1.6,
+   "share": 3.2,
+   "at": [
+    898,
+    127
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "kiel",
+   "to": "copenhagen",
+   "area": 5.6,
+   "share": 2.7,
+   "at": [
+    897,
+    115
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "kiel",
+   "to": "hanover",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    877,
+    122
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bergen",
+   "to": "helsinki",
+   "area": 6.8,
+   "share": 0.9,
+   "at": [
+    957,
+    10
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bergen",
+   "to": "helsinki",
+   "area": 1.6,
+   "share": 0.2,
+   "at": [
+    953,
+    11
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bergen",
+   "to": "helsinki",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    949,
+    11
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "trieste",
+   "to": "sarajevo",
+   "area": 0.3,
+   "share": 0.7,
+   "at": [
+    914,
+    181
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bologna",
+   "to": "rome",
+   "area": 21,
+   "share": 28.2,
+   "at": [
+    906,
+    191
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "st_petersburg",
+   "to": "helsinki",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    989,
+    14
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "warsaw",
+   "to": "kiev",
+   "area": 3.9,
+   "share": 0.9,
+   "at": [
+    960,
+    136
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "helsinki",
+   "to": "stockholm",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    935,
+    81
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "helsinki",
+   "to": "stockholm",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    934,
+    79
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "nis",
+   "to": "kragujevac",
+   "area": 4.5,
+   "share": 7.7,
+   "at": [
+    954,
+    187
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "athens",
+   "to": "salonica",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    957,
+    219
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bucharest",
+   "to": "giurgiu",
+   "area": 0.4,
+   "share": 2.6,
+   "at": [
+    968,
+    185
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "iasi",
+   "to": "roman",
+   "area": 3.1,
+   "share": 18.2,
+   "at": [
+    972,
+    164
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "husi",
+   "to": "ismail",
+   "area": 2.9,
+   "share": 35.1,
+   "at": [
+    980,
+    172
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bistrita",
+   "to": "suceava",
+   "area": 4.8,
+   "share": 12.8,
+   "at": [
+    968,
+    167
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "chisinau",
+   "to": "odessa",
+   "area": 2.1,
+   "share": 4.7,
+   "at": [
+    986,
+    160
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "bender",
+   "to": "ismail",
+   "area": 4.2,
+   "share": 9.1,
+   "at": [
+    982,
+    170
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "new_york",
+   "to": "toronto",
+   "area": 16.2,
+   "share": 2.9,
+   "at": [
+    451,
+    188
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "boston",
+   "to": "montreal",
+   "area": 1,
+   "share": 0.2,
+   "at": [
+    476,
+    180
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "richmond",
+   "to": "washington",
+   "area": 5.1,
+   "share": 0.6,
+   "at": [
+    461,
+    229
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "richmond",
+   "to": "washington",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    464,
+    226
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "minneapolis",
+   "to": "chicago",
+   "area": 25.9,
+   "share": 1.4,
+   "at": [
+    375,
+    191
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "montgomery",
+   "to": "florida",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    406,
+    277
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "florida",
+   "to": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    432,
+    316
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "veracruz",
+   "to": "merida",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    382,
+    355
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "denver",
+   "to": "salt_lake",
+   "area": 407.1,
+   "share": 11.5,
+   "at": [
+    261,
+    194
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "portland",
+   "to": "san_francisco",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    242,
+    200
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "toronto",
+   "to": "detroit",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    425,
+    198
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "halifax",
+   "to": "quebec",
+   "area": 24.4,
+   "share": 0.9,
+   "at": [
+    516,
+    157
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "vancouver",
+   "to": "seattle",
+   "area": 36,
+   "share": 3.2,
+   "at": [
+    221,
+    161
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "vancouver",
+   "to": "seattle",
+   "area": 0.7,
+   "share": 0.1,
+   "at": [
+    225,
+    157
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "prince_george",
+   "to": "anchorage",
+   "area": 33.7,
+   "share": 0.6,
+   "at": [
+    176,
+    110
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "prince_george",
+   "to": "anchorage",
+   "area": 14.7,
+   "share": 0.3,
+   "at": [
+    183,
+    110
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "prince_george",
+   "to": "anchorage",
+   "area": 6.6,
+   "share": 0.1,
+   "at": [
+    178,
+    105
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "prince_george",
+   "to": "anchorage",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    132,
+    15
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "anchorage",
+   "to": "prince_george",
+   "area": 2,
+   "share": 0,
+   "at": [
+    172,
+    106
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "anchorage",
+   "to": "prince_george",
+   "area": 0.7,
+   "share": 0,
+   "at": [
+    173,
+    108
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "havana",
+   "to": "florida",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    431,
+    316
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "santiago",
+   "to": "buenos_aires",
+   "area": 3.7,
+   "share": 0.2,
+   "at": [
+    467,
+    820
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "santiago",
+   "to": "buenos_aires",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    484,
+    846
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 94.7,
+   "share": 1.5,
+   "at": [
+    503,
+    842
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 46.9,
+   "share": 0.8,
+   "at": [
+    465,
+    807
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 2.8,
+   "share": 0,
+   "at": [
+    468,
+    818
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 2.7,
+   "share": 0,
+   "at": [
+    487,
+    847
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 1.6,
+   "share": 0,
+   "at": [
+    492,
+    846
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 1.5,
+   "share": 0,
+   "at": [
+    466,
+    818
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 1.3,
+   "share": 0,
+   "at": [
+    468,
+    802
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "buenos_aires",
+   "to": "santiago",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    469,
+    803
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "asuncion",
+   "to": "buenos_aires",
+   "area": 14,
+   "share": 1.2,
+   "at": [
+    568,
+    664
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "recife",
+   "to": "salvador",
+   "area": 75.4,
+   "share": 9.6,
+   "at": [
+    657,
+    543
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "shenyang",
+   "to": "vladivostok",
+   "area": 1.3,
+   "share": 0,
+   "at": [
+    1498,
+    151
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "fuzhou",
+   "to": "taipei",
+   "area": 6.1,
+   "share": 1.2,
+   "at": [
+    1442,
+    326
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "fuzhou",
+   "to": "taipei",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1440,
+    323
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "guangzhou",
+   "to": "fuzhou",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1427,
+    322
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "calcutta",
+   "to": "dhaka",
+   "area": 0.7,
+   "share": 0.1,
+   "at": [
+    1292,
+    334
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "madras",
+   "to": "calcutta",
+   "area": 85.6,
+   "share": 10.8,
+   "at": [
+    1255,
+    360
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "patna",
+   "to": "lucknow",
+   "area": 19.2,
+   "share": 3.6,
+   "at": [
+    1252,
+    319
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "dhaka",
+   "to": "calcutta",
+   "area": 3.4,
+   "share": 0.6,
+   "at": [
+    1294,
+    331
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "rangoon",
+   "to": "dhaka",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    1300,
+    336
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "hanoi",
+   "to": "guangzhou",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1379,
+    338
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "surabaya",
+   "to": "batavia",
+   "area": 7.6,
+   "share": 4.7,
+   "at": [
+    1392,
+    533
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "isfahan",
+   "to": "mecca",
+   "area": 4.4,
+   "share": 0.1,
+   "at": [
+    1119,
+    301
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "mecca",
+   "to": "aswan",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1023,
+    309
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "mecca",
+   "to": "isfahan",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1119,
+    302
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "yekaterinburg",
+   "to": "omsk",
+   "area": 1267.3,
+   "share": 31.8,
+   "at": [
+    1178,
+    27
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "omsk",
+   "to": "yekaterinburg",
+   "area": 4.4,
+   "share": 0,
+   "at": [
+    1189,
+    36
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "krasnoyarsk",
+   "to": "irkutsk",
+   "area": 12.5,
+   "share": 0.1,
+   "at": [
+    1392,
+    -12
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "aswan",
+   "to": "jerusalem",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1013,
+    294
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "aswan",
+   "to": "mecca",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1023,
+    308
+   ],
+   "enclosed": false
+  },
+  {
+   "from": "luanda",
+   "to": "brazzaville",
+   "area": 18,
+   "share": 1.7,
+   "at": [
+    902,
+    514
+   ],
+   "enclosed": false
+  }
+ ],
+ "kept": [
+  {
+   "province": "london",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    833,
+    127
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "london",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    834,
+    129
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 10.4,
+   "share": 2.7,
+   "at": [
+    807,
+    92
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 6.7,
+   "share": 1.8,
+   "at": [
+    834,
+    77
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 3.5,
+   "share": 0.9,
+   "at": [
+    824,
+    87
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 3.2,
+   "share": 0.8,
+   "at": [
+    803,
+    97
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 0.9,
+   "share": 0.2,
+   "at": [
+    826,
+    85
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    808,
+    100
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    825,
+    88
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edinburgh",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    807,
+    100
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dublin",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    791,
+    126
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belfast",
+   "area": 0.7,
+   "share": 0.6,
+   "at": [
+    806,
+    103
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belfast",
+   "area": 0.4,
+   "share": 0.3,
+   "at": [
+    803,
+    100
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belfast",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    809,
+    106
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belfast",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    809,
+    111
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "nantes",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    824,
+    164
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "nantes",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    828,
+    169
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "marseille",
+   "area": 31.5,
+   "share": 15.4,
+   "at": [
+    886,
+    199
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "marseille",
+   "area": 0.4,
+   "share": 0.2,
+   "at": [
+    865,
+    184
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "marseille",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    889,
+    193
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "barcelona",
+   "area": 12.9,
+   "share": 9.8,
+   "at": [
+    855,
+    216
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "barcelona",
+   "area": 2.4,
+   "share": 1.9,
+   "at": [
+    860,
+    214
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "barcelona",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    855,
+    219
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "valencia",
+   "area": 2.1,
+   "share": 1.2,
+   "at": [
+    847,
+    220
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "valencia",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    847,
+    222
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 6.1,
+   "share": 1.9,
+   "at": [
+    757,
+    291
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 4.8,
+   "share": 1.5,
+   "at": [
+    770,
+    291
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 4.8,
+   "share": 1.5,
+   "at": [
+    762,
+    294
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 2,
+   "share": 0.6,
+   "at": [
+    772,
+    286
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 1.7,
+   "share": 0.5,
+   "at": [
+    751,
+    289
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 0.8,
+   "share": 0.2,
+   "at": [
+    754,
+    293
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seville",
+   "area": 0.7,
+   "share": 0.2,
+   "at": [
+    750,
+    295
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bilbao",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    834,
+    197
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 2.4,
+   "share": 1.6,
+   "at": [
+    713,
+    228
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 2.3,
+   "share": 1.6,
+   "at": [
+    722,
+    379
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 2.1,
+   "share": 1.4,
+   "at": [
+    755,
+    262
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 1.8,
+   "share": 1.2,
+   "at": [
+    714,
+    366
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 1.6,
+   "share": 1.1,
+   "at": [
+    726,
+    373
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 1.4,
+   "share": 1,
+   "at": [
+    698,
+    224
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 1.1,
+   "share": 0.7,
+   "at": [
+    704,
+    222
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 1,
+   "share": 0.7,
+   "at": [
+    718,
+    380
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.6,
+   "share": 0.4,
+   "at": [
+    719,
+    369
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.6,
+   "share": 0.4,
+   "at": [
+    700,
+    222
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.4,
+   "share": 0.3,
+   "at": [
+    684,
+    217
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    724,
+    378
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    696,
+    223
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    725,
+    368
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    700,
+    220
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    715,
+    368
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    715,
+    234
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    716,
+    381
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    758,
+    260
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    684,
+    215
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lisbon",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    716,
+    368
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "berlin",
+   "area": 3.9,
+   "share": 0.9,
+   "at": [
+    907,
+    130
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "koenigsberg",
+   "area": 80.6,
+   "share": 39.3,
+   "at": [
+    944,
+    121
+   ],
+   "touches": "warsaw",
+   "contact": 17
+  },
+  {
+   "province": "hanover",
+   "area": 1.4,
+   "share": 0.5,
+   "at": [
+    884,
+    126
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kiel",
+   "area": 0.6,
+   "share": 0.3,
+   "at": [
+    895,
+    98
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kiel",
+   "area": 0.6,
+   "share": 0.3,
+   "at": [
+    893,
+    108
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kiel",
+   "area": 0.4,
+   "share": 0.2,
+   "at": [
+    882,
+    115
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kiel",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    883,
+    117
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kiel",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    875,
+    122
+   ],
+   "touches": "hanover",
+   "contact": 1
+  },
+  {
+   "province": "stockholm",
+   "area": 15.4,
+   "share": 0.7,
+   "at": [
+    933,
+    97
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "stockholm",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    944,
+    55
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "stockholm",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    936,
+    91
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "stockholm",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    953,
+    43
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "stockholm",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    955,
+    42
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "gothenburg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    898,
+    102
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "malmo",
+   "area": 6,
+   "share": 3.5,
+   "at": [
+    923,
+    102
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "christiania",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    899,
+    42
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "christiania",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    898,
+    46
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 434,
+   "share": 57.5,
+   "at": [
+    925,
+    27
+   ],
+   "touches": "stockholm",
+   "contact": 47
+  },
+  {
+   "province": "bergen",
+   "area": 5.9,
+   "share": 0.8,
+   "at": [
+    954,
+    9
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 2.7,
+   "share": 0.4,
+   "at": [
+    943,
+    13
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 1.5,
+   "share": 0.2,
+   "at": [
+    935,
+    -16
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 1.2,
+   "share": 0.2,
+   "at": [
+    880,
+    57
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.6,
+   "share": 0.1,
+   "at": [
+    960,
+    7
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    925,
+    21
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    943,
+    14
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    904,
+    38
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    964,
+    6
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    864,
+    74
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    912,
+    31
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    868,
+    86
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bergen",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    864,
+    76
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vienna",
+   "area": 1.7,
+   "share": 1.2,
+   "at": [
+    922,
+    159
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prague",
+   "area": 2.1,
+   "share": 0.5,
+   "at": [
+    912,
+    146
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "budapest",
+   "area": 1.4,
+   "share": 0.4,
+   "at": [
+    949,
+    160
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "budapest",
+   "area": 1.3,
+   "share": 0.4,
+   "at": [
+    932,
+    165
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "budapest",
+   "area": 1,
+   "share": 0.3,
+   "at": [
+    931,
+    173
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "budapest",
+   "area": 0.9,
+   "share": 0.2,
+   "at": [
+    930,
+    166
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "zagreb",
+   "area": 0.4,
+   "share": 0.2,
+   "at": [
+    924,
+    168
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "genoa",
+   "area": 15.7,
+   "share": 43.6,
+   "at": [
+    876,
+    187
+   ],
+   "touches": "turin",
+   "contact": 21
+  },
+  {
+   "province": "florence",
+   "area": 0.8,
+   "share": 0.9,
+   "at": [
+    891,
+    195
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "naples",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    910,
+    208
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "palermo",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    915,
+    223
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "palermo",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    902,
+    227
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 284.4,
+   "share": 4.3,
+   "at": [
+    1112,
+    0
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 36.4,
+   "share": 0.6,
+   "at": [
+    1086,
+    19
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 5.3,
+   "share": 0.1,
+   "at": [
+    1104,
+    5
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 1.4,
+   "share": 0,
+   "at": [
+    1019,
+    46
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1135,
+    18
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    1053,
+    35
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1125,
+    10
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1020,
+    46
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1117,
+    20
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1115,
+    20
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "st_petersburg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    975,
+    80
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "moscow",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1025,
+    109
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "moscow",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1026,
+    107
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "minsk",
+   "area": 2.8,
+   "share": 0.3,
+   "at": [
+    978,
+    121
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vilnius",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    973,
+    107
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vilnius",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    977,
+    103
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "riga",
+   "area": 20.6,
+   "share": 4.1,
+   "at": [
+    953,
+    90
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "riga",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    960,
+    92
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 1.6,
+   "share": 0.1,
+   "at": [
+    941,
+    79
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    964,
+    46
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.7,
+   "share": 0,
+   "at": [
+    949,
+    79
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    938,
+    79
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    947,
+    79
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    946,
+    60
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    942,
+    78
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "helsinki",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    944,
+    78
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tbilisi",
+   "area": 30.4,
+   "share": 2,
+   "at": [
+    1040,
+    183
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tbilisi",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1079,
+    187
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tbilisi",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1075,
+    208
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tbilisi",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1076,
+    205
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tbilisi",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1092,
+    210
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tbilisi",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1093,
+    211
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "edirne",
+   "area": 0.3,
+   "share": 0.3,
+   "at": [
+    978,
+    209
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "salonica",
+   "area": 1.7,
+   "share": 0.8,
+   "at": [
+    966,
+    214
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "salonica",
+   "area": 1,
+   "share": 0.4,
+   "at": [
+    969,
+    212
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "salonica",
+   "area": 0.6,
+   "share": 0.3,
+   "at": [
+    968,
+    210
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "salonica",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    965,
+    217
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "varna",
+   "area": 0.4,
+   "share": 0.5,
+   "at": [
+    979,
+    189
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 2.4,
+   "share": 0.9,
+   "at": [
+    923,
+    192
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 1,
+   "share": 0.4,
+   "at": [
+    925,
+    194
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 0.4,
+   "share": 0.2,
+   "at": [
+    928,
+    195
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    915,
+    187
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    921,
+    193
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    916,
+    187
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    924,
+    195
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sarajevo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    914,
+    184
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 27.6,
+   "share": 7.5,
+   "at": [
+    964,
+    245
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 5.8,
+   "share": 1.6,
+   "at": [
+    971,
+    219
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 4.8,
+   "share": 1.3,
+   "at": [
+    980,
+    239
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 3,
+   "share": 0.8,
+   "at": [
+    970,
+    224
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 1,
+   "share": 0.3,
+   "at": [
+    976,
+    243
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.7,
+   "share": 0.2,
+   "at": [
+    971,
+    229
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    975,
+    233
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    975,
+    244
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    977,
+    237
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    979,
+    236
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    972,
+    236
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    968,
+    223
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    976,
+    236
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    978,
+    238
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    961,
+    248
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "izmir",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    957,
+    241
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "damascus",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1021,
+    257
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "baghdad",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1082,
+    284
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "adana",
+   "area": 31,
+   "share": 11.7,
+   "at": [
+    1006,
+    246
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "nis",
+   "area": 15.9,
+   "share": 29.4,
+   "at": [
+    942,
+    192
+   ],
+   "touches": "kragujevac",
+   "contact": 302
+  },
+  {
+   "province": "athens",
+   "area": 2.1,
+   "share": 1.8,
+   "at": [
+    967,
+    233
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 1.9,
+   "share": 1.6,
+   "at": [
+    965,
+    228
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.9,
+   "share": 0.8,
+   "at": [
+    955,
+    238
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.7,
+   "share": 0.6,
+   "at": [
+    963,
+    221
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.6,
+   "share": 0.5,
+   "at": [
+    962,
+    235
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.5,
+   "share": 0.4,
+   "at": [
+    970,
+    234
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.4,
+   "share": 0.4,
+   "at": [
+    959,
+    219
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.4,
+   "share": 0.3,
+   "at": [
+    967,
+    235
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.3,
+   "share": 0.3,
+   "at": [
+    962,
+    229
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.3,
+   "share": 0.3,
+   "at": [
+    967,
+    230
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.3,
+   "share": 0.2,
+   "at": [
+    964,
+    233
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    962,
+    231
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    965,
+    230
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    957,
+    228
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    967,
+    237
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    962,
+    232
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    969,
+    237
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    966,
+    235
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    964,
+    236
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "athens",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    964,
+    229
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "patras",
+   "area": 3,
+   "share": 5.3,
+   "at": [
+    943,
+    225
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "patras",
+   "area": 2.1,
+   "share": 3.7,
+   "at": [
+    939,
+    216
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "patras",
+   "area": 1.4,
+   "share": 2.5,
+   "at": [
+    944,
+    228
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "oradea",
+   "area": 1.1,
+   "share": 2,
+   "at": [
+    945,
+    168
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "washington",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    460,
+    227
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.9,
+   "share": 0.2,
+   "at": [
+    487,
+    204
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    490,
+    205
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    496,
+    186
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    498,
+    186
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    497,
+    185
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    497,
+    186
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "boston",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    482,
+    205
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "richmond",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    462,
+    230
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "new_orleans",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    396,
+    281
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "new_orleans",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    395,
+    278
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "florida",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    415,
+    282
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "florida",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    438,
+    312
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "florida",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    435,
+    315
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "florida",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    433,
+    315
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "florida",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    431,
+    316
+   ],
+   "touches": "havana",
+   "contact": 2
+  },
+  {
+   "province": "guadalajara",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    285,
+    355
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guadalajara",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    307,
+    336
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guadalajara",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    308,
+    337
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guadalajara",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    309,
+    338
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "merida",
+   "area": 0.9,
+   "share": 0.2,
+   "at": [
+    405,
+    344
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "merida",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    392,
+    330
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 2.9,
+   "share": 0.2,
+   "at": [
+    273,
+    285
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 1,
+   "share": 0.1,
+   "at": [
+    264,
+    292
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.8,
+   "share": 0.1,
+   "at": [
+    249,
+    286
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    284,
+    307
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    291,
+    318
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    288,
+    317
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    286,
+    309
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    277,
+    289
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    276,
+    289
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    280,
+    299
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hermosillo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    285,
+    309
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "los_angeles",
+   "area": 0.9,
+   "share": 0.1,
+   "at": [
+    239,
+    253
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "los_angeles",
+   "area": 0.6,
+   "share": 0.1,
+   "at": [
+    241,
+    253
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "los_angeles",
+   "area": 0.6,
+   "share": 0.1,
+   "at": [
+    248,
+    257
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "los_angeles",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    248,
+    261
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "los_angeles",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    242,
+    258
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "toronto",
+   "area": 1.3,
+   "share": 0,
+   "at": [
+    443,
+    133
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "toronto",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    446,
+    130
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "toronto",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    443,
+    132
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "toronto",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    442,
+    130
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "quebec",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    485,
+    167
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "quebec",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    488,
+    164
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "quebec",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    521,
+    145
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 1648,
+   "share": 62.3,
+   "at": [
+    531,
+    122
+   ],
+   "touches": "quebec",
+   "contact": 184
+  },
+  {
+   "province": "halifax",
+   "area": 442.2,
+   "share": 16.7,
+   "at": [
+    560,
+    155
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 33.8,
+   "share": 1.3,
+   "at": [
+    525,
+    150
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 20.8,
+   "share": 0.8,
+   "at": [
+    524,
+    171
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 1.2,
+   "share": 0,
+   "at": [
+    531,
+    164
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    566,
+    150
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    569,
+    149
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    506,
+    182
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    569,
+    163
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    562,
+    142
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    535,
+    176
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    540,
+    187
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    562,
+    140
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    563,
+    134
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    561,
+    145
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    561,
+    128
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    561,
+    165
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    553,
+    118
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    541,
+    173
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "halifax",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    527,
+    175
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    375,
+    67
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    386,
+    57
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    378,
+    64
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    375,
+    54
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    383,
+    56
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    382,
+    62
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "winnipeg",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    377,
+    66
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vancouver",
+   "area": 1.3,
+   "share": 0.1,
+   "at": [
+    218,
+    149
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vancouver",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    222,
+    153
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vancouver",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    205,
+    142
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 28.3,
+   "share": 0.5,
+   "at": [
+    178,
+    122
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 13.7,
+   "share": 0.3,
+   "at": [
+    181,
+    128
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 4.8,
+   "share": 0.1,
+   "at": [
+    190,
+    124
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 2.2,
+   "share": 0,
+   "at": [
+    188,
+    120
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 2,
+   "share": 0,
+   "at": [
+    172,
+    106
+   ],
+   "touches": "anchorage",
+   "contact": 1
+  },
+  {
+   "province": "prince_george",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    194,
+    125
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.7,
+   "share": 0,
+   "at": [
+    173,
+    108
+   ],
+   "touches": "anchorage",
+   "contact": 3
+  },
+  {
+   "province": "prince_george",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    162,
+    17
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    144,
+    16
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    186,
+    116
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    183,
+    114
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    197,
+    131
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    162,
+    16
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    177,
+    114
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    186,
+    119
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    159,
+    19
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    186,
+    117
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    198,
+    134
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    184,
+    113
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    197,
+    141
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    185,
+    116
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "prince_george",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    172,
+    115
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 58.8,
+   "share": 0.6,
+   "at": [
+    73,
+    96
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 33.7,
+   "share": 0.3,
+   "at": [
+    176,
+    110
+   ],
+   "touches": "prince_george",
+   "contact": 4
+  },
+  {
+   "province": "anchorage",
+   "area": 21.9,
+   "share": 0.2,
+   "at": [
+    172,
+    102
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 4.4,
+   "share": 0,
+   "at": [
+    103,
+    80
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 3.4,
+   "share": 0,
+   "at": [
+    108,
+    77
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 1.8,
+   "share": 0,
+   "at": [
+    161,
+    99
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 1.8,
+   "share": 0,
+   "at": [
+    -22,
+    48
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 1.3,
+   "share": 0,
+   "at": [
+    101,
+    78
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    167,
+    92
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    67,
+    103
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    73,
+    94
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    100,
+    78
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    169,
+    107
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    69,
+    103
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    80,
+    77
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    162,
+    91
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    103,
+    76
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    73,
+    84
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    103,
+    78
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    95,
+    10
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    81,
+    92
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    -5,
+    41
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    89,
+    72
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    79,
+    87
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "anchorage",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    83,
+    86
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 6.4,
+   "share": 2,
+   "at": [
+    426,
+    335
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 2.9,
+   "share": 0.9,
+   "at": [
+    450,
+    332
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    445,
+    341
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    432,
+    316
+   ],
+   "touches": "florida",
+   "contact": 2
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    430,
+    336
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    433,
+    336
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    448,
+    343
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    443,
+    339
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    448,
+    342
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "havana",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    445,
+    329
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 3.8,
+   "share": 12.4,
+   "at": [
+    532,
+    372
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.3,
+   "share": 1,
+   "at": [
+    534,
+    374
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.3,
+   "share": 0.9,
+   "at": [
+    517,
+    357
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.2,
+   "share": 0.6,
+   "at": [
+    529,
+    368
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.1,
+   "share": 0.4,
+   "at": [
+    525,
+    358
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.1,
+   "share": 0.3,
+   "at": [
+    513,
+    359
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.1,
+   "share": 0.2,
+   "at": [
+    514,
+    358
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.1,
+   "share": 0.2,
+   "at": [
+    501,
+    359
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.1,
+   "share": 0.2,
+   "at": [
+    535,
+    371
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "san_juan",
+   "area": 0.1,
+   "share": 0.2,
+   "at": [
+    525,
+    363
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "port_au_prince",
+   "area": 1.7,
+   "share": 0.8,
+   "at": [
+    475,
+    354
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "port_au_prince",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    476,
+    346
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    408,
+    371
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    401,
+    364
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    405,
+    373
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    411,
+    370
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    401,
+    364
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    426,
+    384
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guatemala",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    431,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bogota",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    449,
+    460
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "panama",
+   "area": 1.2,
+   "share": 0.6,
+   "at": [
+    431,
+    430
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "panama",
+   "area": 0.6,
+   "share": 0.3,
+   "at": [
+    445,
+    424
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "panama",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    444,
+    425
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "panama",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    434,
+    430
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 3.1,
+   "share": 0.1,
+   "at": [
+    520,
+    407
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 2.7,
+   "share": 0.1,
+   "at": [
+    535,
+    382
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 1.1,
+   "share": 0,
+   "at": [
+    535,
+    420
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.7,
+   "share": 0,
+   "at": [
+    499,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    514,
+    407
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    520,
+    408
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    517,
+    401
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    526,
+    411
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    507,
+    401
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    528,
+    414
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    528,
+    413
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "caracas",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    519,
+    408
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "quito",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    441,
+    497
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "lima",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    436,
+    523
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 242.5,
+   "share": 13,
+   "at": [
+    490,
+    663
+   ],
+   "touches": "cordoba",
+   "contact": 18
+  },
+  {
+   "province": "santiago",
+   "area": 31.7,
+   "share": 1.7,
+   "at": [
+    477,
+    838
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 29.8,
+   "share": 1.6,
+   "at": [
+    471,
+    764
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 12,
+   "share": 0.6,
+   "at": [
+    470,
+    780
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 6,
+   "share": 0.3,
+   "at": [
+    487,
+    840
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 3.4,
+   "share": 0.2,
+   "at": [
+    470,
+    830
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 3.3,
+   "share": 0.2,
+   "at": [
+    466,
+    826
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 3.3,
+   "share": 0.2,
+   "at": [
+    465,
+    822
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 2.8,
+   "share": 0.2,
+   "at": [
+    470,
+    776
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1.9,
+   "share": 0.1,
+   "at": [
+    465,
+    786
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1.8,
+   "share": 0.1,
+   "at": [
+    468,
+    784
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1.7,
+   "share": 0.1,
+   "at": [
+    467,
+    829
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1.5,
+   "share": 0.1,
+   "at": [
+    469,
+    828
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1.5,
+   "share": 0.1,
+   "at": [
+    466,
+    818
+   ],
+   "touches": "buenos_aires",
+   "contact": 1
+  },
+  {
+   "province": "santiago",
+   "area": 1.2,
+   "share": 0.1,
+   "at": [
+    472,
+    784
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1.2,
+   "share": 0.1,
+   "at": [
+    470,
+    772
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 1,
+   "share": 0.1,
+   "at": [
+    464,
+    798
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.7,
+   "share": 0,
+   "at": [
+    467,
+    784
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    466,
+    771
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    464,
+    779
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    469,
+    822
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    446,
+    704
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    468,
+    775
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    478,
+    842
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    474,
+    841
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    467,
+    799
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    468,
+    794
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    472,
+    774
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    468,
+    823
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    465,
+    825
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    468,
+    830
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    469,
+    835
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    475,
+    765
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    472,
+    727
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    474,
+    762
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    466,
+    784
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    472,
+    768
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    474,
+    764
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    470,
+    736
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    469,
+    769
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "santiago",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    487,
+    832
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 17,
+   "share": 0.3,
+   "at": [
+    495,
+    848
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 10.3,
+   "share": 0.2,
+   "at": [
+    502,
+    847
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 6.1,
+   "share": 0.1,
+   "at": [
+    464,
+    816
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 3.7,
+   "share": 0.1,
+   "at": [
+    467,
+    820
+   ],
+   "touches": "santiago",
+   "contact": 1
+  },
+  {
+   "province": "buenos_aires",
+   "area": 2.3,
+   "share": 0,
+   "at": [
+    518,
+    845
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    503,
+    852
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    484,
+    846
+   ],
+   "touches": "santiago",
+   "contact": 1
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    501,
+    852
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    530,
+    741
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    467,
+    816
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    530,
+    748
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    505,
+    847
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    502,
+    850
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    507,
+    848
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    505,
+    849
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    465,
+    805
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "buenos_aires",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    490,
+    849
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sao_paulo",
+   "area": 1.2,
+   "share": 0,
+   "at": [
+    613,
+    639
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "recife",
+   "area": 707.5,
+   "share": 100,
+   "at": [
+    648,
+    518
+   ],
+   "touches": "salvador",
+   "contact": 45
+  },
+  {
+   "province": "recife",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    678,
+    506
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 9.7,
+   "share": 0.2,
+   "at": [
+    582,
+    486
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 8.8,
+   "share": 0.2,
+   "at": [
+    590,
+    479
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 2.8,
+   "share": 0.1,
+   "at": [
+    586,
+    481
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 2.1,
+   "share": 0,
+   "at": [
+    592,
+    480
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 1.3,
+   "share": 0,
+   "at": [
+    589,
+    477
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 1.2,
+   "share": 0,
+   "at": [
+    585,
+    485
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    584,
+    482
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    593,
+    492
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "belem",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    615,
+    489
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "beijing",
+   "area": 16,
+   "share": 0.2,
+   "at": [
+    1375,
+    160
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tianjin",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1433,
+    220
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tianjin",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1444,
+    227
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shenyang",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1453,
+    218
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shenyang",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1452,
+    219
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shenyang",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1456,
+    220
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "urumqi",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    1225,
+    191
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "urumqi",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1213,
+    194
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 3.8,
+   "share": 1.4,
+   "at": [
+    1448,
+    269
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 1.5,
+   "share": 0.5,
+   "at": [
+    1451,
+    280
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1449,
+    280
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1451,
+    282
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1451,
+    278
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1452,
+    277
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "shanghai",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1452,
+    275
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.7,
+   "share": 0.1,
+   "at": [
+    1439,
+    310
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1432,
+    317
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1438,
+    323
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1438,
+    312
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1445,
+    294
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1446,
+    294
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "fuzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1442,
+    300
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 96.1,
+   "share": 6.4,
+   "at": [
+    1389,
+    352
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 0.8,
+   "share": 0.1,
+   "at": [
+    1392,
+    340
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1403,
+    336
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1425,
+    324
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1406,
+    334
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1392,
+    342
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "guangzhou",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1408,
+    331
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "taipei",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    1448,
+    333
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vladivostok",
+   "area": 315.9,
+   "share": 8,
+   "at": [
+    1554,
+    144
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vladivostok",
+   "area": 8.5,
+   "share": 0.2,
+   "at": [
+    1529,
+    114
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vladivostok",
+   "area": 1.2,
+   "share": 0,
+   "at": [
+    1525,
+    113
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "vladivostok",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1528,
+    117
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tokyo",
+   "area": 2.7,
+   "share": 0.6,
+   "at": [
+    1532,
+    226
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tokyo",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1539,
+    259
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tokyo",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1538,
+    253
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tokyo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1537,
+    248
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tokyo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1536,
+    251
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tokyo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1538,
+    254
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 61.7,
+   "share": 16.4,
+   "at": [
+    1507,
+    256
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 2.6,
+   "share": 0.7,
+   "at": [
+    1484,
+    261
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 1.2,
+   "share": 0.3,
+   "at": [
+    1493,
+    278
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.7,
+   "share": 0.2,
+   "at": [
+    1495,
+    276
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.6,
+   "share": 0.2,
+   "at": [
+    1502,
+    254
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.6,
+   "share": 0.2,
+   "at": [
+    1506,
+    238
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    1489,
+    268
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    1511,
+    250
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    1489,
+    255
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1505,
+    240
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1489,
+    281
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1486,
+    258
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1491,
+    277
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1503,
+    253
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "osaka",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1489,
+    282
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 11.5,
+   "share": 3.6,
+   "at": [
+    1579,
+    180
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 6.1,
+   "share": 1.9,
+   "at": [
+    1590,
+    174
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 5.8,
+   "share": 1.8,
+   "at": [
+    1570,
+    185
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 0.7,
+   "share": 0.2,
+   "at": [
+    1574,
+    188
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    1546,
+    179
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1537,
+    199
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 0.3,
+   "share": 0.1,
+   "at": [
+    1545,
+    177
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1571,
+    190
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sapporo",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1570,
+    190
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 6.1,
+   "share": 0.8,
+   "at": [
+    1473,
+    257
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 1.7,
+   "share": 0.2,
+   "at": [
+    1487,
+    250
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 1.4,
+   "share": 0.2,
+   "at": [
+    1483,
+    241
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1479,
+    249
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1473,
+    252
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1475,
+    245
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1464,
+    216
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1463,
+    227
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1464,
+    223
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1474,
+    252
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1494,
+    230
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1477,
+    250
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1455,
+    217
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1476,
+    250
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1475,
+    251
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1467,
+    249
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1471,
+    232
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1470,
+    251
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "seoul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1481,
+    249
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "delhi",
+   "area": 669,
+   "share": 36.1,
+   "at": [
+    1238,
+    244
+   ],
+   "touches": "lhasa",
+   "contact": 32
+  },
+  {
+   "province": "calcutta",
+   "area": 3.4,
+   "share": 0.2,
+   "at": [
+    1294,
+    331
+   ],
+   "touches": "dhaka",
+   "contact": 4
+  },
+  {
+   "province": "madras",
+   "area": 179.5,
+   "share": 25.4,
+   "at": [
+    1243,
+    429
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "madras",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1238,
+    417
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dhaka",
+   "area": 0.8,
+   "share": 0.1,
+   "at": [
+    1296,
+    332
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dhaka",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1297,
+    330
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dhaka",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1295,
+    332
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "rangoon",
+   "area": 10.9,
+   "share": 0.6,
+   "at": [
+    1304,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "rangoon",
+   "area": 1,
+   "share": 0.1,
+   "at": [
+    1308,
+    355
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "rangoon",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1305,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "rangoon",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1301,
+    403
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "rangoon",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1307,
+    348
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "rangoon",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1305,
+    400
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 2.6,
+   "share": 0.1,
+   "at": [
+    1309,
+    433
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 1.8,
+   "share": 0.1,
+   "at": [
+    1302,
+    409
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    1332,
+    397
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1307,
+    427
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1340,
+    417
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1331,
+    402
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1331,
+    420
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1331,
+    408
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1333,
+    426
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1330,
+    398
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1331,
+    414
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1335,
+    429
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1306,
+    425
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1304,
+    419
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1308,
+    431
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1340,
+    415
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1303,
+    404
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1331,
+    393
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1331,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1330,
+    407
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1331,
+    405
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1329,
+    417
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1330,
+    410
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1308,
+    423
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "bangkok",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1330,
+    415
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "saigon",
+   "area": 1.7,
+   "share": 0.2,
+   "at": [
+    1360,
+    411
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "saigon",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1376,
+    411
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "saigon",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1356,
+    409
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "saigon",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1373,
+    422
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "saigon",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1386,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hanoi",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    1377,
+    340
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "hanoi",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1379,
+    340
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "batavia",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1368,
+    550
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "batavia",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1366,
+    524
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "batavia",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    1364,
+    519
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 14,
+   "share": 9,
+   "at": [
+    1416,
+    536
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 12.5,
+   "share": 8,
+   "at": [
+    1422,
+    537
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.7,
+   "share": 0.5,
+   "at": [
+    1417,
+    526
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.2,
+   "share": 0.2,
+   "at": [
+    1418,
+    538
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1403,
+    519
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1407,
+    536
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1419,
+    528
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    1413,
+    528
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "surabaya",
+   "area": 0.1,
+   "share": 0.1,
+   "at": [
+    1412,
+    527
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 257.4,
+   "share": 32,
+   "at": [
+    1464,
+    429
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 54.4,
+   "share": 6.8,
+   "at": [
+    1465,
+    403
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 34.1,
+   "share": 4.2,
+   "at": [
+    1455,
+    413
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 33.4,
+   "share": 4.2,
+   "at": [
+    1433,
+    415
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 32.9,
+   "share": 4.1,
+   "at": [
+    1452,
+    405
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 29.1,
+   "share": 3.6,
+   "at": [
+    1445,
+    394
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 11.4,
+   "share": 1.4,
+   "at": [
+    1459,
+    412
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 10,
+   "share": 1.2,
+   "at": [
+    1461,
+    414
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 8.3,
+   "share": 1,
+   "at": [
+    1458,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 4.5,
+   "share": 0.6,
+   "at": [
+    1461,
+    388
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 2.8,
+   "share": 0.3,
+   "at": [
+    1450,
+    436
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 2.3,
+   "share": 0.3,
+   "at": [
+    1440,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 2.2,
+   "share": 0.3,
+   "at": [
+    1450,
+    391
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 2.2,
+   "share": 0.3,
+   "at": [
+    1446,
+    440
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.8,
+   "share": 0.2,
+   "at": [
+    1468,
+    412
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.6,
+   "share": 0.2,
+   "at": [
+    1450,
+    397
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.5,
+   "share": 0.2,
+   "at": [
+    1450,
+    381
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.4,
+   "share": 0.2,
+   "at": [
+    1456,
+    394
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.2,
+   "share": 0.1,
+   "at": [
+    1462,
+    403
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.1,
+   "share": 0.1,
+   "at": [
+    1440,
+    445
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1.1,
+   "share": 0.1,
+   "at": [
+    1453,
+    410
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 1,
+   "share": 0.1,
+   "at": [
+    1470,
+    414
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.9,
+   "share": 0.1,
+   "at": [
+    1453,
+    397
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.9,
+   "share": 0.1,
+   "at": [
+    1458,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.8,
+   "share": 0.1,
+   "at": [
+    1440,
+    401
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.7,
+   "share": 0.1,
+   "at": [
+    1458,
+    419
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.6,
+   "share": 0.1,
+   "at": [
+    1425,
+    427
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    1441,
+    388
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.5,
+   "share": 0.1,
+   "at": [
+    1462,
+    409
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    1464,
+    419
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    1447,
+    351
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1456,
+    389
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1439,
+    404
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1450,
+    344
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1443,
+    438
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1449,
+    354
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1432,
+    433
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1446,
+    353
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1451,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1437,
+    448
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1441,
+    401
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1444,
+    443
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1467,
+    444
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1445,
+    408
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1449,
+    440
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1459,
+    405
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1469,
+    408
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1470,
+    416
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1443,
+    379
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1444,
+    442
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1446,
+    441
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1451,
+    381
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1452,
+    382
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1449,
+    342
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1439,
+    447
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1450,
+    350
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1447,
+    401
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1447,
+    354
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1448,
+    436
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1461,
+    400
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1447,
+    400
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1461,
+    397
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "manila",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1449,
+    394
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kuala_lumpur",
+   "area": 1.5,
+   "share": 0.5,
+   "at": [
+    1339,
+    437
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kuala_lumpur",
+   "area": 0.7,
+   "share": 0.2,
+   "at": [
+    1341,
+    444
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kuala_lumpur",
+   "area": 0.5,
+   "share": 0.2,
+   "at": [
+    1348,
+    459
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kuala_lumpur",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    1361,
+    461
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kuala_lumpur",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1336,
+    436
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tehran",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1105,
+    220
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tehran",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1094,
+    181
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tehran",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1090,
+    180
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tehran",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1092,
+    180
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "isfahan",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1122,
+    301
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "isfahan",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1122,
+    300
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "isfahan",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1119,
+    302
+   ],
+   "touches": "mecca",
+   "contact": 3
+  },
+  {
+   "province": "isfahan",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1092,
+    285
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kabul",
+   "area": 22.7,
+   "share": 0.5,
+   "at": [
+    1157,
+    173
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kabul",
+   "area": 1.6,
+   "share": 0,
+   "at": [
+    1196,
+    213
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kabul",
+   "area": 0.7,
+   "share": 0,
+   "at": [
+    1186,
+    205
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kabul",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1184,
+    223
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kabul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1199,
+    214
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kabul",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1193,
+    207
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "herat",
+   "area": 899.1,
+   "share": 52.1,
+   "at": [
+    1134,
+    195
+   ],
+   "touches": "kabul",
+   "contact": 29
+  },
+  {
+   "province": "mecca",
+   "area": 9.7,
+   "share": 0.1,
+   "at": [
+    1109,
+    397
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 4.4,
+   "share": 0.1,
+   "at": [
+    1119,
+    301
+   ],
+   "touches": "isfahan",
+   "contact": 3
+  },
+  {
+   "province": "mecca",
+   "area": 2,
+   "share": 0,
+   "at": [
+    1134,
+    344
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 1.2,
+   "share": 0,
+   "at": [
+    1093,
+    306
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 1,
+   "share": 0,
+   "at": [
+    1050,
+    368
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    1061,
+    377
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1109,
+    319
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1111,
+    318
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1110,
+    303
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1106,
+    301
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1120,
+    363
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1088,
+    298
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1054,
+    387
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1023,
+    308
+   ],
+   "touches": "aswan",
+   "contact": 2
+  },
+  {
+   "province": "mecca",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1101,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1106,
+    318
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1105,
+    399
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1113,
+    305
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1102,
+    317
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "mecca",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1092,
+    306
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kazan",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1103,
+    177
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kazan",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1080,
+    176
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "kazan",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1089,
+    171
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "yekaterinburg",
+   "area": 4.4,
+   "share": 0.2,
+   "at": [
+    1189,
+    36
+   ],
+   "touches": "omsk",
+   "contact": 2
+  },
+  {
+   "province": "yekaterinburg",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    1176,
+    17
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "yekaterinburg",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1174,
+    10
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "omsk",
+   "area": 2,
+   "share": 0,
+   "at": [
+    1197,
+    139
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 2.4,
+   "share": 0,
+   "at": [
+    1256,
+    9
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 1.6,
+   "share": 0,
+   "at": [
+    1255,
+    -14
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 1,
+   "share": 0,
+   "at": [
+    1270,
+    -17
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    1324,
+    -28
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    1267,
+    -17
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.9,
+   "share": 0,
+   "at": [
+    1327,
+    -31
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    1267,
+    -18
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    1261,
+    -13
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    1273,
+    -11
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    1263,
+    -16
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "krasnoyarsk",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1369,
+    -35
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 21.3,
+   "share": 0.1,
+   "at": [
+    1737,
+    6
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 14.7,
+   "share": 0,
+   "at": [
+    1371,
+    151
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 14.3,
+   "share": 0,
+   "at": [
+    1683,
+    15
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 9.1,
+   "share": 0,
+   "at": [
+    1618,
+    144
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 5.1,
+   "share": 0,
+   "at": [
+    1671,
+    113
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 3.5,
+   "share": 0,
+   "at": [
+    1485,
+    -6
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 2.8,
+   "share": 0,
+   "at": [
+    1520,
+    -14
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 2.3,
+   "share": 0,
+   "at": [
+    1528,
+    3
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 1.9,
+   "share": 0,
+   "at": [
+    1614,
+    150
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 1.6,
+   "share": 0,
+   "at": [
+    1622,
+    142
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 1.2,
+   "share": 0,
+   "at": [
+    1648,
+    17
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.6,
+   "share": 0,
+   "at": [
+    1643,
+    8
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    1611,
+    154
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1462,
+    -13
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1691,
+    15
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1649,
+    16
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1648,
+    8
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1618,
+    141
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1593,
+    86
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1612,
+    148
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1613,
+    152
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1610,
+    154
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1652,
+    9
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1585,
+    85
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "irkutsk",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1618,
+    84
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "aswan",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1023,
+    309
+   ],
+   "touches": "mecca",
+   "contact": 2
+  },
+  {
+   "province": "aswan",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1010,
+    297
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "khartoum",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1026,
+    341
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "addis_ababa",
+   "area": 1.1,
+   "share": 0.1,
+   "at": [
+    1034,
+    420
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "addis_ababa",
+   "area": 1.1,
+   "share": 0.1,
+   "at": [
+    1021,
+    420
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "addis_ababa",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1022,
+    417
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "gondar",
+   "area": 2.1,
+   "share": 0.2,
+   "at": [
+    1041,
+    375
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "gondar",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1040,
+    373
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "harar",
+   "area": 968.8,
+   "share": 99.9,
+   "at": [
+    1056,
+    429
+   ],
+   "touches": "addis_ababa",
+   "contact": 34
+  },
+  {
+   "province": "harar",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1054,
+    388
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "harar",
+   "area": 0.1,
+   "share": 0,
+   "at": [
+    1057,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dar_es_salaam",
+   "area": 0.8,
+   "share": 0,
+   "at": [
+    1039,
+    532
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dar_es_salaam",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1039,
+    534
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "zanzibar",
+   "area": 2,
+   "share": 36.6,
+   "at": [
+    1039,
+    514
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "zanzibar",
+   "area": 0.1,
+   "share": 0.9,
+   "at": [
+    1036,
+    519
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "brazzaville",
+   "area": 528.8,
+   "share": 62.6,
+   "at": [
+    921,
+    474
+   ],
+   "touches": "libreville",
+   "contact": 53
+  },
+  {
+   "province": "lagos",
+   "area": 5.1,
+   "share": 0.5,
+   "at": [
+    884,
+    457
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dakar",
+   "area": 1.6,
+   "share": 0.1,
+   "at": [
+    760,
+    406
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dakar",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    760,
+    403
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "dakar",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    759,
+    403
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "sokoto_city",
+   "area": 1.4,
+   "share": 0.1,
+   "at": [
+    851,
+    390
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "timbuktu",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    800,
+    396
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tunis",
+   "area": 0.4,
+   "share": 0.1,
+   "at": [
+    896,
+    249
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "tunis",
+   "area": 0.2,
+   "share": 0.1,
+   "at": [
+    900,
+    235
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "pretoria",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    978,
+    621
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "maputo",
+   "area": 0.4,
+   "share": 0,
+   "at": [
+    1013,
+    560
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "maputo",
+   "area": 0.3,
+   "share": 0,
+   "at": [
+    1017,
+    624
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "antananarivo",
+   "area": 6.8,
+   "share": 0.4,
+   "at": [
+    1118,
+    621
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "antananarivo",
+   "area": 0.9,
+   "share": 0.1,
+   "at": [
+    1066,
+    565
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "antananarivo",
+   "area": 0.5,
+   "share": 0,
+   "at": [
+    1081,
+    569
+   ],
+   "touches": null,
+   "contact": 0
+  },
+  {
+   "province": "antananarivo",
+   "area": 0.2,
+   "share": 0,
+   "at": [
+    1090,
+    592
+   ],
+   "touches": null,
+   "contact": 0
+  }
+ ]
+}

@@ -90,6 +90,153 @@ export function addRelation(state, a, b, delta) {
   state.relations[`${b}|${a}`] = v;
   return v;
 }
+export function setRelation(state, a, b, value) {
+  if (!a || !b || a === b) return 0;
+  state.relations ||= {};
+  const v = clamp(value, -200, 200);
+  state.relations[`${a}|${b}`] = v;
+  state.relations[`${b}|${a}`] = v;
+  return v;
+}
+
+// ---------- diplomatic focus (round 4) ----------
+// Your envoys court ONE nation at a time: relations +2/month, up to a
+// +100 ceiling from focus alone, for £2k/month in missions and gifts.
+// Switching target is free but the new mission needs a month to set up
+// (no gain that month) and accumulated progress resets. Player-facing
+// tool; the AI does not use it, so observer balance is untouched.
+export const FOCUS_GAIN_PER_MONTH = 2;
+export const FOCUS_CAP = 100;
+export const FOCUS_UPKEEP = 2;
+export function diplomaticFocus(state, nationId) {
+  return state?.diploFocus?.[nationId] || null;
+}
+export function setDiplomaticFocus(state, nationId, targetId) {
+  ensure(state);
+  if (!alive(state, nationId) || !alive(state, targetId) || nationId === targetId) {
+    return { ok: false, msg: 'That nation cannot be courted.' };
+  }
+  state.diploFocus ||= {};
+  const prev = state.diploFocus[nationId];
+  if (prev?.target === targetId) return { ok: true, msg: `Envoys already court ${nationName(state, targetId)}.`, focus: prev };
+  const rel = getRelation(state, nationId, targetId);
+  state.diploFocus[nationId] = { target: targetId, sinceDay: state.day || 0,
+    gained: 0, startRel: rel, setupUntilDay: (state.day || 0) + (prev ? 30 : 0), capped: rel >= FOCUS_CAP };
+  const msg = prev
+    ? `Envoys recalled from ${nationName(state, prev.target)} and dispatched to ${nationName(state, targetId)}. The new mission needs a month to set up; then relations rise +${FOCUS_GAIN_PER_MONTH}/month (upkeep £${FOCUS_UPKEEP}k/month).`
+    : `Envoys dispatched to ${nationName(state, targetId)} — relations will rise +${FOCUS_GAIN_PER_MONTH}/month, up to +${FOCUS_CAP} (upkeep £${FOCUS_UPKEEP}k/month).`;
+  if (nationId === state.player) {
+    notify(state, msg, 'diplomacy');
+    (state.eventLog ||= []).push({ day: state.day || 0, date: state.date ? { ...state.date } : null,
+      title: 'Diplomatic focus', text: msg, nation: nationId, eventId: 'diplo-focus' });
+  }
+  return { ok: true, msg, focus: state.diploFocus[nationId] };
+}
+export function clearDiplomaticFocus(state, nationId) {
+  const prev = state?.diploFocus?.[nationId];
+  if (!prev) return { ok: false, msg: 'No diplomatic focus is set.' };
+  delete state.diploFocus[nationId];
+  const msg = `Envoys recalled from ${nationName(state, prev.target)}. Relations there will no longer rise from focus (gained +${prev.gained} while focused).`;
+  if (nationId === state.player) notify(state, msg, 'diplomacy');
+  return { ok: true, msg };
+}
+// Monthly tick (engine, on the 1st). Returns changes for UI/tests.
+export function tickDiplomaticFocus(state) {
+  const changes = [];
+  if (!state?.diploFocus) return changes;
+  for (const [nationId, f] of Object.entries(state.diploFocus)) {
+    if (!alive(state, nationId) || !alive(state, f.target)) { delete state.diploFocus[nationId]; continue; }
+    if ((state.day || 0) < (f.setupUntilDay || 0)) continue;
+    const n = nation(state, nationId);
+    const rel = getRelation(state, nationId, f.target);
+    if (rel >= FOCUS_CAP) {
+      if (!f.capped) {
+        f.capped = true;
+        if (nationId === state.player) {
+          notify(state, `Relations with ${nationName(state, f.target)} are maxed by focus (+${FOCUS_CAP}). Point your envoys elsewhere, or use gifts and pacts to go further.`, 'diplomacy');
+          (state.eventLog ||= []).push({ day: state.day || 0, date: state.date ? { ...state.date } : null,
+            title: 'Diplomatic focus complete', text: `Relations with ${nationName(state, f.target)} reached the focus ceiling of +${FOCUS_CAP}.`, nation: nationId, eventId: 'diplo-focus-cap' });
+        }
+      }
+      continue;
+    }
+    if ((n.treasury || 0) < FOCUS_UPKEEP) {
+      if (!f.broke) { f.broke = true; if (nationId === state.player) notify(state, `The treasury cannot fund the mission to ${nationName(state, f.target)} (£${FOCUS_UPKEEP}k/month) — relations are not rising.`, 'diplomacy'); }
+      continue;
+    }
+    f.broke = false;
+    n.treasury -= FOCUS_UPKEEP;
+    const gain = Math.min(FOCUS_GAIN_PER_MONTH, FOCUS_CAP - rel);
+    const after = addRelation(state, nationId, f.target, gain);
+    f.gained += gain;
+    if (after >= FOCUS_CAP && !f.capped && nationId === state.player) {
+      notify(state, `Relations with ${nationName(state, f.target)} are maxed by focus (+${FOCUS_CAP}). Point your envoys elsewhere, or use gifts and pacts to go further.`, 'diplomacy');
+    }
+    f.capped = after >= FOCUS_CAP;
+    changes.push({ nation: nationId, target: f.target, before: rel, after });
+    if (nationId === state.player && [25, 50, 75].some(m => rel < m && after >= m)) {
+      notify(state, `Relations with ${nationName(state, f.target)} reached +${Math.round(after)} (diplomatic focus, +${FOCUS_GAIN_PER_MONTH}/month).`, 'diplomacy');
+    }
+  }
+  return changes;
+}
+// Why relations sit where they do, for tooltips.
+export function relationBreakdown(state, a, b) {
+  ensure(state);
+  const rel = getRelation(state, a, b);
+  const rows = [{ label: 'Current relations', value: Math.round(rel) }];
+  const f = diplomaticFocus(state, a);
+  if (f?.target === b) rows.push({ label: 'Diplomatic focus', value: `+${FOCUS_GAIN_PER_MONTH}/month to +${FOCUS_CAP}` });
+  for (const p of state.pacts.filter(p => (p.a === a && p.b === b) || (p.a === b && p.b === a))) {
+    rows.push({ label: `${p.type.replace(/_/g, ' ')} pact`, value: 'in force' });
+  }
+  if (overlordOf(state, a) === b) rows.push({ label: 'Suzerain', value: 'you pay tribute' });
+  if (overlordOf(state, b) === a) rows.push({ label: 'Your subject', value: 'pays you tribute' });
+  rows.push({ label: 'Their attitude', value: attitudeOf(state, b, a) });
+  return rows;
+}
+// Acceptance model for pact offers, shown BEFORE clicking.
+export function pactAcceptance(state, a, b, type) {
+  ensure(state);
+  const rel = getRelation(state, a, b);
+  const att = attitudeOf(state, b, a);
+  const ratio = nationStrength(state, a) / Math.max(0.1, nationStrength(state, b));
+  const infamy = nation(state, a)?.infamy || 0;
+  const reasons = [];
+  let score = { alliance: -20, defensive: -5, guarantee: 10, trade: 25, customs_union: -10, military_access: 0 }[type] ?? 0;
+  score += rel * 0.7;
+  reasons.push(`Relations ${Math.round(rel)} (${rel >= 40 ? 'warm' : rel >= 0 ? 'correct' : 'cold'})`);
+  if (att === 'friendly') { score += 20; reasons.push('They regard you as friendly'); }
+  if (att === 'hostile' || att === 'belligerent') { score -= 45; reasons.push(`They regard you as ${att}`); }
+  if (type === 'alliance' || type === 'defensive') {
+    if (ratio > 1.4) { score += 12; reasons.push('Your strength makes you a valuable ally'); }
+    if (ratio < 0.4) { score -= 18; reasons.push('You look too weak to be worth an alliance'); }
+  }
+  if (infamy > 10) { score -= infamy; reasons.push(`Your infamy (${Math.round(infamy)}) frightens them`); }
+  if (hasPact(state, a, b, type)) return { chance: 0, label: 'Already signed', reasons: ['This pact already exists'] };
+  const chance = clamp(Math.round(50 + score), 2, 97);
+  const label = chance >= 75 ? 'Likely to accept' : chance >= 50 ? 'Uncertain' : chance >= 25 ? 'Unlikely' : 'Almost certain refusal';
+  return { chance, label, reasons };
+}
+export function proposePact(state, a, b, type) {
+  ensure(state);
+  const acc = pactAcceptance(state, a, b, type);
+  if (acc.chance <= 0) return { ok: false, msg: acc.label, ...acc };
+  const roll = rng(state) * 100;
+  if (roll < acc.chance) {
+    const r = signPact(state, a, b, type);
+    return { ...r, accepted: r.ok, chance: acc.chance,
+      msg: r.ok ? `${nationName(state, b)} accepts: ${type.replace(/_/g, ' ')} pact signed. Relations ${Math.round(getRelation(state, a, b))}.` : r.msg };
+  }
+  addRelation(state, a, b, -5);
+  const msg = `${nationName(state, b)} refuses the ${type.replace(/_/g, ' ')} pact (${acc.label.toLowerCase()}, ~${acc.chance}%): ${acc.reasons.join('; ')}. Relations slip to ${Math.round(getRelation(state, a, b))}. Improve relations (focus, gifts) and ask again.`;
+  if (a === state.player) {
+    notify(state, msg, 'diplomacy');
+    (state.eventLog ||= []).push({ day: state.day || 0, date: state.date ? { ...state.date } : null,
+      title: 'Pact refused', text: msg, nation: a, eventId: 'pact-refused' });
+  }
+  return { ok: false, accepted: false, chance: acc.chance, msg };
+}
 
 // Ensure diplomacy state exists; seed protectorate pacts from suzerainty in
 // data (WAL/MOL/SRB/EGY -> OTT at start). Idempotent; safe to call any time.
@@ -1085,7 +1232,7 @@ export function setFrontOrder(state, armyId, order) {
   ensure(state);
   const army = state.armies[armyId];
   if (!army) return { ok: false, msg: 'Army not found.' };
-  if (!FRONT_ORDERS.includes(order)) return { ok: false, msg: `Unknown front order ${order}.` };
+  if (!FRONT_ORDERS.includes(order)) return { ok: false, msg: `Unknown army order ${order}.` };
   army.order = order;
   if (order === 'hold') {
     army.move = null;
@@ -1093,7 +1240,8 @@ export function setFrontOrder(state, armyId, order) {
     army.entrenchment = clamp((army.entrenchment || 0) + 1, 0, 5);
   }
   if (order === 'manual') army._frontDest = null;
-  return { ok: true, msg: `${army.name || armyId}: front order ${order}.`, army };
+  const ORDER_LABEL = { manual: 'Manual (you command)', defend: 'Defend (staff guards home soil)', advance: 'Advance (staff attacks toward war goals)', hold: 'Hold position (entrench here)' };
+  return { ok: true, msg: `${army.name || armyId}: army order set to ${ORDER_LABEL[order]}. Battles are still stack-vs-stack in a province; this only automates marching.`, army };
 }
 function dist(state, fromId, toId) {
   const a = state.provinces[fromId], b = state.provinces[toId];
@@ -1178,6 +1326,13 @@ export function tickFrontOrders(state) {
       try { res = orderMove(state, army.id, dest.id); } catch { res = null; }
       if (res?.ok) {
         army._frontDest = dest.id;
+        army._orderReason = order === 'defend'
+          ? (dest.owner === army.nation && dest.controller !== army.nation
+            ? 'retaking occupied home soil' : 'guarding a threatened border province')
+          : 'advancing toward the war goal / nearest enemy province';
+        if (army.nation === state.player) {
+          notify(state, `Staff order: ${army.name || army.id} marches to ${dest.name || dest.id} — ${order === 'defend' ? 'Defend' : 'Advance'} order: ${army._orderReason}.`, 'military');
+        }
         result.ordered.push({ armyId: army.id, dest: dest.id, order });
         placed = true;
         break;

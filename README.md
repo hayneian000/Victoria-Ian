@@ -36,6 +36,19 @@ Great Powers (incl. USA/Qing/Japan). Observer mode lets you watch AI-only histor
   **[**/**]** panel tabs, **O** outliner, **Ctrl/Cmd+S** save, **?** help,
   **Esc** close/cancel. Text size (Compact/Comfortable) is in the top bar.
 - Build via the province panel / Construction tab; watch market prices before building.
+  Buildings sit in a province. Capitalists/aristocrats also build on their own:
+  owners reinvest dividends into an **investment pool** and queue profitable
+  projects (private queue in Build, pool summary in Economy). Your economic
+  law sets their share of construction capacity.
+- **Decisions** (Politics tab) show requirements with current values, cost and
+  effects before you commit; locked cards are greyed with the missing piece
+  named. **Diplomatic focus** (Diplomacy) courts one nation at a time,
+  +2 relations/month — court Moldavia first as Wallachia to advance Unite.
+- Every panel opens with summary stats; hover (laptop) or tap (phone) any
+  number for a tooltip. Economy shows the full weekly budget, and dragging
+  tax/tariff/spending sliders previews revenue and balance before you commit.
+- Event frequency (calm/normal/lively) is in the ☰ menu; major historical
+  events always interrupt, flavour goes to the journal on calm/normal.
 - Enact laws in Politics; research in Technology; recruit brigades from soldier pops in
   the province or Military tab; mobilize reserves in a big war (it hurts your economy).
 - Declare war in Diplomacy with a war goal; occupy the goal, win battles, then offer peace.

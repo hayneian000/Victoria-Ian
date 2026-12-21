@@ -783,3 +783,97 @@ body.ui-comfortable .btn{font-size:.95rem}
   body.sheet-half #toasts{bottom:calc(64dvh + env(safe-area-inset-bottom) + .5rem)}
   body.sheet-full #toasts{bottom:calc(.6rem + env(safe-area-inset-bottom))}
 }
+
+/* ---------- round 4 legibility ---------- */
+.summary-strip{display:flex;flex-wrap:wrap;gap:.35rem;margin:.45rem 0 .6rem}
+.stat-chip{background:rgba(255,250,235,.75);border:1px solid rgba(122,94,52,.45);border-radius:999px;
+  padding:.22rem .6rem;font-size:.82rem;cursor:help;white-space:nowrap}
+.stat-chip .stat-label{color:#6b5636;font-variant:small-caps;letter-spacing:.03em}
+.stat-chip:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.trend{font-size:.78em}
+.scorecard-verdict{font-size:1.02rem;margin:.2rem 0}
+#tooltip{position:fixed;z-index:200;max-width:min(340px,86vw);background:rgba(43,33,24,.96);
+  color:#f7efdb;border:1px solid var(--gold);border-radius:6px;padding:.55rem .7rem;
+  font-size:.86rem;line-height:1.45;pointer-events:none;box-shadow:0 6px 22px rgba(20,14,6,.45)}
+.decision-card h5{margin:.35rem 0 .15rem;font-variant:small-caps;color:#6b5636}
+.decision-cols{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+@media (max-width:560px){.decision-cols{grid-template-columns:1fr}}
+.req-list,.fx-list{margin:.1rem 0 .3rem;padding-left:1.05rem;font-size:.88rem;line-height:1.45}
+.req-met{color:#2e5b2e}.req-unmet{color:#8a2f22}
+.decision-available{border-color:var(--gold)}
+.decision-taken{opacity:.72}
+.decision-group{margin:.8rem 0 .3rem;font-variant:small-caps;letter-spacing:.04em}
+.decision-controls{display:flex;flex-direction:column;gap:.35rem;margin:.4rem 0}
+.decision-controls input,.diplo-picker input{width:100%;padding:.5rem .6rem;border:1px solid rgba(122,94,52,.6);
+  border-radius:5px;background:#fffaf0;font-size:16px}
+.decision-lock-reason{font-size:.84rem}
+.readiness{display:flex;align-items:center;gap:.5rem;margin:.35rem 0}
+.readiness .progress{flex:1}
+.focus-card h4{margin:.1rem 0 .35rem}
+.picker-list{display:flex;flex-direction:column;max-height:46vh;overflow-y:auto;margin:.4rem 0}
+.picker-row{display:flex;align-items:center;gap:.45rem;text-align:left;padding:.55rem .5rem;min-height:44px;
+  background:transparent;border:0;border-bottom:1px solid rgba(122,94,52,.25);font:inherit;cursor:pointer}
+.picker-row:hover{background:rgba(212,175,55,.18)}
+.nation-row-btn{background:none;border:0;font:inherit;cursor:pointer;text-align:left;padding:.3rem .1rem;min-height:36px}
+.nation-row-btn:hover{text-decoration:underline}
+tr.focus-row{background:rgba(212,175,55,.22)}
+.pact-row{display:flex;align-items:center;gap:.5rem;margin:.3rem 0}
+.btn.active{background:var(--gold);color:#2e2008;font-weight:700}
+
+/* ---------- round 4 map graphics ---------- */
+/* Richer water + shelf handled in SVG defs; here: label legibility tiers,
+   crisper borders/coast, counters with shadow, paper vignette. */
+#mapWrap::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;
+  background:radial-gradient(ellipse at 50% 42%,transparent 62%,rgba(59,42,20,.16) 100%)}
+.prov-label{stroke:rgba(250,243,224,.92);stroke-width:calc(3.4px * var(--invk))}
+.prov-label.label-major{letter-spacing:.02em}
+.nation-label{fill:rgba(43,33,24,.66);stroke:rgba(250,243,224,.55);
+  stroke-width:calc(3.6px * var(--invk));letter-spacing:.3em}
+.sea-label{fill:rgba(30,68,92,.82);stroke:rgba(214,232,238,.5)}
+.region-label{fill:rgba(96,78,52,.78)}
+.range-label{fill:rgba(84,60,36,.88)}
+.river-label{fill:rgba(30,84,112,.92)}
+.nation-borders{stroke:rgba(46,32,18,.92);stroke-width:calc(1.85px * var(--invk))}
+.nation-borders-halo{stroke:rgba(250,243,224,.6);stroke-width:calc(3.8px * var(--invk))}
+.prov-borders{stroke:rgba(74,56,38,.46)}
+.coastline{stroke:rgba(44,62,72,.92);stroke-width:calc(1.3px * var(--invk))}
+.coast-shelf{fill:none;stroke:rgba(210,230,236,.55);stroke-width:calc(5px * var(--invk));
+  stroke-linejoin:round;pointer-events:none}
+.rivers{stroke:#4d7d99}
+.rivers-1{stroke-width:calc(1.7px * var(--invk));opacity:.9}
+.lakes{fill:#93bccd}
+.graticule{stroke:rgba(70,100,115,.22)}
+.army-counter rect:not(.army-hit):not(.str-bg):not(.str-fill){stroke-width:1.2;
+  filter:drop-shadow(0 1px 1.5px rgba(30,20,8,.55))}
+.capital-star{font-size:calc(14px * var(--invk))}
+.selected-border{stroke-width:calc(3px * var(--invk))}
+.relief{filter:saturate(.92) contrast(1.04)}
+
+/* round 4: icons, flags, speed, decisions states, budget, advisor */
+.ui-icon{vertical-align:-2px;color:#7a5e34;flex:none}
+.flag-svg{vertical-align:middle;border-radius:2px;flex:none}
+.card-flag{margin:.2rem 0}
+.speed-compact{display:inline-flex;align-items:stretch;gap:0}
+.speed-compact .btn{min-height:44px;padding:.2rem .45rem}
+.speed-now{min-width:3.2rem;font-weight:700}
+.speed-now.paused{opacity:.75}
+.tab-badge{background:#8a6d2f;color:#fff8e6;border-radius:999px;padding:0 .38rem;font-size:.75em;vertical-align:1px}
+.decision-available{border-color:#b08d3e;box-shadow:0 1px 4px rgba(90,64,20,.18)}
+.decision-locked{opacity:.78;filter:saturate(.55)}
+.decision-locked .btn[disabled]{background:#d8cfba;color:#6b5d43;cursor:not-allowed}
+.state-available{background:#4a6b3a;color:#f4efdd}
+.state-locked{background:#8a7a5c;color:#f4efdd}
+.state-taken{background:#5c6650;color:#f4efdd}
+.decision-missing{color:#8a2f22;font-size:.88rem;margin:.25rem 0}
+.next-goal{border-color:#b08d3e;background:rgba(212,175,55,.12)}
+.locked-decisions summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.budget-table td{padding:.28rem .4rem}
+.budget-preview{border:1px dashed rgba(122,94,52,.6);border-radius:5px;padding:.5rem .6rem;margin:.4rem 0}
+.private-card{border-left:3px solid #7a8a5c}
+.panel-hint{display:flex;gap:.6rem;align-items:center;justify-content:space-between;background:rgba(212,175,55,.10)}
+.advisor-row{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.35rem 0;border-bottom:1px solid rgba(122,94,52,.2)}
+.panel-intro{margin:.3rem 0 .6rem}
+.buildings-section table.data{table-layout:auto}
+.level-pips{letter-spacing:1px;color:#7a5e34;font-size:.8em}
+.how60{margin:.6rem 0;border:1px solid rgba(122,94,52,.5);border-radius:6px;padding:.6rem .9rem;background:rgba(255,250,235,.6)}
+.how60 summary{cursor:pointer;min-height:32px}

@@ -133,6 +133,8 @@ const G = {
   flavorTipIdx: null, flavorQuoteIdx: null, flavorWordIdx: null, flavorTimer: null,
   eventDefCache: null, eventDefCacheSrc: null, headlineToasted: new Set(),
   sheetState: 'peek', topMenuOpen: false, uiComfortable: false,
+  decisionFilter: 'all', decisionSearch: '', diploPickerOpen: false, diploSearch: '',
+  statHistory: {}, lastStatSnapDay: -999,
   pointers: new Map(), pinch: null, longPressTimer: null, lastTap: null,
 };
 /* Round 3 responsive helpers. Mobile layout = narrow viewport, or a short
@@ -676,7 +678,7 @@ function africaColonization() {
 
 
 /* ---------------- Pax Industria systems (spec §6/§9/§12)
-   Diplomatic plays, war support, front orders, movements/elections are
+   Diplomatic plays, war support, army orders, movements/elections are
    built in parallel modules; every shape below is probed defensively and
    every control is absent unless its API actually exists. Assumed
    diplomacy.js signatures (coordinator to confirm):
@@ -807,7 +809,13 @@ function frontOrderSetter() {
   }
   return null;
 }
-const FRONT_ORDERS = [['defend', 'Defend'], ['advance', 'Advance'], ['hold', 'Hold Line'], ['manual', 'Manual']];
+const FRONT_ORDERS = [['manual', 'Manual'], ['defend', 'Defend'], ['advance', 'Advance'], ['hold', 'Hold position']];
+const ARMY_ORDER_TIPS = {
+  manual: 'Manual — you command: this army only marches when you order it.',
+  defend: 'Defend — staff guards home soil: marches to retake occupied home provinces, then to threatened border provinces, then the capital. Never overrides a march you ordered.',
+  advance: 'Advance — staff attacks: marches toward your war-goal provinces, then the nearest enemy province. Never overrides a march you ordered.',
+  hold: 'Hold position — stop here and entrench. Entrenched defenders are harder to shift.',
+};
 function armyFrontOrder(a) {
   const raw = a.frontOrder || a.order || a.front_order || a.stance;
   const v = String(raw || 'manual').toLowerCase().replace(/[\s-]+/g, '_');
@@ -1260,13 +1268,14 @@ function nationCard(id, featured = false) {
   return `<button type="button" class="nation-card${featured ? ' featured' : ''}" data-action="start-nation" data-nation="${esc(id)}"
     data-search="${esc(`${d.name || id} ${id} ${d.leader || ''} ${d.govType || ''}`.toLowerCase())}">
     <div class="card-band" style="background:${esc(d.color || '#b8a888')}"></div>
+    <div class="card-flag">${flagHtml(id, 34)}</div>
     <div class="card-body">
       <h3>${esc(d.name || id)}${difficultyTag(id, s)}</h3>
       ${leader ? `<div class="card-sub">${leader}</div>` : ''}
       ${d.briefing ? `<p class="card-briefing">${esc(d.briefing)}</p>` : ''}
       <div class="card-stats">
-        <span>Pop <b>${fmt(s.pop)}k</b></span><span>GDP <b>£${fmt(s.gdp)}k</b></span>
-        <span>Provinces <b>${fmt(s.provinces)}</b></span><span>Prestige <b>${fmt(s.prestige)}</b></span>
+        <span>${icon('pop')} Pop <b>${fmt(s.pop)}k</b></span><span>${icon('gdp')} GDP <b>£${fmt(s.gdp)}k</b></span>
+        <span>Provinces <b>${fmt(s.provinces)}</b></span><span>${icon('prestige')} Prestige <b>${fmt(s.prestige)}</b></span>
         <span>Treasury <b>£${fmt(s.treasury)}k</b></span>
       </div>
       ${objectives ? `<ul class="card-objectives">${objectives}</ul>` : ''}
@@ -1405,16 +1414,101 @@ function restartToSelect() {
   window.scrollTo(0, 0);
 }
 
+
+/* ---- round 4 icons & flags: quiet engraved line icons, muted palette.
+   Ian: "dont make the icons corny - they should blend in with the rest of
+   the UI." Single-colour strokes at text weight; flags flat/desaturated. */
+const ICON_PATHS = {
+  treasury: 'M3 7h18M5 7v10M19 7v10M3 17h18M12 3l9 4H3z',
+  gdp: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+  prestige: 'M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z',
+  pop: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 21c0-3.5 2.7-5.5 6-5.5s6 2 6 5.5M16 4.5a3.5 3.5 0 0 1 0 6.5M17.5 15.7c2.4.6 4 2.4 4 5.3',
+  radicals: 'M12 3v10M12 13l-5 8M12 13l5 8M7 7l5 3 5-3',
+  literacy: 'M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 19a2 2 0 0 1 2-2h14',
+  balance: 'M12 3v18M5 7l7-4 7 4M3 13l2-6 2 6a3.5 3.5 0 0 1-4 0zM17 13l2-6 2 6a3.5 3.5 0 0 1-4 0z',
+  military: 'M4 20L20 4M20 20L4 4M14 4h6v6M4 14v6h6',
+  diplomacy: 'M4 21V4M4 5h13l-2.5 3.5L17 12H4',
+  build: 'M3 21h18M6 21V9l6-5 6 5v12M10 21v-6h4v6',
+  politics: 'M3 21h18M5 21V10M10 21V10M15 21V10M20 21V10M12 3l9 5H3z',
+  tech: 'M9 3h6M10 3v6l-5 9a2.4 2.4 0 0 0 2 3.6h10A2.4 2.4 0 0 0 19 18l-5-9V3M7.5 15h9',
+  ledger: 'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5',
+  province: 'M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  log: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',
+  lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5zM12 15v3',
+  check: 'M4 12.5l5 5L20 6.5',
+  warn: 'M12 4L2.5 20h19zM12 10v5M12 17.8v.2',
+  envoy: 'M3 6h18v12H3zM3 7l9 6 9-6',
+  pool: 'M12 3v18M7 7.5c0-1.7 2.2-3 5-3s5 1.3 5 3-2.2 3-5 3-5 1.3-5 3 2.2 3 5 3 5-1.3 5-3',
+  market: 'M4 10l1.5-5h13L20 10M4 10h16v2a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 12zM6 15v6h12v-6',
+};
+function icon(name, size = 14) {
+  const d = ICON_PATHS[name]; if (!d) return '';
+  return `<svg class="ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+}
+// Simplified historical flags (flat, desaturated, thin border). Stripes are
+// [orientation, colours]; canton/cross/disc approximations noted in docs.
+const FLAGS = {
+  WAL: ['h', ['#5b7fa6', '#d9b84a', '#a6493f']], MOL: ['h', ['#a6493f', '#5b7fa6', '#d9b84a']],
+  ROM: ['v', ['#3f5f8a', '#d9b84a', '#a6493f']], FRA: ['v', ['#3f5f8a', '#e8e2d2', '#a6493f']],
+  ITA: ['v', ['#4a7a52', '#e8e2d2', '#a6493f']], GER: ['h', ['#33302c', '#e8e2d2', '#a6493f']],
+  PRU: ['h', ['#33302c', '#e8e2d2']], AUS: ['h', ['#33302c', '#d9b84a']],
+  RUS: ['h', ['#e8e2d2', '#3f5f8a', '#a6493f']], OTT: ['disc', ['#8a3a32', '#e8e2d2']],
+  GBR: ['cross', ['#3f5f8a', '#e8e2d2', '#a6493f']], USA: ['canton', ['#a6493f', '#e8e2d2', '#3f5f8a']],
+  SPA: ['h', ['#a6493f', '#d9b84a', '#a6493f']], SAR: ['cross', ['#3f5f8a', '#e8e2d2']],
+  SIC: ['h', ['#e8e2d2', '#d9b84a']], PAP: ['v', ['#d9b84a', '#e8e2d2']],
+  NLD: ['h', ['#a6493f', '#e8e2d2', '#3f5f8a']], BEL: ['v', ['#33302c', '#d9b84a', '#a6493f']],
+  SWE: ['cross', ['#3f5f8a', '#d9b84a']], DNK: ['cross', ['#a6493f', '#e8e2d2']],
+  POR: ['v', ['#3f5f8a', '#e8e2d2']], GRE: ['canton', ['#3f5f8a', '#e8e2d2']],
+  SRB: ['h', ['#a6493f', '#3f5f8a', '#e8e2d2']], MNE: ['disc', ['#a6493f', '#d9b84a']],
+  JPN: ['disc', ['#e8e2d2', '#a6493f']], MEX: ['v', ['#4a7a52', '#e8e2d2', '#a6493f']],
+  BRA: ['disc', ['#4a7a52', '#d9b84a']], ARG: ['h', ['#7fa3c0', '#e8e2d2', '#7fa3c0']],
+  CHL: ['canton', ['#e8e2d2', '#a6493f', '#3f5f8a']], PER: ['v', ['#a6493f', '#e8e2d2', '#a6493f']],
+  EGY: ['disc', ['#a6493f', '#e8e2d2']], PER2: ['h', ['#4a7a52', '#e8e2d2', '#a6493f']],
+  QNG: ['disc', ['#d9b84a', '#3f5f8a']], KOR: ['disc', ['#e8e2d2', '#a6493f']],
+  ETH: ['h', ['#4a7a52', '#d9b84a', '#a6493f']], SUI: ['cross', ['#a6493f', '#e8e2d2']],
+  HAN: ['h', ['#a6493f', '#d9b84a']], BAV: ['h', ['#7fa3c0', '#e8e2d2']],
+  SAX: ['h', ['#e8e2d2', '#4a7a52']], WUR: ['h', ['#33302c', '#a6493f']],
+  BAD: ['h', ['#d9b84a', '#a6493f']], HES: ['h', ['#a6493f', '#e8e2d2']],
+};
+function flagHtml(id, w = 22) {
+  const h = Math.round(w * 2 / 3);
+  const f = FLAGS[id];
+  if (!f) return `<span class="flag-chip" style="background:${esc(nationColor(id))};width:${w}px;height:${h}px" aria-hidden="true"></span>`;
+  const [kind, cols] = f;
+  let inner = '';
+  if (kind === 'h' || kind === 'v') {
+    inner = cols.map((c, i) => kind === 'h'
+      ? `<rect x="0" y="${(h * i / cols.length).toFixed(1)}" width="${w}" height="${(h / cols.length + 0.5).toFixed(1)}" fill="${c}"/>`
+      : `<rect x="${(w * i / cols.length).toFixed(1)}" y="0" width="${(w / cols.length + 0.5).toFixed(1)}" height="${h}" fill="${c}"/>`).join('');
+  } else if (kind === 'disc') {
+    inner = `<rect width="${w}" height="${h}" fill="${cols[0]}"/><circle cx="${w / 2}" cy="${h / 2}" r="${h * 0.26}" fill="${cols[1]}"/>`;
+  } else if (kind === 'cross') {
+    inner = `<rect width="${w}" height="${h}" fill="${cols[0]}"/>
+      <rect x="${w * 0.32}" width="${w * 0.16}" height="${h}" fill="${cols[1]}"/>
+      <rect y="${h * 0.42}" width="${w}" height="${h * 0.16}" fill="${cols[1]}"/>
+      ${cols[2] ? `<rect x="${w * 0.36}" width="${w * 0.08}" height="${h}" fill="${cols[2]}"/><rect y="${h * 0.46}" width="${w}" height="${h * 0.08}" fill="${cols[2]}"/>` : ''}`;
+  } else { // canton
+    inner = `<rect width="${w}" height="${h}" fill="${cols[0]}"/>
+      <rect y="${h / 2}" width="${w}" height="${h / 2}" fill="${cols[1]}"/>
+      <rect width="${w * 0.45}" height="${h / 2}" fill="${cols[2] || cols[1]}"/>`;
+  }
+  return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${inner}<rect width="${w}" height="${h}" fill="none" stroke="rgba(59,42,20,.55)" stroke-width="1"/></svg>`;
+}
+
 /* ---------------- top bar & war banner ---------------- */
 let lastTopHtml = '';
 function renderTop() {
   const bar = $('#topbar'); if (!bar || !G.state) return;
-  const speedBtns = [1, 2, 3, 4, 5].map((n) =>
-    `<button type="button" class="btn${G.speed === n && !G.paused ? ' active' : ''}" data-action="speed" data-speed="${n}" title="Speed ${n}">${n}</button>`).join('');
+  const speedBtns = `<span class="speed-compact" role="group" aria-label="Game speed"
+      data-tip="Game speed ${G.speed} of 5${G.paused ? ' (paused)' : ''}. Tap the number to cycle, −/+ to step. Keys 1-5 and ,/. work too.">
+    <button type="button" class="btn speed-step" data-action="speed-step" data-dir="-1" aria-label="Slower">−</button>
+    <button type="button" class="btn speed-now${G.paused ? ' paused' : ' active'}" data-action="speed-cycle"
+      aria-label="Speed ${G.speed} of 5${G.paused ? ', paused' : ''}. Tap to cycle speed.">${G.paused ? '⏸' : '▶'} ${G.speed}</button>
+    <button type="button" class="btn speed-step" data-action="speed-step" data-dir="1" aria-label="Faster">+</button></span>`;
   const controls = (extra) => `
     <div class="top-controls">
       <button type="button" class="btn" data-action="toggle-pause" title="Pause / play (space)">${G.paused ? '▶ Play' : '⏸ Pause'}</button>
-      <span class="speed-group" role="group" aria-label="Game speed">${speedBtns}</span>
+      ${speedBtns}
       <button type="button" class="btn top-menu-btn" data-action="top-menu"
         aria-expanded="${G.topMenuOpen}" aria-label="More controls" title="More controls">☰</button>
       <span class="top-overflow-items">
@@ -1424,6 +1518,8 @@ function renderTop() {
       <button type="button" class="btn" data-action="restart">Restart</button>
       <button type="button" class="btn" data-action="ui-scale"
         title="Toggle panel text size">Text: ${G.uiComfortable ? 'Comfortable' : 'Compact'}</button>
+      <button type="button" class="btn" data-action="event-pacing"
+        title="How often event popups interrupt: calm / normal / lively">Events: ${esc(G.state.eventPacing || 'normal')}</button>
       <button type="button" class="btn" data-action="help">Help</button>
       </span>
     </div>`;
@@ -1452,17 +1548,17 @@ function renderTop() {
     const rank = isNum(st.rank) ? st.rank : (rankings().find((r) => r.id === player)?.rank ?? '—');
     const bal = st.weeklyBalance;
     html = `
-    <span class="flag-chip" style="background:${esc(nationColor(player))}" aria-hidden="true"></span>
+    ${flagHtml(player, 26)}
     <span class="top-nation">${esc(nationName(player))}</span>
     <span class="top-date">${esc(dateText())}${G.paused ? ' · ⏸ paused' : ''}</span>
     <div class="top-stats">
-      <span class="top-stat" title="Treasury">£ <b>${fmt(st.treasury)}k</b>
+      <span class="top-stat" tabindex="0" data-tip="Treasury — cash in £k, with weekly balance. Taxes and tariffs fill it; wages, construction and upkeep drain it.">${icon('treasury')} <b>${fmt(st.treasury)}k</b>
         <span class="${bal < 0 ? 'neg' : 'pos'}">(${fmtSigned(bal, 1)}/wk)</span></span>
-      <span class="top-stat" title="Gross domestic product">GDP <b>£${fmt(st.gdp)}k</b></span>
-      <span class="top-stat" title="Prestige and rank">Prestige <b>${fmt(st.prestige)}</b> (#${rank})</span>
-      <span class="top-stat hide-narrow" title="Population">Pop <b>${fmt(st.pop)}k</b></span>
-      <span class="top-stat hide-narrow" title="Radicals">Radicals <b>${fmt(pct(st.radicals))}%</b></span>
-      <span class="top-stat hide-narrow" title="Literacy">Literacy <b>${fmt(pct(st.literacy))}%</b></span>
+      <span class="top-stat" tabindex="0" data-tip="GDP — total value your economy produces; the base your taxes draw on. Grows with population, factories and market access.">GDP <b>£${fmt(st.gdp)}k</b></span>
+      <span class="top-stat" tabindex="0" data-tip="Prestige and world rank. Top eight are Great Powers. Prestige comes from industry, military might, colonies and won wars.">Prestige <b>${fmt(st.prestige)}</b> (#${rank})</span>
+      <span class="top-stat hide-narrow" tabindex="0" data-tip="Population in thousands. More people = more workers, soldiers and taxpayers.">Pop <b>${fmt(st.pop)}k</b></span>
+      <span class="top-stat hide-narrow" tabindex="0" data-tip="Radicals — share of pops who want change by force. High radicals mean movements and revolutions.">${icon('radicals')} Radicals <b>${fmt(pct(st.radicals))}%</b></span>
+      <span class="top-stat hide-narrow" tabindex="0" data-tip="Literacy — drives research speed and skilled jobs. Schools raise it slowly.">${icon('literacy')} Literacy <b>${fmt(pct(st.literacy))}%</b></span>
     </div>
     ${controls('<button type="button" class="btn" data-action="release-control" title="Release control and watch as observer (all nations AI)">👁 Observer</button>')}`;
   }
@@ -1593,10 +1689,16 @@ function buildMap() {
       style="font-size:calc(${size}px * var(--invk))">${esc(name)}</text>`).join('');
   svg.innerHTML = `<defs>
     <linearGradient id="oceanGrad" x1="0" y1="0" x2="0.7" y2="1">
-      <stop offset="0" stop-color="#b7ccd2"></stop>
-      <stop offset="0.55" stop-color="#9fbec9"></stop>
-      <stop offset="1" stop-color="#8fb0bf"></stop>
+      <stop offset="0" stop-color="#aec9d4"></stop>
+      <stop offset="0.45" stop-color="#93b8c7"></stop>
+      <stop offset="0.8" stop-color="#7ea6ba"></stop>
+      <stop offset="1" stop-color="#729db2"></stop>
     </linearGradient>
+    <radialGradient id="oceanGlow" cx="0.5" cy="0.42" r="0.85">
+      <stop offset="0" stop-color="rgba(255,252,238,.20)"></stop>
+      <stop offset="0.7" stop-color="rgba(255,252,238,0)"></stop>
+      <stop offset="1" stop-color="rgba(38,66,84,.18)"></stop>
+    </radialGradient>
     <pattern id="occupationStripes" width="0.62" height="0.62" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="0.62" height="0.62" fill="rgba(255,246,221,0)"></rect>
       <rect width="0.3" height="0.62" fill="rgba(43,33,24,.45)"></rect>
@@ -1626,7 +1728,9 @@ function buildMap() {
     <path class="nation-borders-halo" id="nationBordersHalo" d=""></path>
     <path class="nation-borders" id="nationBorders" d=""></path>
     <path class="selected-border" id="selectedBorder" d=""></path>
+    <path class="coast-shelf" d="${MAPGEO.LAND_PATH}"></path>
     <path class="coastline" d="${MAPGEO.LAND_PATH}"></path>
+    <rect class="ocean-glow" x="-500" y="-350" width="2800" height="1600" fill="url(#oceanGlow)" pointer-events="none"></rect>
     <g id="nationLabels"></g>
     <g id="geoLabels">${geoLabelHtml(MAPGEO.SEA_LABELS, 'sea-label')}${geoLabelHtml(MAPGEO.REGION_LABELS, 'region-label')}${geoLabelHtml(MAPGEO.RANGE_LABELS, 'range-label')}${geoLabelHtml(MAPGEO.RIVER_LABELS, 'river-label')}</g>
     <g id="provLabels">${labelHtml}</g>
@@ -1726,13 +1830,13 @@ function rebuildNationLayer(provs) {
       CAN: 'BRITISH N. AMERICA', TEX: 'TEXAS', JPN: 'JAPAN', SOK: 'SOKOTO', PRI: 'PRINCELY STATES',
       SAR: 'SARDINIA', GBR: 'UNITED KINGDOM', QIN: 'QING CHINA', OTT: 'OTTOMAN EMPIRE' };
     const name = SHORT_NATION_NAMES[id] || nationName(id).toUpperCase();
-    const size = clamp(8.5 + Math.sqrt(area) * 0.27, 10.5, 23) * clamp(13 / name.length, 0.6, 1);
+    const size = clamp(9.5 + Math.sqrt(area) * 0.3, 11, 25) * clamp(13 / name.length, 0.62, 1);
     html += `<text class="nation-label" data-nation-label="${esc(id)}" x="${x}" y="${y}"
       transform="rotate(${angle} ${x} ${y})"
       style="font-size:calc(${size.toFixed(1)}px * var(--invk))">${esc(name)}</text>`;
     records.push({
       x, y, dyPx: 0, text: name, kind: 'nation', fontPx: size,
-      minK: 0, maxK: area > 9000 ? 2.4 : 4.4,
+      minK: 0, maxK: area > 9000 ? 3.2 : 6.5,
       priority: 760 + Math.min(80, Math.sqrt(area) / 2), widthFactor: 1.02, angle,
     });
   }
@@ -2279,8 +2383,9 @@ function renderBattleCard() {
   const names = (list) => [...new Set(list.map((a) => nationName(a.nation)))].join(', ') || '—';
   card.hidden = false;
   const html = `<h3>⚔ Battle of ${esc(p.name)}</h3>
-    <div><b>Attackers:</b> ${esc(names(att))} — ${brig(att)} brigades, org ${fmt(b.attOrg)}, casualties ${fmt(b.attCasualties)}</div>
-    <div><b>Defenders:</b> ${esc(names(def))} — ${brig(def)} brigades, org ${fmt(b.defOrg)}, casualties ${fmt(b.defCasualties)}</div>
+    <div><b>Attacker</b> (moved into ${esc(p.name)}): ${esc(names(att))} — ${brig(att)} brigades, org ${fmt(b.attOrg)}, casualties ${fmt(b.attCasualties)}</div>
+    <div><b>Defender</b> (holding ${esc(p.name)}): ${esc(names(def))} — ${brig(def)} brigades, org ${fmt(b.defOrg)}, casualties ${fmt(b.defCasualties)}</div>
+    <div class="muted">Victoria 2 rules: stacks fight in the province; the side holding it defends (terrain, forts, entrenchment), the side that marched in attacks.</div>
     ${(b.modifiers || []).length ? `<div class="muted">Modifiers: ${b.modifiers.map(esc).join(' · ')}</div>` : ''}
     ${battleFlavorHtml(b, p)}
     <div class="btn-row">
@@ -2331,8 +2436,8 @@ function battleReportHtml(b) {
     ${geo ? `<div class="muted">${esc(geo)}${isNum(width) ? ` · combat width ${fmt(width)} brigades in the front line, the rest wait in reserve` : ''}</div>` : ''}
     ${battleFlavorHtml(b, p)}
     <div class="play-sides">
-      ${sideHtml('Attackers', att, b.attOrg, b.attCasualties)}
-      ${sideHtml('Defenders', def, b.defOrg, b.defCasualties)}
+      ${sideHtml(`Attacker — moved into ${p.name}`, att, b.attOrg, b.attCasualties)}
+      ${sideHtml(`Defender — holding ${p.name}`, def, b.defOrg, b.defCasualties)}
     </div>
     ${(b.modifiers || []).length ? `<div class="panel-section"><h3>Why it is going this way</h3>
       <ul class="modifier-list">${b.modifiers.map((m) => `<li><b>${esc(m)}</b>${explainModifier(m) ? ` — ${esc(explainModifier(m))}` : ''}</li>`).join('')}</ul></div>`
@@ -2419,7 +2524,8 @@ function barRow(label, valuePct, display, cls = '') {
     <span>${esc(display)}</span></div>`;
 }
 function panelShell(title, sub, body) {
-  return `${inspectBar()}<h2 class="panel-title">${esc(title)}</h2>${sub ? `<div class="panel-sub">${sub}</div>` : ''}${body}`;
+  const hint = panelHintHtml(G.activeTab || G.tab);
+  return `${inspectBar()}<h2 class="panel-title">${esc(title)}</h2>${sub ? `<div class="panel-sub">${sub}</div>` : ''}${hint}${body}`;
 }
 function renderPanel(force = false) {
   const content = $('#panelContent'); if (!content || !G.state) return;
@@ -2430,6 +2536,11 @@ function renderPanel(force = false) {
   $$('#panelTabs [data-tab]').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === G.activeTab);
     b.setAttribute('aria-selected', String(b.dataset.tab === G.activeTab));
+    if (b.dataset.tab === 'politics' && !isObserver()) {
+      let avail = 0;
+      try { avail = (ev().availableDecisions(G.state, G.state.player) || []).filter((d) => d.ok).length; } catch {}
+      b.innerHTML = `Politics${avail ? ` <span class="tab-badge" data-tip="${avail} decision(s) available now">${avail}</span>` : ''}`;
+    }
   });
   const renderers = {
     province: provincePanel, outliner: outlinerPanel, economy: economyPanel, construction: constructionPanel,
@@ -2483,7 +2594,9 @@ function provincePanel() {
       ? `<select data-bind="pm" data-province="${esc(id)}" data-building="${esc(bid)}" aria-label="Production method">
           ${pms.map((pm) => `<option value="${esc(pm.id)}" ${String(b.pm) === String(pm.id) ? 'selected' : ''}>${esc(pm.name || pm.id)}</option>`).join('')}
         </select>` : esc(pms.find((pm) => String(pm.id) === String(b.pm))?.name || b.pm || '—');
-    return `<tr><td><b>${esc(def.name || titleCase(bid))}</b><br><span class="muted">level ${fmt(b.level)}</span></td>
+    const own = sim().ownershipShares ? sim().ownershipShares(G.state, nationState(p.owner)) : null;
+    const under = (nationState(p.owner).constructionQueue || []).filter((q) => q.province === id && q.building === bid);
+    return `<tr><td><b>${icon('build', 12)} ${esc(def.name || titleCase(bid))}</b><br><span class="level-pips" aria-label="level ${fmt(b.level)}">${'●'.repeat(Math.min(8, b.level || 0))}${'○'.repeat(Math.max(0, Math.min(8, 8 - (b.level || 0))))}</span> <span class="muted">level ${fmt(b.level)} in ${esc(p.name)}${own ? ` · ownership state/cap/aris ${fmt(own.state*100)}/${fmt(own.capitalist*100)}/${fmt(own.aristocrat*100)}%` : ''}${under.length ? ` · +1 under construction (${under[0].private ? esc(under[0].investor || 'private') : 'government'})` : ''}</span></td>
       <td>${pmSelect}</td><td class="num">${fmt(b.employment)}k</td>
       <td class="num ${isNum(b.profit) && b.profit < 0 ? 'neg' : 'pos'}">${fmtSigned(b.profit, 1)}</td></tr>`;
   }).join('');
@@ -2534,6 +2647,10 @@ function provincePanel() {
     ${isObserver() ? `<div class="muted">${OBSERVER_MSG}.</div>` : ''}
   </div>` : '';
 
+  const buildingsSection = `<div class="panel-section buildings-section"><h3>${icon('build')} Buildings in ${esc(p.name)} (${buildings.length})</h3>
+      ${buildings.length ? `<table class="data"><thead><tr><th>Building</th><th>Method</th><th class="num">Jobs</th><th class="num">Profit/wk</th></tr></thead>
+        <tbody>${buildingRows}</tbody></table>` : '<p class="empty-note">No buildings yet. Farmers work the land as they always have — build below, or wait for private investors.</p>'}
+    </div>`;
   return panelShell(p.name,
     `${unc ? 'Uncolonized' : esc(nationName(p.owner))}${p.controller !== p.owner && !unc ? ` · occupied by ${esc(nationName(p.controller))}` : ''}${p.state ? ` · state of ${esc(p.state)}` : ''}`,
     `
@@ -2543,6 +2660,7 @@ function provincePanel() {
       <div class="muted">Attacker casualties ${fmt(battle.attCasualties)} · defender ${fmt(battle.defCasualties)}
       ${(battle.modifiers || []).length ? `<br>Modifiers: ${battle.modifiers.map(esc).join(' · ')}` : ''}</div>
       ${battleFlavorHtml(battle, p)}</div>` : ''}
+    ${buildingsSection}
     ${p.history ? `<div class="history-note"><span class="hist-head">${romanian ? '📜 History & geography' : '📜 Note'}</span>${esc(p.history)}</div>` : ''}
     ${(() => { const extra = flavorStr('PROVINCE_FLAVOR_EXTRA', id);
       return extra && !(p.history && p.history.includes(extra.slice(0, 60)))
@@ -2584,10 +2702,6 @@ function provincePanel() {
     ${resources.length ? `<div class="panel-section"><h3>Resources (RGO potential)</h3>
       <div class="legend-list">${resources.map(([k, v]) =>
         `<span>${esc(getOf(data().GOODS, k)?.name || titleCase(k))}: <b>${fmt(v, 1)}</b></span>`).join('')}</div></div>` : ''}
-    <div class="panel-section"><h3>Buildings</h3>
-      ${buildings.length ? `<table class="data"><thead><tr><th>Building</th><th>Method</th><th class="num">Jobs</th><th class="num">Profit/wk</th></tr></thead>
-        <tbody>${buildingRows}</tbody></table>` : '<p class="empty-note">No buildings yet. Farmers work the land as they always have.</p>'}
-    </div>
     ${buildMenu}${recruitMenu}
     ${armiesHere.length ? `<div class="panel-section"><h3>Armies here</h3>
       ${armiesHere.map((a) => `<div class="card${String(G.selectedArmy) === String(a.id) ? ' selected-card' : ''}">
@@ -2646,6 +2760,73 @@ function sparkline(values) {
     <polyline points="${pts}" fill="none" stroke="#a87c2a" stroke-width="2"></polyline></svg>
     <div class="muted">GDP £${fmt(values[0])}k → £${fmt(values[values.length - 1])}k</div>`;
 }
+
+function budgetHtml(player, n, s) {
+  const b = n._budget;
+  if (!b) return `<div class="panel-section"><h3>Budget</h3><p class="empty-note">The first weekly settlement fills in the full breakdown.</p></div>`;
+  const row = (label, val, tip, bold = false) => `<tr data-tip="${esc(tip)}"><td>${bold ? `<b>${label}</b>` : label}</td>
+    <td class="num ${val < 0 ? 'neg' : 'pos'}">${fmtSigned(val, 1)}</td></tr>`;
+  const runway = b.balance < 0
+    ? `At this balance the debt limit (£${fmt(n.debtLimit || 900)}k) is about ${fmt(Math.max(0, (s.treasury + (n.debtLimit || 900)) / Math.max(0.1, -b.balance) / 4.3))} months away.`
+    : 'The treasury is growing at the current balance.';
+  return `<div class="panel-section"><h3>${icon('balance')} Budget — weekly £k</h3>
+    <table class="data budget-table"><tbody>
+    ${row('Taxes', b.taxIncome, `Income/land taxes at ${fmt(pct(n.taxRate))}% on a base of £${fmt(b.taxBase, 1)}k/wk. Raise the rate and this line grows — pops get poorer and angrier.`)}
+    ${row('Tariffs', b.tariffs, `Customs duties at ${fmt(pct(n.tariffRate))}% on imports. Higher tariffs protect home industry, raise consumer prices, and can shrink trade.`)}
+    ${row('State dividends', b.dividends, 'The state share of building profits, set by your economic law. The private share feeds the investment pool instead.')}
+    ${row('Trade balance', b.tradeNet, 'Net merchant/trade-route earnings.')}
+    ${b.canalTolls ? row('Canal tolls', b.canalTolls, 'Suez/Panama tolls.') : ''}
+    ${row('Government & wages', -(b.govCost - b.upkeep - b.adminCost - b.maintenance), 'Bureaucrats, clergy, teachers and state services, scaled by government spending.')}
+    ${row('Military upkeep', -b.upkeep, 'Brigade and fleet wages and goods. Mobilisation multiplies this.')}
+    ${row('Administration', -b.adminCost, 'Governing provinces and people; unincorporated land costs extra.')}
+    ${row('Maintenance', -b.maintenance, 'Keeping the built stock standing.')}
+    ${b.tribute ? row('Tribute to suzerain', -b.tribute, 'Paid to your overlord until independence.') : ''}
+    ${b.interest ? row('Debt interest', -b.interest, 'Interest on a negative treasury. Default looms at the debt limit.') : ''}
+    ${row('Weekly balance', b.balance, 'Treasury change per week.', true)}
+    </tbody></table>
+    <p class="muted">Treasury £${fmt(s.treasury)}k. ${esc(runway)}</p></div>`;
+}
+function investmentPoolHtml(player, n) {
+  const rules = sim().privateConstructionRules ? sim().privateConstructionRules(n) : null;
+  const own = sim().ownershipShares ? sim().ownershipShares(G.state, n) : null;
+  const queue = (n.constructionQueue || []).filter((q) => q.private);
+  return `<div class="panel-section"><h3>${icon('pool')} Investment pool — capitalists build too</h3>
+    ${summaryStrip(player, [
+      statChip('Pool', `£${fmt(n.investmentPool || 0)}k`, 'pool'),
+      statChip('Inflow', `£${fmt(n.poolInflow || 0, 1)}/wk`, 'Share of capitalist/aristocrat/co-op dividends reinvested. Never touches the treasury.'),
+      statChip('Private projects', fmt(queue.length), 'Under construction by private investors right now; see the Build panel private queue.'),
+      statChip('Invested (total)', `£${fmt(n.privateInvestedTotal || 0)}k`, 'All private construction paid from the pool this game.'),
+    ])}
+    <p class="muted">${rules ? esc(rules.label) + '. ' : ''}
+    ${own ? `Ownership of building profits: state ${fmt(own.state * 100)}%, capitalists ${fmt(own.capitalist * 100)}%, aristocrats ${fmt(own.aristocrat * 100)}%${own.coop ? `, co-ops ${fmt(own.coop * 100)}%` : ''} (economic law).` : ''}
+    Investors queue profitable buildings themselves — shortages, resources and labour decide where.
+    You steer them indirectly: laws set their share, tariffs and prices set their incentives.</p>
+    ${(n.privateProjects || []).length ? `<div class="muted">Recently opened by private money: ${n.privateProjects.slice(-4).reverse()
+      .map((pr) => `${esc(getOf(data().BUILDINGS, pr.building)?.name || pr.building)} in ${esc(prov(pr.province).name)}`).join(' · ')}</div>` : ''}
+  </div>`;
+}
+function marketBenefitsHtml(player, leaderId, market, worldMarket) {
+  const rows = market.map(([gid, m]) => {
+    const world = worldMarket[gid];
+    const def = getOf(data().GOODS, gid) || {};
+    return { gid, name: def.name || titleCase(gid), m,
+      ratio: isNum(m.price) && isNum(world?.price) && world.price > 0 ? m.price / world.price : null };
+  }).filter((r) => r.ratio !== null);
+  const cheaper = rows.filter((r) => r.ratio < 0.9).sort((a, b) => a.ratio - b.ratio).slice(0, 3);
+  const dearer = rows.filter((r) => r.ratio > 1.15).sort((a, b) => b.ratio - a.ratio).slice(0, 3);
+  const imports = rows.filter((r) => (r.m.imports || 0) > 0.05).sort((a, b) => b.m.imports - a.m.imports).slice(0, 3);
+  const exports_ = rows.filter((r) => (r.m.exports || 0) > 0.05).sort((a, b) => b.m.exports - a.m.exports).slice(0, 3);
+  const list = (arr, f) => arr.map(f).join(', ');
+  return `<div class="card market-benefits"><h4>${icon('market')} What this market does for you</h4>
+    <div class="muted">
+    ${cheaper.length ? `Cheaper here than the world: ${list(cheaper, (r) => `<b>${esc(r.name)}</b> ${fmt((1 - r.ratio) * 100)}% below world`)}. ` : ''}
+    ${dearer.length ? `Dear here (shortage — build or import): ${list(dearer, (r) => `<b>${esc(r.name)}</b> ${fmt((r.ratio - 1) * 100)}% above world`)}. ` : ''}
+    ${imports.length ? `Top imports: ${list(imports, (r) => `${esc(r.name)} ${fmt(r.m.imports, 1)}/wk`)}. ` : ''}
+    ${exports_.length ? `Top exports: ${list(exports_, (r) => `${esc(r.name)} ${fmt(r.m.exports, 1)}/wk`)}. ` : ''}
+    ${leaderId !== player ? `Inside ${esc(nationName(leaderId))}'s market your grain and wine reach imperial buyers and tools/iron arrive without a merchant marine of your own; leaving would raise import prices and cut export income until your own market deepens.` : 'As market leader, members buy your goods and your tariffs skim their trade.'}
+    </div></div>`;
+}
+
 function economyPanel() {
   const player = focusNation();
   const n = nationState(player); const s = stats(player);
@@ -2707,16 +2888,28 @@ function economyPanel() {
   if (!G.tradeForm.good && goods.length) G.tradeForm.good = goods[0][0];
   if (!G.tradeForm.partner && partners.length) G.tradeForm.partner = partners[0][0];
   return panelShell('Economy', `${esc(nationName(player))} · treasury £${fmt(s.treasury)}k · balance ${fmtSigned(s.weeklyBalance, 1)}/wk`,
+    summaryStrip(player, [
+      statChip('GDP', `£${fmt(s.gdp)}k`, 'gdp', trendArrow(player, 'gdp')),
+      statChip('Treasury', `£${fmt(s.treasury)}k`, 'treasury', trendArrow(player, 'treasury')),
+      statChip('Balance', `${fmtSigned(s.weeklyBalance, 1)}/wk`, 'balance'),
+      statChip('SoL', fmt(s.sol, 1), 'sol', trendArrow(player, 'sol')),
+      statChip('Pop', `${fmt(s.pop)}k`, 'pop', trendArrow(player, 'pop')),
+    ]) +
     `
     <div class="panel-section"><h3>GDP</h3>${sparkline(G.gdpHistory)}</div>
     ${worldSystemsSection(player, { detailed: true })}
-    <div class="panel-section"><h3>Budget</h3>
+    ${budgetHtml(player, n, s)}
+    <div class="panel-section"><h3>Budget controls</h3>
       ${slider('Tax rate', 'tax', n.taxRate)}
       ${slider('Tariffs', 'tariff', n.tariffRate)}
       ${slider('Government spending', 'gov-spending', n.govSpending)}
-      <p class="muted">Taxes fund the state but anger pops; tariffs protect industry and raise prices;
-      spending pays bureaucrats, clergy and soldiers.</p>
+      <div id="budgetPreview" class="budget-preview muted">Drag a slider: the projected weekly revenue and balance appear here before you let go.</div>
+      <p class="muted">Taxes fund the state but anger pops (SoL falls, radicals rise);
+      tariffs protect industry and raise consumer prices; spending pays bureaucrats,
+      clergy and soldiers. Free trade lowers prices and grows trade; protectionism
+      shelters home industry at consumers' expense.</p>
     </div>
+    ${investmentPoolHtml(player, n)}
     <div class="panel-section"><h3>Trade routes</h3>
       ${routes.length ? routes.map((r, i) => `<div class="card">
         <b>${r.importing ? 'Import' : 'Export'} ${esc(getOf(data().GOODS, r.good)?.name || titleCase(r.good))}</b>
@@ -2757,6 +2950,7 @@ function economyPanel() {
       Members: ${marketMembers.map((id) => esc(nationName(id))).join(' · ')}.
       ${isNum(localMarket?.openness) ? `Openness ${fmt(localMarket.openness * 100)}% — tariffs, coastline and blockade decide how far local prices can stray from the world average.` : ''}
       Prices below are local, beside the world average; supply/demand are this market's.</p>
+      ${marketBenefitsHtml(player, leaderId, market, worldMarket)}
       ${rows ? `<table class="data"><thead><tr><th>Good</th><th class="num">Local price</th><th class="num">Supply</th><th class="num">Demand</th></tr></thead>
       <tbody>${rows}</tbody></table>` : '<p class="empty-note">Market data appears after the first week settles.</p>'}
     </div>`);
@@ -2770,19 +2964,41 @@ function constructionPanel() {
   const targetId = (G.selectedProvince && prov(G.selectedProvince).owner === player)
     ? G.selectedProvince : (n.capital || nationDef(player).capital);
   const target = targetId ? prov(targetId) : null;
-  return panelShell('Construction', target ? `Building in ${esc(target.name)} (select another ${isObserver() ? 'of its' : 'of your'} provinces to change)` : '',
-    `
-    <div class="panel-section"><h3>Queue (${queue.length})</h3>
-      ${queue.length ? queue.map((q, i) => {
-        const def = getOf(data().BUILDINGS, q.building) || {};
-        const progressPct = isNum(q.cost) && q.cost > 0 && isNum(q.progress)
-          ? clamp(q.progress / q.cost * 100, 0, 100) : pct(q.progress);
-        return `<div class="card"><h4>${esc(def.name || titleCase(q.building))} <span class="muted">in ${esc(prov(q.province).name)}</span></h4>
-          <div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
-          <div class="muted">${fmt(progressPct)}% · cost £${fmt(q.cost)}k</div>
-          <div class="btn-row"><button type="button" class="btn btn-small" data-action="cancel-construction" data-index="${i}"${obsAttr()}>Cancel</button></div>
-        </div>`;
-      }).join('') : '<p class="empty-note">Nothing under construction. Idle cranes build no industry.</p>'}
+  const govQ = queue.map((q, i) => [q, i]).filter(([q]) => !q.private);
+  const privQ = queue.map((q, i) => [q, i]).filter(([q]) => q.private);
+  const rules = sim().privateConstructionRules ? sim().privateConstructionRules(n) : null;
+  const queueCard = ([q, i]) => {
+    const def = getOf(data().BUILDINGS, q.building) || {};
+    const progressPct = isNum(q.cost) && q.cost > 0 && isNum(q.progress)
+      ? clamp(q.progress / q.cost * 100, 0, 100) : pct(q.progress);
+    return `<div class="card${q.private ? ' private-card' : ''}"><h4>${icon('build')} ${esc(def.name || titleCase(q.building))}
+      <button type="button" class="nation-row-btn" data-action="goto-province" data-province="${esc(q.province)}">in ${esc(prov(q.province).name)}${prov(q.province).state ? `, ${esc(prov(q.province).state)}` : ''}</button></h4>
+      <div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
+      <div class="muted">${fmt(progressPct)}% · £${fmt(q.cost)}k ${q.private ? `from the investment pool · ${esc(q.investor || 'private investors')}` : 'from the treasury'}
+      ${q.reason ? `<br><span data-tip="Investors pick projects by shortage prices, input costs, resources and labour.">${esc(q.reason)}</span>` : ''}</div>
+      <div class="btn-row"><button type="button" class="btn btn-small" data-action="cancel-construction" data-index="${i}"${obsAttr()}>Cancel</button></div>
+    </div>`;
+  };
+  return panelShell('Construction', target ? `Building in ${esc(target.name)} (tap another province on the map to change)` : '',
+    summaryStrip(player, [
+      statChip('Gov queue', fmt(govQ.length), 'Government construction, paid from the treasury.'),
+      statChip('Private queue', fmt(privQ.length), 'Capitalist/aristocrat projects, paid from the investment pool. They build on their own — watch them in the Economy panel.'),
+      statChip('Investment pool', `£${fmt(n.investmentPool || 0)}k`, 'pool'),
+      statChip('Pool inflow', `£${fmt(n.poolInflow || 0, 1)}/wk`, 'Dividends reinvested by owners each week. Laissez-faire raises both the contribution and the private share of construction capacity.'),
+    ]) +
+    `<p class="muted panel-intro">Buildings sit in a <b>province</b>: its pops staff them, its resources
+    feed them, its market access sells the output. States group provinces for administration.
+    ${rules ? esc(rules.label) + '.' : ''}</p>
+    <div class="panel-section"><h3>Government queue (${govQ.length})</h3>
+      ${govQ.length ? govQ.map(queueCard).join('') : '<p class="empty-note">Nothing under construction. Idle cranes build no industry.</p>'}
+    </div>
+    <div class="panel-section"><h3>Private queue (${privQ.length}) — capitalists build on their own</h3>
+      ${privQ.length ? privQ.map(queueCard).join('')
+        : `<p class="empty-note">No private projects yet. Owners reinvest dividends into the pool
+           (£${fmt(n.investmentPool || 0)}k, +£${fmt(n.poolInflow || 0, 1)}/wk); when it can fund a
+           profitable building, they queue it here themselves.</p>`}
+      ${(n.privateProjects || []).length ? `<div class="muted">Recently opened: ${n.privateProjects.slice(-4).reverse()
+        .map((pr) => `${esc(getOf(data().BUILDINGS, pr.building)?.name || pr.building)} in ${esc(prov(pr.province).name)} (${esc(pr.investor)})`).join(' · ')}</div>` : ''}
     </div>
     ${target ? `<div class="panel-section"><h3>Build in ${esc(target.name)}</h3>
       ${entriesOf(data().BUILDINGS).map(([bid, def]) => {
@@ -2790,12 +3006,227 @@ function constructionPanel() {
         const existing = target.buildings?.[bid]?.level || 0;
         const inputs = Object.entries(def.inputs || {}).map(([g, v]) => `${titleCase(g)} ${v}`).join(', ');
         const outputs = Object.entries(def.outputs || {}).map(([g, v]) => `${titleCase(g)} ${v}`).join(', ');
-        return `<div class="card"><h4>${esc(def.name || titleCase(bid))}${existing ? ` <span class="muted">(level ${existing})</span>` : ''}</h4>
-          <div class="muted">${inputs ? `In: ${esc(inputs)} · ` : ''}${outputs ? `Out: ${esc(outputs)} · ` : ''}cost £${fmt(def.constructionCost)}k${locked ? ` · requires ${esc(getOf(data().TECHS, def.tech)?.name || def.tech)}` : ''}</div>
+        const suit = sim().investorScore ? sim().investorScore(G.state, n, target, bid) : null;
+        const realCost = sim().constructionCostFor ? sim().constructionCostFor(G.state, player, target.id, bid) : def.constructionCost;
+        return `<div class="card"><h4>${icon('build')} ${esc(def.name || titleCase(bid))}${existing ? ` <span class="muted">(level ${existing} here)</span>` : ''}</h4>
+          <div class="muted">${inputs ? `In: ${esc(inputs)} · ` : ''}${outputs ? `Out: ${esc(outputs)} · ` : ''}cost £${fmt(realCost)}k in ${esc(target.name)}${locked ? ` · requires ${esc(getOf(data().TECHS, def.tech)?.name || def.tech)}` : ''}
+          ${suit ? `<br><span data-tip="How private investors rate this spot: shortage prices, input costs, resources, labour, market access.">${esc(suit.reason)}</span>` : ''}</div>
           <div class="btn-row"><button type="button" class="btn btn-small" data-action="build" data-province="${esc(target.id)}"
-            data-building="${esc(bid)}" ${locked ? 'disabled title="Technology required"' : obsAttr()}>Queue construction</button></div></div>`;
+            data-building="${esc(bid)}" ${locked ? 'disabled data-tip="Technology required first"' : obsAttr()}>Build in ${esc(target.name)} (£${fmt(realCost)}k)</button></div></div>`;
       }).join('')}
-    </div>` : ''}`);
+    </div>` : ''}
+    ${nationBuildingsHtml(player)}`);
+}
+function nationBuildingsHtml(player) {
+  const rows = [];
+  for (const p of allProvinces().filter((x) => x.owner === player)) {
+    for (const [bid, b] of Object.entries(p.buildings || {})) {
+      if (!b.level) continue;
+      rows.push({ p, bid, b, def: getOf(data().BUILDINGS, bid) || {} });
+    }
+  }
+  rows.sort((a, b) => (b.b.level - a.b.level) || ((b.b.profit || 0) - (a.b.profit || 0)));
+  if (!rows.length) return '';
+  return `<div class="panel-section"><h3>${icon('build')} All your buildings (${rows.length}) — where are my mills?</h3>
+    <table class="data"><thead><tr><th>Building</th><th>Province</th><th class="num">Level</th><th class="num">Profit/wk</th></tr></thead>
+    <tbody>${rows.slice(0, 60).map(({ p, bid, b, def }) => `<tr>
+      <td><b>${esc(def.name || titleCase(bid))}</b></td>
+      <td><button type="button" class="nation-row-btn" data-action="goto-province" data-province="${esc(p.id)}">${esc(p.name)}${p.state ? `, ${esc(p.state)}` : ''}</button></td>
+      <td class="num">${fmt(b.level)}</td>
+      <td class="num ${(b.profit || 0) < 0 ? 'neg' : 'pos'}">${fmtSigned(b.profit, 1)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+
+/* ---------------- legibility: summary strips, scorecard, tooltips ----------------
+   Round 4 (Ian: "it is hard to know how I am doing... tooltips should be
+   plenty"). Every panel opens with its key numbers; every stat chip
+   carries a data-tip explanation shown on hover (laptop) or tap (phone). */
+function statSnap(player) {
+  const st = stats(player); const n = nationState(player);
+  return { day: G.state.day, gdp: st.gdp, treasury: st.treasury, pop: st.pop,
+    prestige: st.prestige, radicals: pct(st.radicals), literacy: pct(st.literacy),
+    sol: st.sol, brigades: st.brigades };
+}
+function trendArrow(player, key, invert = false) {
+  const hist = G.statHistory[player] || [];
+  const past = [...hist].reverse().find((h) => G.state.day - h.day >= 300);
+  if (!past) return '';
+  const now = statSnap(player)[key]; const diff = now - past[key];
+  if (!isNum(diff) || Math.abs(diff) < 0.05) return ' <span class="trend flat" title="vs a year ago">→</span>';
+  const good = invert ? diff < 0 : diff > 0;
+  return ` <span class="trend ${good ? 'pos' : 'neg'}" title="vs a year ago (${diff > 0 ? '+' : ''}${fmt(diff, 1)})">${diff > 0 ? '▲' : '▼'}</span>`;
+}
+function recordStatHistory() {
+  if (!G.state || G.state.day - G.lastStatSnapDay < 30) return;
+  G.lastStatSnapDay = G.state.day;
+  const player = focusNation(); if (!player) return;
+  (G.statHistory[player] ||= []).push(statSnap(player));
+  if (G.statHistory[player].length > 40) G.statHistory[player].shift();
+}
+const TIPS = {
+  treasury: 'Treasury — cash in £k. Taxes, tariffs and dividends fill it; wages, construction, upkeep and interest drain it. Negative means debt and default risk.',
+  gdp: 'GDP — total value your economy produces. It grows with population, factories, railways and market access; it is the base your taxes draw on.',
+  prestige: 'Prestige — international standing from industry, military might, colonies and won wars. Top eight nations are Great Powers.',
+  pop: 'Population in thousands, across all your provinces. More people = more workers, soldiers and taxpayers.',
+  radicals: 'Radicals — share of pops who want the system changed by force. High radicals mean movements, strikes and revolutions. Lower standard of living, discrimination and repression raise it.',
+  literacy: 'Literacy — share who can read. Drives research speed and qualification for clerk/engineer/officer jobs. Schools raise it slowly.',
+  sol: 'Standard of living — how well pops meet their needs (food, clothes, furniture, luxuries). Higher SoL = loyalists and growth; falling SoL = radicals.',
+  balance: 'Weekly balance — treasury change per week at current taxes and spending. Watch the sign, not just the treasury.',
+  legitimacy: 'Legitimacy — how accepted your government is. Low legitimacy stalls law enactment and feeds movements.',
+  infamy: 'Infamy — how threatening you look. Unjustified wars and annexations raise it; past 25 the Great Powers may contain you by force.',
+  brigades: 'Brigades — 3,000-man regiments drawn from soldier pops. Casualties kill real pops and drain your workforce.',
+  org: 'Organisation — how long an army can fight before routing. Recovers when supplied and stationary; collapses in battle.',
+  relations: 'Relations run −200 (hostile) to +200 (allied in spirit). Diplomatic focus raises them +2/month; gifts +15 at once; pacts and shared enemies help.',
+  focus: 'Diplomatic focus — your envoys court one nation at a time: relations +2/month up to +100, costing £2k/month. Switching is free but the new mission needs a month to set up.',
+};
+function statChip(label, value, tipKey, extra = '') {
+  const tip = TIPS[tipKey] || tipKey || '';
+  return `<span class="stat-chip" tabindex="0" data-tip="${esc(tip)}"><span class="stat-label">${esc(label)}</span> <b>${value}</b>${extra}</span>`;
+}
+function summaryStrip(player, items) {
+  return `<div class="summary-strip" role="group" aria-label="Summary">${items.join('')}</div>`;
+}
+function scorecardHtml(player) {
+  const st = stats(player); const n = nationState(player);
+  const rank = rankings().find((r) => r.id === player)?.rank ?? '—';
+  const tier = rank <= 8 ? 'Great Power' : rank <= 16 ? 'Major power' : 'Minor power';
+  const bal = st.weeklyBalance;
+  const verdict = [
+    bal < -2 ? 'treasury bleeding' : bal > 2 ? 'treasury growing' : 'budget roughly balanced',
+    pct(st.radicals) > 25 ? 'radicals dangerous' : pct(st.radicals) > 12 ? 'unrest building' : 'streets quiet',
+    warsList().some((w) => [...(w.attackers || []), ...(w.defenders || [])].includes(player)) ? 'at war' : 'at peace',
+  ].join(' · ');
+  const objectives = (() => { try { return objectivesHtml(); } catch { return ''; } })();
+  return `<div class="panel-section scorecard"><h3>How ${esc(nationName(player))} is doing</h3>
+    <div class="scorecard-verdict">Rank <b>#${rank}</b> (${tier}) — ${esc(verdict)}.</div>
+    ${summaryStrip(player, [
+      statChip('GDP', `£${fmt(st.gdp)}k`, 'gdp', trendArrow(player, 'gdp')),
+      statChip('Treasury', `£${fmt(st.treasury)}k`, 'treasury', trendArrow(player, 'treasury')),
+      statChip('Balance', `${fmtSigned(bal, 1)}/wk`, 'balance'),
+      statChip('Pop', `${fmt(st.pop)}k`, 'pop', trendArrow(player, 'pop')),
+      statChip('Prestige', fmt(st.prestige), 'prestige', trendArrow(player, 'prestige')),
+      statChip('SoL', fmt(st.sol, 1), 'sol', trendArrow(player, 'sol')),
+      statChip('Radicals', `${fmt(pct(st.radicals))}%`, 'radicals', trendArrow(player, 'radicals', true)),
+      statChip('Literacy', `${fmt(pct(st.literacy))}%`, 'literacy', trendArrow(player, 'literacy')),
+      statChip('Brigades', fmt(st.brigades), 'brigades'),
+      statChip('Infamy', fmt(n.infamy || 0), 'infamy'),
+    ])}
+    <p class="muted">Arrows compare with a year ago. Hover or tap any number for what it means and what moves it. A State of the Nation digest lands every January.</p>
+  </div>`;
+}
+/* One tooltip system: hover/focus on laptop, tap on phone. Content is the
+   data-tip attribute (plain text, lazy — built with the panel HTML). */
+let tipTimer = null;
+function showTip(el, x, y) {
+  const tip = document.querySelector('#tooltip'); if (!tip || !el?.dataset?.tip) return;
+  tip.textContent = el.dataset.tip;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${clamp(x + 14, 8, window.innerWidth - r.width - 8)}px`;
+  tip.style.top = `${clamp(y + 16, 8, window.innerHeight - r.height - 8)}px`;
+}
+function hideTip() { const tip = document.querySelector('#tooltip'); if (tip) tip.hidden = true; }
+function wireTooltips() {
+  if (document.body.dataset.tipsWired) return;
+  document.body.dataset.tipsWired = '1';
+  const tip = document.createElement('div');
+  tip.id = 'tooltip'; tip.hidden = true; tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+  document.addEventListener('mouseover', (e) => {
+    const el = e.target.closest?.('[data-tip]');
+    clearTimeout(tipTimer);
+    if (!el) { hideTip(); return; }
+    tipTimer = setTimeout(() => showTip(el, e.clientX, e.clientY), 220);
+  });
+  document.addEventListener('mouseout', (e) => {
+    if (e.target.closest?.('[data-tip]')) { clearTimeout(tipTimer); hideTip(); }
+  });
+  document.addEventListener('focusin', (e) => {
+    const el = e.target.closest?.('[data-tip]');
+    if (el) { const r = el.getBoundingClientRect(); showTip(el, r.left, r.bottom); }
+  });
+  document.addEventListener('focusout', hideTip);
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-tip]');
+    if (el && isCoarsePointer() && !el.closest('[data-action]')) {
+      const r = el.getBoundingClientRect(); showTip(el, r.left, r.bottom);
+    } else if (!el) hideTip();
+  });
+  document.addEventListener('scroll', hideTip, true);
+  // Map hover: province + army tooltips (fine pointers only).
+  let mapTipAt = 0;
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !G.state || G.modalOpen) return;
+    const now = performance.now(); if (now - mapTipAt < 90) return; mapTipAt = now;
+    const armyEl = e.target.closest?.('[data-army]');
+    const provEl = e.target.closest?.('[data-province]');
+    const tipEl = document.querySelector('#tooltip'); if (!tipEl) return;
+    if (armyEl) {
+      const a = armiesList().find((x) => String(x.id) === String(armyEl.dataset.army));
+      if (!a) return;
+      const brig = a.brigades || [];
+      const org = brig.length ? brig.reduce((s, b) => s + (b.org ?? 100), 0) / brig.length : 0;
+      tipEl.textContent = `${a.name || 'Army'} — ${nationName(a.nation)}, ${brig.length} brigades in ${prov(a.province).name}, org ${fmt(org)}${a.inBattle ? ', in battle' : ''}${a.move?.path?.length ? `, marching to ${prov(a.move.path[a.move.path.length - 1]).name}` : ''}. Click to select.`;
+      tipEl.hidden = false;
+      const r = tipEl.getBoundingClientRect();
+      tipEl.style.left = `${clamp(e.clientX + 14, 8, window.innerWidth - r.width - 8)}px`;
+      tipEl.style.top = `${clamp(e.clientY + 16, 8, window.innerHeight - r.height - 8)}px`;
+    } else if (provEl) {
+      const p = prov(provEl.dataset.province);
+      const cultures = Object.entries(cultureShares(p)).sort((a, b) => b[1] - a[1]).slice(0, 2)
+        .map(([c, v]) => `${titleCase(c)} ${fmt(v * 100)}%`).join(', ');
+      tipEl.textContent = `${p.name} — ${nationName(p.owner)}, pop ${fmt(p.pop)}k, ${titleCase(p.terrain || '')}${cultures ? `, ${cultures}` : ''}${p.fort ? `, fort ${p.fort}` : ''}${p.port || p.coastal ? ', port' : ''}. Click for the province panel.`;
+      tipEl.hidden = false;
+      const r = tipEl.getBoundingClientRect();
+      tipEl.style.left = `${clamp(e.clientX + 14, 8, window.innerWidth - r.width - 8)}px`;
+      tipEl.style.top = `${clamp(e.clientY + 16, 8, window.innerHeight - r.height - 8)}px`;
+    } else if (!e.target.closest?.('[data-tip]')) hideTip();
+  });
+}
+
+
+/* ---- onboarding: advisor, panel hints, guided steps (round 4) ---- */
+const PANEL_HINTS = {
+  province: 'What this screen is for: one province in detail — pops, buildings, ownership. Tap provinces on the map to inspect them.',
+  economy: 'What this screen is for: are you making money, from what, and what the market does for you. Budget first, sliders second.',
+  construction: 'What this screen is for: government queue (your money) and private queue (capitalists building on their own). Buildings sit in a province.',
+  politics: 'What this screen is for: how you are doing, interest groups, laws, and decisions. Start with the scorecard.',
+  technology: 'What this screen is for: research. Literacy sets the pace; schools are a long investment.',
+  military: 'What this screen is for: army stacks (Victoria 2 style), fleets, wars. Defender holds the province; attacker moved in.',
+  diplomacy: 'What this screen is for: court one nation with diplomatic focus, propose pacts, start plays. Relations move visibly.',
+  ledger: 'What this screen is for: world ranking. Top eight are Great Powers.',
+  log: 'What this screen is for: journal objectives, notifications, and the timeline of your century.',
+  outliner: 'What this screen is for: warnings, armies, fleets and battles at a glance. Tap a row to jump there.',
+};
+function panelHintHtml(tab) {
+  try {
+    if (localStorage.getItem(`pax-hint-${tab}`)) return '';
+  } catch { return ''; }
+  const text = PANEL_HINTS[tab]; if (!text) return '';
+  return `<div class="card panel-hint"><span>${esc(text)}</span>
+    <button type="button" class="btn btn-small" data-action="dismiss-hint" data-tab="${esc(tab)}">Got it</button></div>`;
+}
+function advisorHtml(player) {
+  if (isObserver() || !player) return '';
+  const n = nationState(player); const st = stats(player);
+  const tips = [];
+  if (st.weeklyBalance < -1) tips.push(['Budget bleeding', `Balance ${fmtSigned(st.weeklyBalance, 1)}/wk. Raise taxes or trim spending — preview the effect first.`, 'economy']);
+  const decisions = (() => { try { return ev().availableDecisions(G.state, player) || []; } catch { return []; } })();
+  const avail = decisions.filter((d) => d.ok);
+  if (avail.length) tips.push([`${avail.length} decision(s) available`, `Start with “${avail[0].label}” — cost and effects are on the card.`, 'politics']);
+  const focus = diplo().diplomaticFocus ? diplo().diplomaticFocus(G.state, player) : null;
+  if (!focus) tips.push(['Envoys idle', player === 'WAL' || player === 'MOL'
+    ? 'Court the other principality: relations +2/month advances Unite readiness.'
+    : 'Set a diplomatic focus to raise relations +2/month with a neighbour.', 'diplomacy']);
+  if (!(n.constructionQueue || []).length) tips.push(['Construction idle', 'Queue a building, or watch the investment pool — capitalists build on their own too.', 'construction']);
+  if (pct(st.radicals) > 20) tips.push(['Radicals high', `${fmt(pct(st.radicals))}% radicals. SoL, reforms and legitimacy are the levers.`, 'politics']);
+  if (!tips.length) tips.push(['Steady course', 'Check the scorecard, then let time run and watch the journal.', 'politics']);
+  return `<div class="panel-section advisor"><h3>What should I do now?</h3>
+    ${tips.slice(0, 3).map(([title, body, tab]) => `<div class="advisor-row">
+      <div><b>${esc(title)}</b><div class="muted">${esc(body)}</div></div>
+      <button type="button" class="btn btn-small" data-action="tab" data-tab="${tab}">Open</button></div>`).join('')}
+  </div>`;
 }
 
 /* ---------------- politics panel ---------------- */
@@ -2817,29 +3248,98 @@ function objectivesHtml() {
     return `<div class="${isDone ? 'objective-done' : 'objective-open'}">${isDone ? '✓' : '○'} ${esc(label)}</div>`;
   }).join('');
 }
+function decisionCardHtml(d, player) {
+  const costText = d.cost == null ? 'Cost varies — see requirements'
+    : d.cost > 0 ? `Costs £${fmt(d.cost)}k` : d.cost < 0 ? `Gains £${fmt(-d.cost)}k` : 'Free';
+  const reqs = (d.requirements || []).map((r) =>
+    `<li class="${r.met ? 'req-met' : 'req-unmet'}" data-tip="${esc(r.detail || r.label)}">${r.met ? '✓' : '✗'} ${esc(r.label)}${r.detail ? ` <span class="muted">— ${esc(r.detail)}</span>` : ''}</li>`).join('');
+  const readiness = d.readiness
+    ? `<div class="readiness"><div class="progress"><div style="width:${d.readiness.pct}%"></div></div>
+       <span class="muted">Readiness ${d.readiness.pct}%${d.readiness.next ? ` — next: ${esc(d.readiness.next.label)}` : ' — ready!'}</span></div>` : '';
+  const missing = (d.requirements || []).filter((r) => !r.met);
+  const btnLabel = d.taken ? '✓ Taken' : d.ok ? (d.confirm ? 'Review & take…' : 'Take decision') : `${icon('lock', 12)} Locked`;
+  const stateBadge = d.taken ? `<span class="tag state-taken">${icon('check', 11)} Taken</span>`
+    : d.ok ? '<span class="tag state-available">Available</span>'
+    : `<span class="tag state-locked">${icon('lock', 11)} Locked</span>`;
+  return `<div class="card decision-card${d.ok ? ' decision-available' : ''}${d.taken ? ' decision-taken' : ' decision-locked'}" data-decision-card="${esc(d.id)}">
+    <h4>${esc(d.label || titleCase(d.id))} ${stateBadge} <span class="tag">${esc(d.category || '')}</span>
+      <span class="muted">${esc(costText)} · once only</span></h4>
+    ${!d.ok && !d.taken && missing.length ? `<div class="decision-missing">${icon('lock', 12)} Missing: ${missing.map((r) => esc(r.label)).join(' · ')}</div>` : ''}
+    ${d.desc ? `<div class="muted">${esc(d.desc)}</div>` : ''}
+    ${readiness}
+    <div class="decision-cols">
+      <div><h5>Requirements</h5><ul class="req-list">${reqs}</ul></div>
+      <div><h5>Effects</h5><ul class="fx-list">${(d.effects || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
+    </div>
+    <div class="btn-row"><button type="button" class="btn btn-small ${d.ok ? 'btn-gold' : ''}" data-action="take-decision"
+      data-decision="${esc(d.id)}" ${d.ok && !isObserver() ? '' : 'disabled'}
+      data-tip="${esc(d.taken ? 'Already taken — decisions are once only.' : d.ok ? 'Take this decision now.' : 'Locked: ' + (d.reason || 'requirements not met — see the checklist above.'))}">${btnLabel}</button>
+    ${!d.ok && !d.taken && d.reason ? `<span class="muted decision-lock-reason">${esc(d.reason)}</span>` : ''}</div></div>`;
+}
 function decisionsHtml() {
   const player = focusNation();
   let list = [];
   if (typeof ev().availableDecisions === 'function') {
     try { list = ev().availableDecisions(G.state, player) || []; } catch { list = []; }
   }
-  if (!list.length) {
-    const flavor = getOf(ev().NATION_FLAVOR, player);
-    list = flavor?.decisions || [];
+  if (!list.length) return '<p class="empty-note">No decisions for this nation.</p>';
+  const q = (G.decisionSearch || '').toLowerCase();
+  const cats = ['all', ...new Set(list.map((d) => d.category).filter(Boolean))];
+  const filtered = list.filter((d) =>
+    (G.decisionFilter === 'all' || d.category === G.decisionFilter)
+    && (!q || `${d.label} ${d.desc || ''}`.toLowerCase().includes(q)));
+  const unmetCount = (d) => (d.requirements || []).filter((r) => !r.met).length;
+  const lockedAll = filtered.filter((d) => !d.ok && !d.taken);
+  const groups = [
+    ['Available now', filtered.filter((d) => d.ok)],
+    ['Almost there — one requirement missing', lockedAll.filter((d) => unmetCount(d) <= 1)],
+    ['Locked — requirements not met', lockedAll.filter((d) => unmetCount(d) > 1)],
+    ['Taken', filtered.filter((d) => d.taken)],
+  ];
+  const availCount = list.filter((d) => d.ok).length;
+  const nextGoal = list.find((d) => d.readiness && !d.taken)
+    || lockedAll.filter((d) => unmetCount(d) <= 1)[0] || list.find((d) => d.ok);
+  return `${nextGoal ? `<div class="next-goal-wrap"><h4 class="decision-group">Next goal</h4>${decisionCardHtml(nextGoal, player)}</div>` : ''}
+    <p class="muted"><b>${availCount}</b> decision(s) available now, ${list.filter((d) => !d.ok && !d.taken).length} locked, ${list.filter((d) => d.taken).length} taken. Locked cards are greyed with the missing requirement on the face; available cards show cost and effects before you commit.</p>
+    <div class="decision-controls">
+      <input type="search" data-bind="decision-search" placeholder="Search decisions…" value="${esc(G.decisionSearch || '')}" aria-label="Search decisions">
+      <div class="btn-row">${cats.map((c) => `<button type="button" class="btn btn-small${G.decisionFilter === c ? ' active' : ''}" data-action="decision-filter" data-filter="${esc(c)}">${esc(c === 'all' ? 'All' : c)}</button>`).join('')}</div>
+    </div>
+    ${groups.filter(([, g]) => g.length).map(([label, g]) => label.startsWith('Locked') && !q
+      ? `<details class="locked-decisions"><summary class="decision-group">${esc(label)} (${g.length}) — tap to expand</summary>${g.map((d) => decisionCardHtml(d, player)).join('')}</details>`
+      : `<h4 class="decision-group">${esc(label)} (${g.length})</h4>${g.map((d) => decisionCardHtml(d, player)).join('')}`).join('')
+      || '<p class="empty-note">No decisions match that filter.</p>'}`;
+}
+function confirmDecisionModal(d, player) {
+  openModal(`<h2>${esc(d.label)}</h2>
+    <p>${esc(d.desc || '')}</p>
+    <div class="decision-cols">
+      <div><h5>Requirements</h5><ul class="req-list">${(d.requirements || []).map((r) =>
+        `<li class="${r.met ? 'req-met' : 'req-unmet'}">${r.met ? '✓' : '✗'} ${esc(r.label)}${r.detail ? ` <span class="muted">— ${esc(r.detail)}</span>` : ''}</li>`).join('')}</ul></div>
+      <div><h5>Effects</h5><ul class="fx-list">${(d.effects || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
+    </div>
+    <p class="muted">This is once only and cannot be undone.${d.cost > 0 ? ` It costs £${fmt(d.cost)}k from the treasury (£${fmt(nationState(player).treasury)}k now).` : ''}</p>
+    <div class="btn-row">
+      <button type="button" class="btn btn-gold" data-action="confirm-decision" data-decision="${esc(d.id)}">Confirm — ${esc(d.label)}</button>
+      <button type="button" class="btn" data-action="close-modal">Cancel</button>
+    </div>`);
+}
+function executeDecision(id) {
+  const player = G.state.player;
+  const fn = ev().takeDecisionResult;
+  if (typeof fn !== 'function') { toast('Decisions are not available.', true); return; }
+  const r = fn(G.state, player, id);
+  if (!r.ok) {
+    toast(`Cannot take ${r.label || 'that decision'}: ${r.msg}`, true);
+    refreshAll(); return;
   }
-  const taken = new Set(nationState(player).decisionsTaken || []);
-  const normalized = list.map((d) => (typeof d === 'string' ? { id: d, label: titleCase(d) } : d))
-    .filter((d) => d && d.id);
-  if (!normalized.length) return '<p class="empty-note">No decisions available right now.</p>';
-  return normalized.map((d) => {
-    let can = !taken.has(d.id);
-    if (typeof d.canTake === 'function') { try { can = can && !!d.canTake(G.state, player); } catch { can = false; } }
-    else if (typeof d.canTake === 'boolean') can = can && d.canTake;
-    return `<div class="card"><h4>${esc(d.label || titleCase(d.id))}${taken.has(d.id) ? ' <span class="objective-done">✓ taken</span>' : ''}</h4>
-      ${d.desc ? `<div class="muted">${esc(d.desc)}</div>` : ''}
-      <div class="btn-row"><button type="button" class="btn btn-small btn-gold" data-action="take-decision"
-        data-decision="${esc(d.id)}" ${can && !isObserver() ? '' : `disabled title="${isObserver() ? OBSERVER_MSG : 'Not available right now'}"`}>Take decision</button></div></div>`;
-  }).join('');
+  closeModal();
+  toast(`✓ ${r.label}: ${r.msg}`);
+  if (r.formed) {
+    toast(`🎉 ${nationName(r.formed)} has been proclaimed! You now rule ${nationName(r.formed)}. Check the journal for the next goal.`);
+    G.activeTab = 'politics';
+  }
+  refreshAll();
 }
 
 function movementsElectionsSection(player) {
@@ -2954,6 +3454,14 @@ function politicsPanel() {
   }).join('');
   return panelShell('Politics', `${esc(nationDef(player).leader || '')}${nationDef(player).govType ? ' · ' + esc(nationDef(player).govType) : ''}`,
     `
+    ${advisorHtml(player)}
+    ${scorecardHtml(player)}
+    ${summaryStrip(player, [
+      statChip('Legitimacy', fmt(n.legitimacy ?? '—'), 'legitimacy'),
+      statChip('Radicals', `${fmt(pct(n.radicals))}%`, 'radicals', trendArrow(player, 'radicals', true)),
+      statChip('Literacy', `${fmt(pct(n.literacy))}%`, 'literacy', trendArrow(player, 'literacy')),
+      statChip('Decisions ready', fmt((() => { try { return ev().availableDecisions(G.state, player).filter((d) => d.ok).length; } catch { return '—'; } })()), 'Decisions whose requirements are all met right now. See the Decisions section below.'),
+    ])}
     ${leaderBioHtml(player)}
     <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
     ${worldSystemsSection(player)}
@@ -3012,7 +3520,8 @@ function technologyPanel() {
     }).join('')}</div>`;
   }).join('');
   return panelShell('Technology',
-    current ? `Researching ${esc(getOf(data().TECHS, current.id)?.name || titleCase(current.id))}` : 'No active research — pick one below',
+    current ? `Researching ${esc(getOf(data().TECHS, current.id)?.name || titleCase(current.id))} · literacy ${fmt(pct(n.literacy))}% (research speed)` : `No active research — pick one below · literacy ${fmt(pct(n.literacy))}%`,
+    summaryStrip(player, [statChip('Literacy', `${fmt(pct(n.literacy))}%`, 'literacy', trendArrow(player, 'literacy')), statChip('Researched', fmt(researched.size), 'Technologies completed. Prerequisites unlock later techs; neighbours diffuse ideas to you.'), statChip('Current', current ? esc(getOf(data().TECHS, current.id)?.name || titleCase(current.id)) : 'none', 'Research in progress. Literacy and universities set the pace.')]) +
     sections || '<p class="empty-note">No technology data.</p>');
 }
 
@@ -3059,12 +3568,18 @@ function armyCard(a) {
       `${c}× ${esc(getOf(data().UNIT_TYPES, t)?.name || titleCase(t))}`).join(' · ') || 'no brigades'}
       <br>Strength ${fmt(strength)} men · org ${fmt(org)}${brigades.some((b) => b.reserve) ? ' · includes mobilised reserves' : ''}</div>
     ${barRow('Organisation', org, fmt(org), org < 35 ? 'bad' : 'good')}
-    ${mine && frontOrderSetter() ? `<div class="form-grid"><label>Front order</label>
+    ${mine && frontOrderSetter() ? `<div class="form-grid"><label data-tip="Army orders automate marching only. Battles are Victoria 2 style: hostile stacks fight in a province, defender = side holding it, attacker = side that moved in. Automation never overrides a march you ordered.">Army orders</label>
       <div class="btn-row front-orders">${FRONT_ORDERS.map(([order, label]) =>
         `<button type="button" class="btn btn-small${armyFrontOrder(a) === order ? ' active' : ''}"
           data-action="front-order" data-army="${esc(a.id)}" data-order="${order}"${obsAttr()}
-          title="${order === 'manual' ? 'You move this army yourself' : 'AI commands this army: ' + label}">${label}</button>`).join('')}
-      </div></div>` : mine && a.frontOrder ? `<div class="muted">Front order: ${esc(titleCase(a.frontOrder))}</div>` : ''}
+          data-tip="${esc(ARMY_ORDER_TIPS[order])}">${label}</button>`).join('')}
+      </div></div>
+      <div class="muted">${a.move?.path?.length
+        ? `Marching to <b>${esc(prov(a.move.path[a.move.path.length - 1]).name)}</b>${a._orderReason ? ` — staff order: ${esc(a._orderReason)}` : ' — your order'}`
+        : armyFrontOrder(a) === 'hold' ? `Holding position in ${esc(prov(a.province).name)}, entrenchment ${fmt(a.entrenchment || 0)}`
+        : armyFrontOrder(a) === 'manual' ? 'Awaiting your orders.'
+        : `Staff order: ${esc(titleCase(armyFrontOrder(a)))} — will march when a target appears.`}</div>`
+      : mine && a.frontOrder ? `<div class="muted">Army order: ${esc(titleCase(a.frontOrder))}</div>` : ''}
     ${mine ? `<div class="form-grid"><label>General</label>
       <select data-bind="general" data-army="${esc(a.id)}"${obsAttr()}>
         <option value="">— none —</option>
@@ -3223,6 +3738,13 @@ function militaryPanel() {
   const fleets = fleetsList().filter((f) => f.nation === player);
   const wars = warsList();
   return panelShell('Military', `${fmt(mine.reduce((s, a) => s + (a.brigades?.length || 0), 0))} brigades · ${n.mobilized ? 'MOBILISED' : 'standing army only'}`,
+    summaryStrip(player, [
+      statChip('Brigades', fmt(mine.reduce((s, a) => s + (a.brigades?.length || 0), 0)), 'brigades'),
+      statChip('Armies', fmt(mine.length), 'Army stacks you move province to province (Victoria 2 style). Battles happen when hostile stacks share a province.'),
+      statChip('Fleets', fmt(fleets.length), 'Fleet stacks in sea zones. Blockades cut enemy trade and market access.'),
+      statChip('Wars', fmt(wars.filter((w) => [...(w.attackers || []), ...(w.defenders || [])].includes(player)).length), 'Wars you are fighting. War support by interest group limits how long you can fight.'),
+      statChip('Mobilised', n.mobilized ? 'yes' : 'no', 'Mobilisation calls conscripts from farms and factories: bigger army, smaller economy.'),
+    ]) +
     `
     <div class="btn-row">
       ${n.mobilized
@@ -3286,6 +3808,75 @@ function playsSection() {
 }
 
 /* ---------------- diplomacy panel ---------------- */
+function diploFocusHtml(player) {
+  const focus = diplo().diplomaticFocus?.(G.state, player) || G.state.diploFocus?.[player] || null;
+  const gain = diplo().FOCUS_GAIN_PER_MONTH || 2;
+  const cap = diplo().FOCUS_CAP || 100;
+  const upkeep = diplo().FOCUS_UPKEEP || 2;
+  let card;
+  if (!focus || !nationExists(focus.target)) {
+    const hint = (player === 'WAL' || player === 'MOL')
+      ? ` Hint: courting ${player === 'WAL' ? 'Moldavia' : 'Wallachia'} builds toward Unify the Principalities.`
+      : '';
+    card = `<div class="card focus-card empty">
+      <h4>No diplomatic focus — your envoys are idle</h4>
+      <p class="muted">Pick a nation to court and relations will rise +${gain}/month, up to +${cap}, for £${upkeep}k/month.${hint}</p>
+      <div class="btn-row"><button type="button" class="btn btn-gold" data-action="diplo-picker" ${isObserver() ? 'disabled' : ''}>Choose a nation to court…</button>
+      ${(player === 'WAL' || player === 'MOL') ? `<button type="button" class="btn" data-action="set-diplo-focus" data-nation="${player === 'WAL' ? 'MOL' : 'WAL'}" ${isObserver() ? 'disabled' : ''}>${icon('envoy', 12)} Court ${player === 'WAL' ? 'Moldavia' : 'Wallachia'} (+2/month)</button>` : ''}</div>
+    </div>`;
+  } else {
+    const relNow = relation(player, focus.target);
+    const months = Math.max(0, Math.floor((G.state.day - (focus.sinceDay || 0)) / 30));
+    const pctToCap = clamp(((relNow + 200) / (cap + 200)) * 100, 0, 100);
+    const setup = G.state.day < (focus.setupUntilDay || 0);
+    let goalLine = '';
+    if ((player === 'WAL' && focus.target === 'MOL') || (player === 'MOL' && focus.target === 'WAL')) {
+      try {
+        const r = ev().unifyReadiness(G.state);
+        goalLine = `<div class="muted">🇷🇴 Unite the Principalities readiness: <b>${r.pct}%</b>${r.next ? ` — next: ${esc(r.next.label)}` : ' — ready in Politics → Decisions!'}</div>
+          <div class="progress"><div style="width:${r.pct}%"></div></div>`;
+      } catch { /* readiness optional */ }
+    }
+    card = `<div class="card focus-card selected-card">
+      <h4><span class="sw" style="display:inline-block;width:.9em;height:.9em;background:${esc(nationColor(focus.target))};border:1px solid rgba(43,33,24,.5)"></span>
+        Courting ${esc(nationName(focus.target))}</h4>
+      <div>Relations <b>${fmtSigned(relNow)}</b> <span class="trend pos">▲ +${gain}/month</span>
+        <span class="muted">(started ${fmtSigned(focus.startRel ?? relNow)}, gained +${fmt(focus.gained || 0)} over ${months} month(s), upkeep £${upkeep}k/month${setup ? '; mission setting up — gains start next month' : ''}${focus.capped ? '; at the focus ceiling' : ''})</span></div>
+      <div class="progress" data-tip="Progress toward the +${cap} focus ceiling. Gifts and pacts can push relations beyond it."><div style="width:${pctToCap.toFixed(1)}%"></div></div>
+      ${goalLine}
+      <div class="btn-row">
+        <button type="button" class="btn btn-small" data-action="diplo-picker"${obsAttr()}>Change target…</button>
+        <button type="button" class="btn btn-small" data-action="clear-diplo-focus"${obsAttr()}>Stop focusing</button>
+        <button type="button" class="btn btn-small" data-action="diplo-target" data-nation="${esc(focus.target)}">View ${esc(nationName(focus.target))}</button>
+      </div>
+    </div>`;
+  }
+  let picker = '';
+  if (G.diploPickerOpen && !isObserver()) {
+    const q = (G.diploSearch || '').toLowerCase();
+    const rows = rankings().filter((r) => r.id !== player)
+      .filter((r) => !q || nationName(r.id).toLowerCase().includes(q))
+      .slice(0, 40);
+    picker = `<div class="card diplo-picker"><h4>Court which nation?</h4>
+      <p class="muted">One tap dispatches your envoys. Relations then rise +${gain}/month to +${cap} (£${upkeep}k/month).${focus ? ' Switching is free, but the new mission needs a month to set up and progress resets.' : ''}</p>
+      <input type="search" data-bind="diplo-search" placeholder="Search nations…" value="${esc(G.diploSearch || '')}" aria-label="Search nations">
+      <div class="picker-list">${rows.map((r) => {
+        const relNow = relation(player, r.id);
+        const att = (() => { try { return diplo().attitudeOf(G.state, r.id, player); } catch { return ''; } })();
+        return `<button type="button" class="picker-row" data-action="set-diplo-focus" data-nation="${esc(r.id)}"
+          data-tip="Court ${esc(nationName(r.id))}: relations ${fmtSigned(relNow)} now, +${gain}/month up to +${cap}. Their attitude toward you: ${esc(att)}.">
+          <span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span>
+          <b>${esc(nationName(r.id))}</b>${r.rank <= 8 ? ' <span class="tag gp">GP</span>' : ''}
+          <span class="muted">#${r.rank} · ${esc(att)} · relations ${fmtSigned(relNow)} → +${gain}/mo to +${cap}</span>
+        </button>`;
+      }).join('')}</div>
+      <div class="btn-row"><button type="button" class="btn btn-small" data-action="diplo-picker">Close picker</button></div>
+    </div>`;
+  }
+  return `<div class="panel-section"><h3>Diplomatic focus</h3>
+    <p class="muted" data-tip="${esc(TIPS.focus)}">Your envoys court <b>one nation at a time</b>. Relations rise <b>+${gain} per month</b> while focused, up to <b>+${cap}</b>, costing £${upkeep}k/month.</p>
+    ${card}${picker}</div>`;
+}
 function diplomacyPanel() {
   const player = focusNation();
   const rows = rankings().filter((r) => r.id !== player);
@@ -3293,29 +3884,68 @@ function diplomacyPanel() {
   const targetStates = target
     ? [...new Set(provincesOfNation(target).map((p) => p.state).filter(Boolean))] : [];
   if (!targetStates.includes(G.warGoalState)) G.warGoalState = targetStates[0] || '';
-  const table = rows.map((r) => `<tr>
-    <td><span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span>
-      <b>${esc(nationName(r.id))}</b>${r.rank <= 8 ? ' <span class="tag gp">GP</span>' : ''}${atWarWith(player, r.id) ? ' ⚔' : ''}</td>
+  const focus = G.state.diploFocus?.[player] || null;
+  const n = nationState(player);
+  const rels = rows.map((r) => relation(player, r.id));
+  const best = rows[rels.indexOf(Math.max(...rels))];
+  const worst = rows[rels.indexOf(Math.min(...rels))];
+  const pacts = (() => { try { return diplo().pactsOf(G.state, player) || []; } catch { return []; } })();
+  const table = rows.map((r) => {
+    const relNow = relation(player, r.id);
+    const isFocus = focus?.target === r.id;
+    const att = (() => { try { return diplo().attitudeOf(G.state, r.id, player); } catch { return ''; } })();
+    return `<tr class="${isFocus ? 'focus-row' : ''}">
+    <td><button type="button" class="nation-row-btn" data-action="diplo-target" data-nation="${esc(r.id)}"
+      data-tip="${esc(nationName(r.id))} — rank #${r.rank}, attitude toward you: ${att}. Relations ${fmtSigned(relNow)}.${isFocus ? ' Your envoys are courting them (+2/month).' : ''} Tap to see actions: focus, gift, pacts, war.">
+      <span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span>
+      <b>${esc(nationName(r.id))}</b>${r.rank <= 8 ? ' <span class="tag gp">GP</span>' : ''}${atWarWith(player, r.id) ? ' ⚔' : ''}${isFocus ? ' <span class="tag easy">✉ courting</span>' : ''}</button></td>
     <td class="num">#${r.rank}</td><td class="num">${fmt(r.prestige)}</td>
-    <td class="num ${relation(player, r.id) < 0 ? 'neg' : 'pos'}">${fmtSigned(relation(player, r.id))}</td>
-    <td><button type="button" class="btn btn-small" data-action="diplo-target" data-nation="${esc(r.id)}">Focus</button></td>
-  </tr>`).join('');
-  return panelShell('Diplomacy', 'Relations run −200 (hostile) to +200 (allied in spirit)',
+    <td class="num ${relNow < 0 ? 'neg' : 'pos'}">${fmtSigned(relNow)}${isFocus ? ' ▲' : ''}</td>
+  </tr>`;
+  }).join('');
+  const pactBtns = target && !atWarWith(player, target) ? ['alliance', 'defensive', 'guarantee', 'trade'].map((type) => {
+    let acc = null;
+    try { acc = diplo().pactAcceptance(G.state, player, target, type); } catch { acc = null; }
+    const label = { alliance: 'Alliance', defensive: 'Defensive pact', guarantee: 'Guarantee independence', trade: 'Trade agreement' }[type];
+    const signed = acc && acc.chance <= 0;
+    return `<div class="pact-row"><button type="button" class="btn btn-small" data-action="propose-pact" data-nation="${esc(target)}" data-pact="${type}"
+      ${signed ? 'disabled' : obsAttr()} data-tip="${esc(acc ? `${label}: ${acc.label} (~${acc.chance}%). ${acc.reasons.join('; ')}. Refusal costs −5 relations.` : label)}">${label}</button>
+      <span class="muted">${signed ? 'already signed' : acc ? `${esc(acc.label)} (~${acc.chance}%)` : ''}</span></div>`;
+  }).join('') : '';
+  const breakdown = target ? (() => {
+    try { return (diplo().relationBreakdown(G.state, player, target) || [])
+      .map((r) => `<div class="muted">${esc(r.label)}: <b>${esc(String(r.value))}</b></div>`).join(''); }
+    catch { return ''; }
+  })() : '';
+  return panelShell('Diplomacy', 'Relations run −200 (hostile) to +200 (allied in spirit). Tap a nation for actions.',
     `
+    ${summaryStrip(player, [
+      statChip('Focus', focus ? esc(nationName(focus.target)) : 'none — envoys idle', 'focus'),
+      statChip('Warmest', best ? `${esc(nationName(best.id))} ${fmtSigned(relation(player, best.id))}` : '—', 'relations'),
+      statChip('Coldest', worst ? `${esc(nationName(worst.id))} ${fmtSigned(relation(player, worst.id))}` : '—', 'relations'),
+      statChip('Infamy', fmt(n.infamy || 0), 'infamy'),
+      statChip('Pacts', fmt(pacts.length), 'Alliances, guarantees, trade and subject pacts currently in force.'),
+    ])}
+    ${diploFocusHtml(player)}
     ${playsSection()}
     ${target ? `<div class="panel-section"><h3>${esc(nationName(target))}</h3>
       <dl class="kv">
         <dt>Leader</dt><dd>${esc(nationDef(target).leader || '—')}</dd>
         <dt>Government</dt><dd>${esc(nationDef(target).govType || '—')}</dd>
-        <dt>Relations</dt><dd>${fmtSigned(relation(player, target))}</dd>
+        <dt>Relations</dt><dd>${fmtSigned(relation(player, target))}${focus?.target === target ? ' ▲ +2/month (focus)' : ''}</dd>
         <dt>Status</dt><dd>${atWarWith(player, target) ? '⚔ At war' : 'At peace'}</dd>
       </dl>
+      ${breakdown}
       ${nationDef(target).briefing ? `<p class="muted">${esc(nationDef(target).briefing)}</p>` : ''}
       ${leaderBioHtml(target)}
       <div class="btn-row">
-        <button type="button" class="btn btn-small" data-action="improve-relations" data-nation="${esc(target)}"${obsAttr()}>Send gift &amp; improve relations (£20k)</button>
+        <button type="button" class="btn btn-small btn-gold" data-action="set-diplo-focus" data-nation="${esc(target)}"${obsAttr()}
+          data-tip="Court ${esc(nationName(target))}: relations +2/month up to +100, £2k/month upkeep.${focus && focus.target !== target ? ' Switching needs a month to set up.' : ''}">${focus?.target === target ? '✉ Courting them' : `Court ${esc(nationName(target))} (focus)`}</button>
+        <button type="button" class="btn btn-small" data-action="improve-relations" data-nation="${esc(target)}"${obsAttr()}
+          data-tip="Send a gift: £20k for +15 relations at once. Stacks with diplomatic focus.">Send gift (£20k, +15 relations)</button>
         <button type="button" class="btn btn-small" data-action="goto-capital" data-nation="${esc(target)}">View capital</button>
       </div>
+      ${pactBtns ? `<h4>Propose a pact</h4><p class="muted">Acceptance depends on relations, attitude, relative strength and your infamy. Refusal costs −5 relations.</p>${pactBtns}` : ''}
       ${atWarWith(player, target)
         ? `<p class="muted">${isObserver() ? esc(nationName(player)) + ' is' : 'You are'} at war — see the Military panel for peace terms.</p>`
         : `<div class="card"><h4>Declare war</h4>
@@ -3342,7 +3972,7 @@ function diplomacyPanel() {
         </div>`}
     </div>` : ''}
     <div class="panel-section"><h3>Nations by rank</h3>
-      <table class="data"><thead><tr><th>Nation</th><th class="num">Rank</th><th class="num">Prestige</th><th class="num">Relations</th><th></th></tr></thead>
+      <table class="data"><thead><tr><th>Nation (tap for actions)</th><th class="num">Rank</th><th class="num">Prestige</th><th class="num">Relations</th></tr></thead>
       <tbody>${table}</tbody></table>
     </div>`);
 }
@@ -3358,6 +3988,12 @@ function ledgerPanel() {
     <td class="num">${fmt(r.pop)}k</td><td class="num"><b>${fmt(r.totalScore)}</b></td>
     ${isObserver() ? `<td><button type="button" class="btn btn-small" data-action="inspect-nation" data-nation="${esc(r.id)}">Inspect</button></td>` : ''}</tr>`).join('');
   return panelShell('Ledger', '★ = Great Power (top eight). Prestige, industry and military might decide rank.',
+    summaryStrip(focus, [
+      statChip('Your rank', `#${rows.find((r) => r.id === focus)?.rank ?? '—'}`, 'prestige'),
+      statChip('GDP', `£${fmt(stats(focus).gdp)}k`, 'gdp', trendArrow(focus, 'gdp')),
+      statChip('Treasury', `£${fmt(stats(focus).treasury)}k`, 'treasury', trendArrow(focus, 'treasury')),
+      statChip('Balance', `${fmtSigned(stats(focus).weeklyBalance, 1)}/wk`, 'balance'),
+    ]) +
     `<table class="data"><thead><tr><th class="num">#</th><th>Nation</th><th class="num">Prestige</th>
       <th class="num">Industry</th><th class="num">Military</th><th class="num">GDP</th><th class="num">Pop</th><th class="num">Total</th>${isObserver() ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table>`);
@@ -3429,14 +4065,26 @@ function showHelp() {
     factories make and every conscript your laws allow ends up as a regiment you move
     across the map, and politics — interest groups, war support, mobilization — limits
     how long you can fight.</p>
-    <h3>Diplomatic plays, war support, front orders</h3>
+    <h3>How to read your nation</h3>
+    <p>Every panel opens with a <b>summary strip</b> of its key numbers, and the
+    <b>Politics</b> panel starts with a scorecard: rank, GDP, treasury, population,
+    prestige, standard of living, radicals, literacy — with arrows versus a year ago.
+    <b>Hover</b> (or tap, on a phone) any number, button, map mode or province for a
+    tooltip explaining what it is and what moves it. Decisions show requirements,
+    cost and effects before you commit; locked ones say exactly what is missing.
+    <b>Diplomatic focus</b> (Diplomacy panel) courts one nation at a time:
+    relations +2/month up to +100 for £2k/month. A State of the Nation digest
+    arrives every January.</p>
+    <h3>Diplomatic plays, war support, army orders</h3>
     <p>Wars usually begin as a <b>diplomatic play</b>: a demand, an escalation meter, other
     powers backing either side, and visible mobilization on both sides. Back down and
     concede the goal, or stand firm and fight. The <b>Diplomacy</b> panel holds the play
     screen; the <b>Military</b> panel's war overview shows warscore, occupied provinces,
     <b>war support overall and by interest group</b>, and a <b>peace builder</b> — tick the
     goals you will enforce and see what they cost. Armies can be handed to the staff with
-    <b>front orders</b> (Defend / Advance / Hold Line) or kept on Manual; the
+    <b>army orders</b> (Manual / Defend / Advance / Hold position — staff automation
+    for marching only; battles remain stack-vs-stack in a province, defender holding
+    it, attacker having moved in) or kept on Manual; the
     <b>outliner</b> on the map lists armies, fleets, battles, diplomatic plays and supply
     warnings, and every battle has a <b>report</b> explaining its modifiers. Military-goods
     shortages are highlighted in the Economy panel's market.</p>
@@ -3661,6 +4309,7 @@ function tickDays(n) {
       else break;
     }
   }
+  recordStatHistory();
   // GDP history sample for the focus nation (reset when inspection changes).
   const focus = focusNation();
   if (G.gdpNation !== focus) { G.gdpHistory = []; G.gdpNation = focus; }
@@ -3703,6 +4352,16 @@ function tickDays(n) {
     }
   }
   G.lastLogCount = log.length;
+  // Diplomacy/digest/staff-order notifications toast (round 4 feedback loop).
+  const notes = Array.isArray(G.state.notifications) ? G.state.notifications : [];
+  if (G.lastNotifCount == null) G.lastNotifCount = notes.length;
+  if (notes.length > G.lastNotifCount) {
+    for (const nt of notes.slice(G.lastNotifCount)
+      .filter((x) => ['diplomacy', 'digest', 'military'].includes(x.kind)).slice(0, 3)) {
+      toast(nt.text);
+    }
+  }
+  G.lastNotifCount = notes.length;
   renderTop(); renderWarBanner(); renderHistoryWatch(n >= 7); renderOutliner(n >= 7); // force on big QA tick jumps
   if (performance.now() - G.lastMapRender > 220) renderMapDynamic();
   if (performance.now() - G.lastPanelRender > 1600) { G.panelDirty = true; renderPanel(); }
@@ -3732,7 +4391,7 @@ function startLoop() {
 /* ---------------- actions ---------------- */
 const PLAYER_ACTIONS = new Set(['build', 'cancel-construction', 'recruit', 'recruit-fleet', 'colonize',
   'blockade', 'split-army', 'merge-army', 'mobilize', 'demobilize', 'enact-law', 'research',
-  'take-decision', 'create-trade', 'delete-trade', 'improve-relations', 'declare-war',
+  'take-decision', 'confirm-decision', 'set-diplo-focus', 'clear-diplo-focus', 'propose-pact', 'create-trade', 'delete-trade', 'improve-relations', 'declare-war',
   'make-peace', 'white-peace', 'add-goal', 'move-mode', 'start-play', 'back-play',
   'back-down', 'front-order', 'start-megaproject', 'movement-response',
   'charter-company', 'expand-company', 'build-ship', 'fleet-return']);
@@ -3758,6 +4417,11 @@ function handleAction(action, el) {
       const army = armiesList().find((a) => String(a.id) === String(el.dataset.army));
       if (army) centerOnProvince(army.province, Math.max(G.view.k, 3));
       break;
+    }
+    case 'goto-province': {
+      selectProvince(el.dataset.province);
+      centerOnProvince(el.dataset.province, Math.max(G.view.k, 3));
+      G.tab = 'province'; renderPanel(true); break;
     }
     case 'outliner-province':
       selectProvince(el.dataset.province);
@@ -3800,6 +4464,11 @@ function handleAction(action, el) {
     }
     case 'speed':
       G.speed = clamp(parseInt(el.dataset.speed, 10) || 2, 1, 5); G.paused = false; renderTop(); break;
+    case 'speed-cycle':
+      G.speed = G.speed >= 5 ? 1 : G.speed + 1; G.paused = false; renderTop(); break;
+    case 'speed-step':
+      G.speed = clamp(G.speed + (parseInt(el.dataset.dir, 10) || 0), 1, 5);
+      G.paused = false; renderTop(); break;
     case 'map-mode':
       G.mapMode = el.dataset.mode; renderMapDynamic(); break;
     case 'zoom-in': zoomBy(1.3); break;
@@ -3816,6 +4485,16 @@ function handleAction(action, el) {
         `Colonization of ${prov(el.dataset.province).name} begun — settlers embark.`);
       if (r.ok) refresh(); break;
     }
+    case 'event-pacing': {
+      const order = ['calm', 'normal', 'lively'];
+      const cur = order.indexOf(G.state.eventPacing || 'normal');
+      G.state.eventPacing = order[(cur + 1) % order.length];
+      toast(`Event frequency: ${G.state.eventPacing}. Major historical events always interrupt; flavour goes to the journal on calm/normal.`);
+      renderTop(); break;
+    }
+    case 'dismiss-hint':
+      try { localStorage.setItem(`pax-hint-${el.dataset.tab}`, '1'); } catch {}
+      G.panelDirty = true; renderPanel(true); break;
     case 'tab':
       G.activeTab = el.dataset.tab; G.panelDirty = true; renderPanel(true);
       if (isMobileLayout() && G.sheetState === 'peek') setSheet('half');
@@ -3922,9 +4601,18 @@ function handleAction(action, el) {
       if (r.ok) refresh(); break;
     }
     case 'take-decision': {
-      const r = callApi(ev().takeDecision, [G.state, player, el.dataset.decision], 'Decision taken.');
-      if (r.ok) refresh(); break;
+      let d = null;
+      try { d = ev().availableDecisions(G.state, player).find((x) => x.id === el.dataset.decision); } catch { d = null; }
+      if (!d) { toast('Unknown decision.', true); break; }
+      if (!d.ok) { toast(`Locked — ${d.label}: ${d.reason || 'requirements not met.'}`, true); break; }
+      if (d.confirm) confirmDecisionModal(d, player);
+      else executeDecision(d.id);
+      break;
     }
+    case 'confirm-decision': executeDecision(el.dataset.decision); break;
+    case 'close-modal': closeModal(); break;
+    case 'decision-filter':
+      G.decisionFilter = el.dataset.filter; G.panelDirty = true; renderPanel(true); break;
     case 'create-trade': {
       const r = callApi(sim().createTradeRoute,
         [G.state, player, G.tradeForm.good, G.tradeForm.partner, G.tradeForm.importing],
@@ -3936,7 +4624,24 @@ function handleAction(action, el) {
       if (r.ok) refresh(); break;
     }
     case 'diplo-target':
-      G.diplomacyTarget = el.dataset.nation; G.panelDirty = true; renderPanel(true); break;
+      G.diplomacyTarget = el.dataset.nation; G.panelDirty = true; renderPanel(true);
+      openPanelSheet('half'); break;
+    case 'diplo-picker':
+      G.diploPickerOpen = !G.diploPickerOpen; G.panelDirty = true; renderPanel(true); break;
+    case 'set-diplo-focus': {
+      const r = callApi(diplo().setDiplomaticFocus, [G.state, player, el.dataset.nation], '');
+      if (r.ok) { G.diploPickerOpen = false; G.diplomacyTarget = el.dataset.nation; refresh(); }
+      break;
+    }
+    case 'clear-diplo-focus': {
+      const r = callApi(diplo().clearDiplomaticFocus, [G.state, player], '');
+      if (r.ok) refresh(); break;
+    }
+    case 'propose-pact': {
+      const r = diplo().proposePact(G.state, player, el.dataset.nation, el.dataset.pact);
+      toast(r.msg, !r.ok);
+      refresh(); break;
+    }
     case 'improve-relations': {
       // No API for gifts in SPEC; small, explicit state mutation (relations + treasury).
       const target = el.dataset.nation; const cost = 20;
@@ -3947,7 +4652,8 @@ function handleAction(action, el) {
       const key = `${player}|${target}`;
       const cur = relation(player, target);
       G.state.relations[key] = clamp(cur + 15, -200, 200);
-      toast(`Gift sent to ${nationName(target)} — relations ${fmtSigned(G.state.relations[key])}.`);
+      toast(`Gift sent to ${nationName(target)} (£20k) — relations ${fmtSigned(cur)} → ${fmtSigned(G.state.relations[key])}.`);
+      (G.state.eventLog ||= []).push({ day: G.state.day, date: { ...G.state.date }, title: 'Gift to ' + nationName(target), text: `Relations ${fmtSigned(cur)} → ${fmtSigned(G.state.relations[key])} for £20k.`, nation: player, eventId: 'gift' });
       refresh(); break;
     }
     case 'declare-war': {
@@ -4050,7 +4756,7 @@ function handleAction(action, el) {
       const setter = frontOrderSetter();
       const r = callApi(setter, [G.state, el.dataset.army, el.dataset.order],
         el.dataset.order === 'manual' ? 'Manual command — the army awaits your orders.'
-          : `Front order set: ${titleCase(el.dataset.order)}. The staff takes over.`);
+          : `Army order set: ${titleCase(el.dataset.order)}.`);
       if (r.ok) refresh(); break;
     }
     case 'open-diplomacy':
@@ -4083,6 +4789,12 @@ function handleBind(el) {
   const player = G.state?.player;
   const bind = el.dataset.bind;
   if (bind === 'nation-search') { G.nationSearch = el.value; renderNationSelect(); return; }
+  if (bind === 'decision-search') { G.decisionSearch = el.value; G.panelDirty = true; renderPanel(true);
+    const inp = document.querySelector('[data-bind="decision-search"]');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } return; }
+  if (bind === 'diplo-search') { G.diploSearch = el.value; G.panelDirty = true; renderPanel(true);
+    const inp = document.querySelector('[data-bind="diplo-search"]');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } return; }
   if (bind === 'peace-goal') {
     const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
     if (war) {
@@ -4102,6 +4814,19 @@ function handleBind(el) {
   if (bind === 'tax' || bind === 'tariff' || bind === 'gov-spending') {
     const v = clamp(parseFloat(el.value) / 100, 0, 1);
     const label = $(`#sl-${bind}-val`); if (label) label.textContent = `${fmt(v * 100)}%`;
+    // Live preview BEFORE committing on release: projected revenue/balance.
+    const n0 = nationState(player);
+    const changes = bind === 'tax' ? { taxRate: v } : bind === 'tariff' ? { tariffRate: v } : { govSpending: v };
+    const proj = sim().projectBudget ? sim().projectBudget(G.state, player, changes) : null;
+    const pv = $('#budgetPreview');
+    if (pv && proj) {
+      pv.innerHTML = `Projected: taxes £${fmt(proj.taxIncome, 1)}k/wk (${fmtSigned(proj.deltaTax, 1)}), ` +
+        `tariffs £${fmt(proj.tariffs, 1)}k/wk (${fmtSigned(proj.deltaTariff, 1)}), ` +
+        `spending £${fmt(proj.govCost, 1)}k/wk (${fmtSigned(proj.deltaGov, 1)}) → ` +
+        `<b>balance ${fmtSigned(proj.balance, 1)}/wk (${fmtSigned(proj.deltaBalance, 1)})</b>.` +
+        (bind === 'tax' && v > n0.taxRate ? ' Higher taxes squeeze SoL and feed radicals.' : '') +
+        (bind === 'tariff' && v > n0.tariffRate ? ' Higher tariffs raise consumer prices.' : '');
+    }
     const fn = bind === 'tax' ? sim().setTax : bind === 'tariff' ? sim().setTariff : sim().setGovSpending;
     if (typeof fn === 'function') {
       try { fn(G.state, player, v); } catch (e) { toast(e.message, true); }
@@ -4151,6 +4876,7 @@ export function initUI(api) {
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
   window.visualViewport?.addEventListener('resize', onResize);
+  wireTooltips();
   document.addEventListener('click', (e) => {
     const el = e.target.closest?.('[data-action]');
     if (el && !el.disabled) handleAction(el.dataset.action, el);
@@ -4159,7 +4885,7 @@ export function initUI(api) {
     if (e.target.dataset?.bind) handleBind(e.target);
   });
   document.addEventListener('input', (e) => {
-    if (['tax', 'tariff', 'gov-spending', 'nation-search'].includes(e.target.dataset?.bind)) handleBind(e.target);
+    if (['tax', 'tariff', 'gov-spending', 'nation-search', 'decision-search', 'diplo-search'].includes(e.target.dataset?.bind)) handleBind(e.target);
   });
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;

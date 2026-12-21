@@ -325,6 +325,8 @@ function makeNation(state, id, def) {
     companies: [], companyState: {}, movements: [], parties: [], government: null, governmentParty: null, legitimacy: 60, customsUnion: def.suzerain || null,
     admin: { bureaucracy: 0, influence: 0, authority: 0 },
     dividends: 0, debtLimit: 900, lastElectionDay: -1460,
+    investmentPool: Math.round(Math.max(120, def.treasury * 0.55)), poolInflow: 0, poolOutflow: 0,
+    privateProjects: [], privateInvestedYear: 0, privateInvestedTotal: 0,
     gdp: 0, weeklyBalance: 0, literacy: 20, radicals: 5, loyalists: 10, solAvg: 14,
     marketId: null, // leader id of this nation's market area (ensureMarkets)
     productivity: 1, bankrupt: false, _bankruptCooldown: 0,
@@ -987,11 +989,19 @@ export function settleWeek(state) {
     }
     capacity = Math.max(1.5, capacity);
     const queue = nation.constructionQueue;
+    // Vic3-style split: private investors get a law-determined share of
+    // construction capacity; an empty side lends its share to the other.
+    const privShare = privateConstructionRules(nation).capacityShare;
+    const hasPriv = queue.some((q) => q.private);
+    const hasGov = queue.some((q) => !q.private);
+    const capFor = (item) => !hasPriv || !hasGov ? capacity
+      : capacity * (item.private ? privShare : 1 - privShare);
     const weights = queue.map((_, i) => 1 / (i + 1));
-    const wSum = weights.reduce((x, y) => x + y, 0);
+    const wSumPriv = queue.reduce((x, q, i) => x + (q.private ? weights[i] : 0), 0);
+    const wSumGov = queue.reduce((x, q, i) => x + (!q.private ? weights[i] : 0), 0);
     for (let i = queue.length - 1; i >= 0; i--) {
       const item = queue[i];
-      const points = capacity * weights[i] / wSum;
+      const points = capFor(item) * weights[i] / Math.max(1e-9, item.private ? wSumPriv : wSumGov);
       item.progress += points;
       const frac = points / Math.max(1, item.cost);
       const md = mDemand[nation.marketId];
@@ -1002,7 +1012,18 @@ export function settleWeek(state) {
           const existing = prov.buildings[item.building];
           if (existing) existing.level += 1;
           else prov.buildings[item.building] = { level: 1, pm: BUILDINGS[item.building].pms[0].id, employment: 0.4, profit: 0 };
-          if (state.player === nation.id) addNotification(state, `Construction complete: ${BUILDINGS[item.building].name} in ${prov.name}.`, 'construction');
+          if (item.private) {
+            nation.privateProjects = [...(nation.privateProjects || []),
+              { province: prov.id, building: item.building, investor: item.investor,
+                cost: item.cost, day: state.day, reason: item.reason }].slice(-12);
+            if (state.player === nation.id) {
+              addNotification(state, `${item.investor} open a ${BUILDINGS[item.building].name} in ${prov.name} (private investment, £${item.cost}k from the pool).`, 'construction');
+              state.eventLog.push({ day: state.day, date: dateString(state),
+                title: 'Private construction complete',
+                text: `${item.investor} finished a ${BUILDINGS[item.building].name} in ${prov.name}, paid from the investment pool. ${item.reason || ''}`,
+                nation: nation.id, eventId: 'private-construction' });
+            }
+          } else if (state.player === nation.id) addNotification(state, `Construction complete: ${BUILDINGS[item.building].name} in ${prov.name}.`, 'construction');
         }
         queue.splice(i, 1);
       }
@@ -1170,6 +1191,12 @@ export function settleWeek(state) {
     const own = ownershipShares(state, nation);
     nation.dividends = a.profit * own.state;
     a.incomeBase += a.profit * own.coop * 0.5;
+    // Investment pool: capitalists/aristocrats/co-ops reinvest a share of
+    // their dividends. This money never touches the treasury.
+    const rules = privateConstructionRules(nation);
+    const privateProfit = a.profit * (own.capitalist + own.aristocrat + own.coop);
+    nation.poolInflow = Math.max(0, privateProfit * rules.contributionRate);
+    nation.investmentPool = (nation.investmentPool || 0) + nation.poolInflow;
     // Corruption/waste: when the bureaucracy cannot cover the state's
     // provinces and laws (admin.bureaucracy < 0), revenue leaks before it
     // reaches the treasury. Building administration is a real investment.
@@ -1232,6 +1259,11 @@ export function settleWeek(state) {
     nation.weeklyBalance = balance;
     nation.gdp = Math.max(0, a.va * 52);
     nation._taxIncome = taxIncome; nation._tribute = tribute; nation._govCost = govCost;
+    nation._budget = { taxIncome, tariffs: tariffKept, dividends: (nation.dividends || 0) * 0.5,
+      tradeNet: a.tradeNet, canalTolls: canalTolls[nation.id] || 0,
+      govCost, upkeep, adminCost, maintenance, tribute, interest,
+      taxBase: a.incomeBase + a.rgoTaxable, tariffBase: a.tariff,
+      balance, poolInflow: nation.poolInflow || 0 };
     nation._adminCost = adminCost; nation._maintenance = maintenance; nation._upkeep = upkeep;
     // Bankruptcy: debt restructuring instead of unbounded negative treasury.
     nation._bankruptCooldown = Math.max(0, (nation._bankruptCooldown || 0) - 1);
@@ -1817,6 +1849,135 @@ export function ownershipShares(state, nation) {
     default: return { state: 0.25, capitalist: 0.55, aristocrat: 0.2, coop: 0 };
   }
 }
+
+// ---------------- Investment pool & private construction (round 4) -------
+// Vic3-style: owners reinvest dividends into a pool; private investors
+// autonomously queue profitable buildings, using a law-determined share of
+// construction capacity, paid from the pool (never the treasury).
+export function privateConstructionRules(nation) {
+  switch (nation?.laws?.economy) {
+    case 'laissez_faire': return { capacityShare: 0.75, contributionRate: 0.35,
+      label: 'Laissez-faire: private investors get 75% of construction capacity' };
+    case 'interventionism': return { capacityShare: 0.5, contributionRate: 0.25,
+      label: 'Interventionism: private investors get 50% of construction capacity' };
+    case 'cooperative_ownership': return { capacityShare: 0.5, contributionRate: 0.3,
+      label: 'Cooperative ownership: co-ops get 50% of construction capacity' };
+    case 'traditionalism': return { capacityShare: 0.25, contributionRate: 0.18,
+      label: 'Traditionalism: aristocrats get 25% of construction capacity' };
+    default: return { capacityShare: 0.4, contributionRate: 0.22,
+      label: 'Private investors get 40% of construction capacity' };
+  }
+}
+const PRIVATE_BUILDINGS = ['logging_camp', 'mine', 'textile_mill', 'steel_mill',
+  'tool_workshop', 'furniture_factory', 'paper_mill', 'glassworks', 'winery',
+  'oil_refinery', 'food_industry', 'luxury_workshop', 'railway', 'port',
+  'plantation', 'chemical_works', 'cement_works', 'tannery', 'distillery',
+  'electrical_works', 'vehicle_works', 'construction_sector', 'shipyard'];
+const AGRI_BUILDINGS = new Set(['plantation', 'logging_camp', 'winery']);
+// Score a candidate project the way an investor would: output goods in
+// shortage (local price above base) pay; input gluts are cheap; existing
+// profitable buildings signal a working cluster; resources and population
+// (labour) matter. Returns {score, reason} — reason is shown to the player.
+export function investorScore(state, nation, prov, buildingId) {
+  const def = BUILDINGS[buildingId];
+  if (!def) return { score: -Infinity, reason: '' };
+  const market = state.markets?.[nation.marketId];
+  const priceRatio = (gid) => {
+    const g = market?.goods?.[gid] || state.market?.[gid];
+    return g ? g.price / Math.max(1, g.basePrice) : 1;
+  };
+  let score = 0; const why = [];
+  for (const [gid, qty] of Object.entries(def.outputs || {})) {
+    const r = priceRatio(gid);
+    score += qty * (r - 0.85) * 3;
+    if (r > 1.25) why.push(`${gid.replaceAll('_', ' ')} sells ${Math.round((r - 1) * 100)}% above base price (shortage)`);
+  }
+  for (const [gid, qty] of Object.entries(def.inputs || {})) {
+    score -= qty * Math.max(0, priceRatio(gid) - 1) * 1.6;
+  }
+  const existing = prov.buildings[buildingId];
+  if (existing) {
+    score += clamp(existing.profit || 0, -1, 2) * 0.8;
+    if ((existing.profit || 0) > 0.3) why.push(`the existing ${def.name.toLowerCase()} is profitable`);
+    score -= existing.level * 0.35; // avoid duplicating gluts
+  }
+  // Resource fit: mines/logging/plantations want matching province resources.
+  const res = prov.resources || {};
+  if (buildingId === 'mine') score += Math.min(1.2, ((res.iron || 0) + (res.coal || 0) + (res.copper || 0)) / 60);
+  if (buildingId === 'logging_camp') score += Math.min(1, (res.timber || 0) / 50);
+  if (buildingId === 'plantation') score += Math.min(1, ((res.cotton || 0) + (res.tobacco || 0) + (res.sugar || 0)) / 50);
+  if (buildingId === 'oil_refinery') score += Math.min(1.2, (res.oil || 0) / 30);
+  score += Math.min(0.8, prov.pop / 900); // labour pool
+  if (prov.coastal || prov.port) score += 0.25; // market access
+  if (!why.length) why.push('steady local demand and available labour');
+  return { score, reason: `Why here: ${why.slice(0, 2).join('; ')}.` };
+}
+export function investorName(state, nation, prov, buildingId) {
+  const capital = state.provinces[nation.capital]?.name || nation.name;
+  if (nation.laws.economy === 'cooperative_ownership') return `Co-operatives of ${prov.name}`;
+  if (AGRI_BUILDINGS.has(buildingId) || nation.laws.economy === 'traditionalism') {
+    return `Aristocrats of ${prov.name}`;
+  }
+  return `Capitalists of ${capital}`;
+}
+// Monthly: each nation with a funded pool queues its best project.
+export function tickPrivateConstruction(state) {
+  for (const nation of Object.values(state.nations)) {
+    if (!nation.alive) continue;
+    nation.investmentPool ??= 0;
+    const rules = privateConstructionRules(nation);
+    if (rules.capacityShare <= 0) continue;
+    const privQueued = nation.constructionQueue.filter((q) => q.private).length;
+    if (privQueued >= 3) continue;
+    let best = null;
+    const myProvs = provincesOf(state, nation.id);
+    const nationLevels = myProvs.reduce((sum, p) =>
+      sum + Object.values(p.buildings).reduce((x, b) => x + b.level, 0), 0);
+    const eraInflation = Math.max(0, (state.date?.y ?? 1836) - 1855) * 0.005;
+    for (const prov of [...myProvs].sort((a, b) => b.pop - a.pop).slice(0, 14)) {
+      for (const bid of PRIVATE_BUILDINGS) {
+        const def = BUILDINGS[bid];
+        if (def.tech && !nation.techs.includes(def.tech)) continue;
+        if ((bid === 'port' || bid === 'shipyard') && !prov.coastal) continue;
+        if (nation.constructionQueue.some((q) => q.province === prov.id && q.building === bid)) continue;
+        const cost = Math.round(def.constructionCost * (1
+          + (prov.buildings[bid]?.level || 0) * 0.24 + nationLevels / 340 + eraInflation));
+        if (cost > nation.investmentPool) continue;
+        const { score, reason } = investorScore(state, nation, prov, bid);
+        const value = score - cost / 4000;
+        if (!best || value > best.value) best = { prov, bid, cost, score, reason, value };
+      }
+    }
+    if (!best || best.score < 0.15) continue;
+    const investor = investorName(state, nation, best.prov, best.bid);
+    const res = queueConstruction(state, nation.id, best.prov.id, best.bid,
+      { private: true, investor, reason: best.reason });
+    if (res.ok && state.player === nation.id) {
+      addNotification(state, `${investor} are building a ${BUILDINGS[best.bid].name} in ${best.prov.name} (£${best.cost}k from the investment pool). ${best.reason}`, 'construction');
+    }
+  }
+}
+// Budget projection for rate sliders: what next week looks like if the
+// player changes tax/tariff/spending, from last week's settled bases.
+export function projectBudget(state, nationId, changes = {}) {
+  const nation = state.nations[nationId];
+  const b = nation?._budget;
+  if (!nation || !b) return null;
+  const taxRate = changes.taxRate ?? nation.taxRate;
+  const tariffRate = changes.tariffRate ?? nation.tariffRate;
+  const govSpending = changes.govSpending ?? nation.govSpending;
+  const taxIncome = nation.taxRate > 0 ? b.taxIncome * taxRate / nation.taxRate : b.taxIncome;
+  const tariffs = nation.tariffRate > 0 ? b.tariffs * tariffRate / nation.tariffRate : b.tariffs;
+  const govCost = nation.govSpending > 0
+    ? b.govCost * (0.55 + govSpending * 0.45) / (0.55 + nation.govSpending * 0.45)
+    : b.govCost;
+  const balance = b.balance + (taxIncome - b.taxIncome) + (tariffs - b.tariffs)
+    - (govCost - b.govCost);
+  return { taxIncome, tariffs, govCost, balance,
+    deltaTax: taxIncome - b.taxIncome, deltaTariff: tariffs - b.tariffs,
+    deltaGov: govCost - b.govCost, deltaBalance: balance - b.balance };
+}
+
 export function charterCompany(state, nationId, companyId) {
   const nation = state.nations[nationId];
   const comp = COMPANIES[companyId];
@@ -1928,7 +2089,18 @@ export function lawSupport(state, nationOrId, group, lawId) {
 }
 
 // ---------------- Player / AI actions ----------------
-export function queueConstruction(state, nationId, provinceId, buildingId) {
+export function constructionCostFor(state, nationId, provinceId, buildingId) {
+  const def = BUILDINGS[buildingId];
+  const prov = state.provinces[provinceId];
+  if (!def || !prov) return Infinity;
+  const existingLevel = prov.buildings[buildingId]?.level || 0;
+  const nationLevels = provincesOf(state, nationId)
+    .reduce((sum, p) => sum + Object.values(p.buildings).reduce((x, b) => x + b.level, 0), 0);
+  const eraInflation = Math.max(0, (state.date?.y ?? 1836) - 1855) * 0.005;
+  return Math.round(def.constructionCost
+    * (1 + existingLevel * 0.24 + nationLevels / 340 + eraInflation));
+}
+export function queueConstruction(state, nationId, provinceId, buildingId, opts = {}) {
   const nation = state.nations[nationId];
   const prov = state.provinces[provinceId];
   const def = BUILDINGS[buildingId];
@@ -1940,12 +2112,20 @@ export function queueConstruction(state, nationId, provinceId, buildingId) {
   // Construction costs inflate with the existing level in the province, the
   // nation's built stock, and the era (wages/materials): late-game building
   // is a real budget decision, not a rounding error.
-  const existingLevel = prov.buildings[buildingId]?.level || 0;
-  const nationLevels = provincesOf(state, nationId)
-    .reduce((sum, p) => sum + Object.values(p.buildings).reduce((x, b) => x + b.level, 0), 0);
-  const eraInflation = Math.max(0, (state.date?.y ?? 1836) - 1855) * 0.005;
-  const cost = Math.round(def.constructionCost
-    * (1 + existingLevel * 0.24 + nationLevels / 340 + eraInflation));
+  const cost = constructionCostFor(state, nationId, provinceId, buildingId);
+  if (opts.private) {
+    if ((nation.investmentPool || 0) < cost) {
+      return { ok: false, msg: 'Investment pool too small for that project.' };
+    }
+    nation.investmentPool -= cost;
+    nation.poolOutflow = cost;
+    nation.privateInvestedYear = (nation.privateInvestedYear || 0) + cost;
+    nation.privateInvestedTotal = (nation.privateInvestedTotal || 0) + cost;
+    nation.constructionQueue.push({ province: provinceId, building: buildingId,
+      progress: 0, cost, private: true, investor: opts.investor || 'Private investors',
+      reason: opts.reason || '' });
+    return { ok: true, msg: `${opts.investor || 'Private investors'} queue ${def.name} in ${prov.name} (£${cost}k from the investment pool).` };
+  }
   if (nation.treasury < cost * 0.3) return { ok: false, msg: 'Treasury too low to start construction.' };
   nation.treasury -= cost;
   nation.constructionQueue.push({ province: provinceId, building: buildingId, progress: 0, cost });
@@ -1957,7 +2137,8 @@ export function cancelConstruction(state, nationId, index) {
   if (!nation || !nation.constructionQueue[index]) return { ok: false, msg: 'No such construction.' };
   const [item] = nation.constructionQueue.splice(index, 1);
   const refund = Math.max(0, item.cost - item.progress) * 0.6;
-  nation.treasury += refund;
+  if (item.private) nation.investmentPool = (nation.investmentPool || 0) + refund;
+  else nation.treasury += refund;
   return { ok: true, msg: `Cancelled; refunded £${refund.toFixed(0)}k.` };
 }
 

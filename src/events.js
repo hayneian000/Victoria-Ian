@@ -2549,10 +2549,23 @@ export function checkEvents(state) {
   // Player event first (so AI resolution cannot consume a shared once-event).
   if (!observer && !state.pendingEvent) {
     const mine = list.find(x => x.nation === state.player);
+    // Round-4 pacing (Ian: events too frequent): tiers + minimum gap.
+    // MAJOR historical/war/revolution events always interrupt. Minor
+    // choices queue behind a gap (calm 75d / normal 45d / lively 20d);
+    // generic flavour events only interrupt on lively, otherwise they
+    // resolve into the journal with the historical choice.
+    const pacing = state.eventPacing || 'normal';
+    const gap = pacing === 'calm' ? 75 : pacing === 'lively' ? 20 : 45;
+    const isFlavor = mine && !mine.event.major && mine.event.category === 'generic';
     const cooldownOk = !mine || mine.event.major ||
-      (state.day || 0) - (state.lastPlayerEventDay ?? -9999) >= 20;
-    if (mine && cooldownOk) {
-      state.pendingEvent = { eventId: mine.event.id, nation: mine.nation };
+      (state.day || 0) - (state.lastPlayerEventDay ?? -9999) >= gap;
+    if (mine && isFlavor && pacing !== 'lively' && cooldownOk) {
+      resolveEvent(state, mine.event, mine.nation, aiChoiceIndex(state, mine.event));
+      state.lastPlayerEventDay = state.day || 0;
+    } else if (mine && cooldownOk) {
+      const waiting = list.filter(x => x.nation === state.player).length - 1;
+      state.pendingEvent = { eventId: mine.event.id, nation: mine.nation,
+        tier: mine.event.major ? 'major' : 'minor', waiting: Math.max(0, waiting) };
       summary.pending = state.pendingEvent;
     }
   }
@@ -3323,8 +3336,177 @@ if (NATION_FLAVOR.GRE) NATION_FLAVOR.GRE.decisions.push(
   claimDecision('gre_claim_thessaly_macedonia', 'Claim Thessaly and Macedonia', ['salonica', 'ioannina', 'larissa'], 'OTT',
     'The Megali Idea in territorial form: Thessaly, Epirus, and Macedonia.'));
 if (NATION_FLAVOR.MNE) NATION_FLAVOR.MNE.decisions.push(
-  claimDecision('mne_claim_coast', 'Claim the Coast and Herzegovina', ['podgorica', 'cetinje', 'mostar'], 'OTT',
-    'Montenegro\'s programme: a coastline and the Herzegovinian hinterland.'));
+  claimDecision('mne_claim_coast', 'Claim Herzegovina', ['sarajevo'], 'OTT',
+    'Montenegro\'s programme: the Herzegovinian hinterland and a road to the sea.'));
+
+// ---- Decision legibility metadata (round 4) ----
+// Every decision carries: category, cost in £k (0 = free, negative = gain),
+// plain-language effects, and whether it needs a confirmation step.
+// Requirements checklists are built in decisionRequirements() below.
+const DM = (cat, cost, fx, confirm = false) => ({ cat, cost, fx, confirm });
+export const DECISION_META = {
+  unify_principalities: DM('Nationhood', 120, ['Wallachia + Moldavia merge into Romania (capital București)', 'Armies, fleets, treasury and pops combine', 'Still an Ottoman tributary until independence', 'Prestige +15, loyalists +5%', 'Relations: France +15, Ottomans −25, Austria −15, Russia −10'], true),
+  declare_independence: DM('Nationhood', null, ['Ends Ottoman suzerainty and tribute', 'Prestige +20, loyalists +4%', 'Risk: the Porte may answer with an ultimatum (diplomatic play) or war'], true),
+  secularize_monasteries: DM('Reform', -180, ['Treasury +£180k', 'Tax efficiency +7% for 10 years', 'Prestige +12', 'Clergy approval −15'], true),
+  build_danube_ports: DM('Economy', 80, ['Production +6%, tax efficiency +4% for 10 years']),
+  invite_german_colonists: DM('Society', 40, ['Production +3%, pop growth +2% for 12 years', 'Relations with Germany/Prussia +10, Austria +5']),
+  invite_foreign_prince: DM('Nationhood', 0, ['Prestige +25, loyalists +4%', 'Relations: Prussia +25, Germany +15', 'Radicals −2%, army morale +3% for 15 years'], true),
+  wal_abolish_boyar_privilege: DM('Reform', 0, ['Tax efficiency +6% for 10 years', 'Radicals −4%', 'Landowner approval −18'], true),
+  claim_transylvania: DM('Nationhood', 0, ['Prestige +10, influence +6', 'Army morale +3%, radicals −2% for 10 years', 'Risk: Austria may answer with an ultimatum'], true),
+  claim_bessarabia: DM('Nationhood', 0, ['Prestige +10, influence +6', 'Army morale +3%, radicals −2% for 10 years', 'Risk: Russia may answer with an ultimatum'], true),
+  claim_bukovina: DM('Nationhood', 0, ['Prestige +10, influence +6', 'Army morale +3%, radicals −2% for 10 years', 'Risk: Austria may answer with an ultimatum'], true),
+  oil_concessions: DM('Economy', -220, ['Treasury +£220k', 'Production +7% for 12 years'], true),
+  fortify_carpathian_passes: DM('Military', 100, ['+1 fort level in owned pass provinces', 'Army morale +4% for 15 years']),
+  generic_national_bank: DM('Economy', 100, ['Tax efficiency +4%, production +2% for 15 years']),
+  generic_military_reform: DM('Military', 90, ['Army morale +6% for 10 years']),
+  generic_encourage_immigration: DM('Society', 30, ['Pop growth +3%, production +2% for 10 years']),
+  generic_railway_programme: DM('Economy', 140, ['Production +5%, army morale +2% for 12 years'], true),
+  repeal_corn_laws: DM('Economy', 0, ['Production +5% for 15 years', 'Radicals −5%', 'Landowner approval −15, industrialists +12'], true),
+  colonial_investment: DM('Empire', 200, ['Prestige +25', 'Production +4% for 12 years'], true),
+  reform_act: DM('Reform', 0, ['Radicals −6%', 'Trade-union approval +10', 'Prestige +10'], true),
+  colonial_charter: DM('Empire', 80, ['Prestige +18, influence +5', 'Claims one uncolonized African province if any remain', 'Production +3% for 12 years'], true),
+  second_empire_path: DM('Nationhood', 0, ['Prestige +25', 'Production +5% for 10 years', 'Radicals +2%'], true),
+  third_republic_path: DM('Nationhood', 0, ['Radicals −4%', 'Intelligentsia approval +10'], true),
+  laicite: DM('Society', 80, ['Literacy +5', 'Clergy approval −12']),
+  french_colonial_empire: DM('Empire', 150, ['Prestige +30, influence +6', 'Production +3% for 12 years'], true),
+  zollverein: DM('Economy', 60, ['Production +5%, tax efficiency +3% for 12 years']),
+  north_german_confederation: DM('Nationhood', 0, ['Prestige +30', 'Army morale +4%, production +3% for 10 years'], true),
+  proclaim_german_empire: DM('Nationhood', 0, ['German states merge into the German Empire', 'Prestige +60'], true),
+  kulturkampf: DM('Society', 0, ['Clergy approval −15', 'Radicals +3%'], true),
+  naval_programme: DM('Military', 250, ['Prestige +30', 'Relations with Britain −35', 'Army/navy morale +3% for 10 years'], true),
+  weltpolitik: DM('Empire', 120, ['Prestige +20, influence +6', 'Relations with Britain and France −15'], true),
+  ausgleich_decision: DM('Nationhood', 0, ['Radicals −3%', 'Prestige +15', 'Tax efficiency +3% for 15 years'], true),
+  magyarization: DM('Society', 0, ['Radicals +5%', 'Relations with Romania −20'], true),
+  federalize_monarchy: DM('Reform', 0, ['Radicals −6%', 'Prestige +15'], true),
+  industrialize_bohemia: DM('Economy', 120, ['Production +5% for 12 years'], true),
+  abolish_serfdom: DM('Reform', 180, ['Serfs emancipated', 'Production +4% for 15 years', 'Radicals −4%', 'Landowner approval −15, rural folk +15'], true),
+  zemstvo_reform: DM('Reform', 70, ['Radicals −3%', 'Literacy +3']),
+  trans_siberian: DM('Economy', 300, ['Prestige +30', 'Production +4%, army morale +2% for 15 years'], true),
+  russify_bessarabia: DM('Society', 0, ['Radicals +2%', 'Relations with Romania/Moldavia −15'], true),
+  tanzimat_decision: DM('Reform', 80, ['Prestige +15', 'Tax efficiency +6%, army morale +3% for 12 years']),
+  hatt_i_humayun: DM('Reform', 0, ['Radicals −3%', 'Relations: Britain +15, France +10'], true),
+  renegotiate_capitulations: DM('Diplomacy', 0, ['Prestige +15', 'Tax efficiency +4% for 10 years', 'Relations with Britain/France −10'], true),
+  ottomanism: DM('Society', 50, ['Radicals −4%']),
+  risorgimento: DM('Nationhood', 0, ['Piedmont + the south merge into Italy', 'Prestige +50'], true),
+  cavour_diplomacy: DM('Diplomacy', 60, ['Relations: France +25, Britain +15', 'Prestige +20']),
+  claim_rome: DM('Nationhood', 0, ['Absorbs the Papal States; Rome becomes capital', 'Prestige +35', 'Clergy approval −12'], true),
+  trasformismo: DM('Reform', 0, ['Radicals −3%'], true),
+  italian_colonialism: DM('Empire', 120, ['Prestige +20, influence +6', 'Relations with Ottomans −15'], true),
+  liberal_constitution: DM('Reform', 0, ['Radicals −4%', 'Prestige +10'], true),
+  morocco_venture: DM('Empire', 90, ['Prestige +12', 'Relations with France −10']),
+  abolish_slavery: DM('Society', null, ['Slavery abolished (compensated: treasury pays)', 'Prestige +18', 'Planter anger; freedpeople gain liberty'], true),
+  golden_law_decision: DM('Society', null, ['Slavery abolished (compensated: treasury pays)', 'Prestige +18'], true),
+  promote_immigration: DM('Society', 50, ['Immigration surge', 'Pop growth +3%, production +3% for 12 years']),
+  modernize_state: DM('Reform', 100, ['Literacy +4', 'Production +5%, army morale +3%, tax efficiency +3% for 15 years'], true),
+  manifest_destiny_decision: DM('Nationhood', 0, ['Prestige +20, influence +5', 'Westward migration surge'], true),
+  homestead_act_decision: DM('Society', 0, ['Immigration surge', 'Radicals −3%', 'Pop growth +3%, production +3% for 15 years'], true),
+  emancipation_proclamation_decision: DM('Society', 0, ['Slavery abolished without compensation', 'Raises 3 infantry brigades (USCT)', 'Prestige +25, relations with Britain +20'], true),
+  transcontinental_railroad: DM('Economy', 180, ['Production +6%, pop growth +2% for 15 years', 'Settlement surge'], true),
+  monroe_doctrine: DM('Diplomacy', 0, ['Prestige +20', 'Relations: Mexico +15, Brazil +10, France/Spain −15'], true),
+  self_strengthening_decision: DM('Reform', 150, ['Production +5%, army morale +4% for 15 years'], true),
+  beiyang_fleet_decision: DM('Military', 200, ['Army/navy morale +5% for 12 years', 'A stronger Beiyang fleet in a war with Japan'], true),
+  hundred_days_decision: DM('Reform', 120, ['Literacy +6', 'Constitutional monarchy', 'Production +6%, radicals −3% for 15 years'], true),
+  treaty_revision_qin: DM('Diplomacy', 0, ['Prestige +25', 'Tax efficiency +4% for 12 years', 'Relations with Britain −10'], true),
+  meiji_reforms_decision: DM('Reform', 130, ['Literacy +8', 'Universal conscription', 'Production +7%, army morale +5% for 20 years'], true),
+  iwakura_mission: DM('Diplomacy', 60, ['Prestige +15', 'Literacy +3', 'Relations with Britain/USA +10']),
+  treaty_revision_jpn: DM('Diplomacy', 0, ['Prestige +35', 'Tax efficiency +4% for 15 years'], true),
+  la_reforma_decision: DM('Reform', -100, ['Treasury +£100k (church lands)', 'Tax efficiency +5% for 12 years', 'Clergy approval −15'], true),
+  seek_annexation: DM('Nationhood', 0, ['Texas joins the United States; you will play on as the USA'], true),
+  proclaim_republic_bra: DM('Nationhood', 0, ['Presidential republic', 'Prestige +15'], true),
+  confederation_decision: DM('Nationhood', 0, ['Prestige +25', 'Relations with Britain +25', 'Production +3%, pop growth +2% for 15 years'], true),
+  king_cotton_diplomacy: DM('Diplomacy', 60, ['Relations with Britain/France +15', 'Prestige +12']),
+  csa_conscription: DM('Military', 0, ['Mobilizes reserves', 'Raises 3 infantry brigades', 'Radicals +4%'], true),
+  csa_desperate_emancipation: DM('Society', 0, ['Slavery abolished', 'Raises 3 infantry brigades', 'Radicals +8%'], true),
+  repudiate_debt: DM('Economy', 0, ['Loyalists +5%', 'Prestige +12', 'Relations with France −30'], true),
+  indian_civil_service: DM('Reform', 0, ['Intelligentsia approval +15', 'Radicals −3%', 'Literacy +3']),
+  cancel_concessions: DM('Diplomacy', 60, ['Radicals −4%', 'Relations with Britain/Russia −12']),
+  buffer_subsidies: DM('Diplomacy', -80, ['Treasury +£80k', 'Relations with Britain +15']),
+  arms_imports_eth: DM('Military', 80, ['Raises 4 infantry brigades', 'Army morale +6% for 15 years']),
+  impi_system: DM('Military', 0, ['Raises 5 irregular brigades', 'Army morale +6% for 15 years'], true),
+  arms_trade_zul: DM('Military', 50, ['Army morale +4% for 10 years']),
+  commando_system: DM('Military', 0, ['Raises 4 cavalry brigades', 'Army morale +5% for 15 years'], true),
+  uitlander_franchise: DM('Reform', 0, ['Radicals −3%', 'Relations with Britain +15']),
+  ansar_mobilization: DM('Military', 0, ['Raises 5 irregular brigades', 'Army morale +5% for 10 years'], true),
+  land_equalization: DM('Society', 0, ['Radicals −5%', 'Rural folk approval +18, landowners −20'], true),
+  heavenly_reforms: DM('Society', 0, ['Loyalists +4%', 'Radicals −2% for 10 years']),
+  seek_recognition: DM('Diplomacy', 0, ['Prestige +20', 'Relations with Britain/France +10'], true),
+  suez_concession_decision: DM('Economy', 0, ['Prestige +15', 'Relations with France +20', 'Starts the Suez Canal project'], true),
+  cotton_modernization: DM('Economy', 90, ['Production +5%, army morale +3% for 15 years']),
+};
+const CLAIM_META = DM('Nationhood', 0, ['Prestige +10, influence +6', 'Army morale +3%, radicals −2% for 10 years', 'Risk: the holder may answer with an ultimatum'], true);
+export function decisionMeta(d) {
+  if (DECISION_META[d.id]) return DECISION_META[d.id];
+  if (d.id.startsWith('claim_') || d.id.includes('_claim_')) return CLAIM_META;
+  return DM('Reform', null, ['See description']);
+}
+const reqItem = (label, met, detail = '') => ({ label, met: !!met, detail });
+// The Romania flagship journey, as a checklist the player can act on.
+export function unifyReadiness(state) {
+  const s = state;
+  const wal = N(s, 'WAL'); const mol = N(s, 'MOL');
+  const prestigeSum = (wal?.prestige || 0) + (mol?.prestige || 0);
+  const relWM = rel(s, 'WAL', 'MOL');
+  const laws = (alive(s, 'ROM') ? N(s, 'ROM') : (s.player === 'MOL' ? mol : wal))?.laws || {};
+  const reforms = [
+    ['free_labor', 'workers_protections'].includes(laws.labor),
+    ['public_schools', 'compulsory_education'].includes(laws.education),
+    laws.governance && laws.governance !== 'absolute_monarchy',
+    ['tolerated_minorities', 'separation_church_state'].includes(laws.religion_citizenship),
+  ].filter(Boolean).length;
+  const treasury = (s.player === 'MOL' ? mol : wal)?.treasury || 0;
+  const ott = N(s, 'OTT');
+  const ottWeak = !alive(s, 'OTT') || (ott?.warExhaustion || 0) > 0.2
+    || (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes('OTT')
+      && [...(w.attackers || []), ...(w.defenders || [])].some(id => GP.includes(id) && id !== 'OTT'));
+  const era = year(s) >= 1856;
+  const items = [
+    reqItem('Both principalities exist', alive(s, 'WAL') && alive(s, 'MOL') && !alive(s, 'ROM'),
+      alive(s, 'ROM') ? 'Romania already formed' : 'Wallachia and Moldavia must both survive'),
+    reqItem('The Paris Convention window (1856+) or exceptional effort', era || (year(s) >= 1850 && prestigeSum >= 105 && relWM >= 45 && rel(s, s.player || 'WAL', 'FRA') >= 35 && reforms >= 3 && ottWeak),
+      era ? `It is ${year(s)} — the Crimean settlement lets the assemblies act`
+        : `It is ${year(s)}. Before 1856 union needs prestige 105+, relations 45+, a French patron, 3 reforms and a distracted Porte`),
+    reqItem('Relations between the principalities', relWM >= -10 || prestigeSum >= 60,
+      `Wallachia–Moldavia relations ${Math.round(relWM)} (need −10 or better, or combined prestige 60+; now ${Math.round(prestigeSum)}). Diplomatic focus on the other principality raises this +2/month`),
+    reqItem('A post-1848 reform at home', reforms >= 1 || year(s) >= 1862,
+      `${reforms} qualifying reform(s) enacted (free labour, public schools, constitutional government, tolerated minorities); one needed before 1862`),
+    reqItem('Treasury to merge two administrations', treasury >= 120,
+      `£${Math.round(treasury)}k / £120k needed`),
+  ];
+  const met = items.filter(i => i.met).length;
+  return { items, pct: Math.round(100 * met / items.length), ready: met === items.length,
+    next: items.find(i => !i.met) || null, relWM, prestigeSum, reforms };
+}
+export function decisionRequirements(state, nation, d, verdict) {
+  const s = state; const meta = decisionMeta(d);
+  if (d.id === 'unify_principalities') return unifyReadiness(s).items;
+  const items = [];
+  if (d.id === 'declare_independence') {
+    const self = N(s, nation);
+    items.push(reqItem('Still an Ottoman tributary', !!self?.suzerain, self?.suzerain ? `Suzerain: ${self.suzerain}` : 'Already independent'));
+    items.push(reqItem('Year 1860 or later', year(s) >= 1860, `It is ${year(s)}`));
+    const ottDistracted = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes('OTT'));
+    items.push(reqItem('Standing to proclaim it', (self?.prestige || 0) >= 45 || year(s) >= 1876 || ottDistracted,
+      `Prestige ${Math.round(self?.prestige || 0)} / 45, or wait for the 1876 Eastern Crisis, or a distracted Porte${ottDistracted ? ' (the Porte is at war now)' : ''}`));
+    const cost = independenceCost(s, nation);
+    items.push(reqItem('War chest and recognition diplomacy', (self?.treasury || 0) >= cost,
+      `£${Math.round(self?.treasury || 0)}k / £${cost}k (scales with Ottoman strength and hostility)`));
+    return items;
+  }
+  if (d.id === 'invite_foreign_prince') {
+    items.push(reqItem('Year 1862 or later', year(s) >= 1862, `It is ${year(s)}`));
+    items.push(reqItem('A state worth a prince', alive(s, 'ROM') || (N(s, nation)?.prestige || 0) >= 50,
+      alive(s, 'ROM') ? 'Romania exists' : `Prestige ${Math.round(N(s, nation)?.prestige || 0)} / 50, or unify first`));
+    return items;
+  }
+  if (typeof meta.cost === 'number' && meta.cost > 0) {
+    const t = N(s, nation)?.treasury || 0;
+    items.push(reqItem('Treasury', t >= meta.cost, `£${Math.round(t)}k / £${meta.cost}k needed`));
+  }
+  if (!verdict.ok && verdict.reason) items.push(reqItem(verdict.reason.replace(/\.$/, ''), false, ''));
+  if (!items.length) items.push(reqItem('All requirements met', true, ''));
+  else if (verdict.ok && items.every(i => i.met)) items.push(reqItem('All other requirements met', true, ''));
+  return items;
+}
 
 export function availableDecisions(state, nation) {
   if (!state || !alive(state, nation)) return [];
@@ -3341,19 +3523,29 @@ export function availableDecisions(state, nation) {
     // restored) can be attempted again once the state is ready.
     const isTaken = taken.includes(d.id)
       && !(d.id === 'declare_independence' && N(state, nation)?.suzerain);
-    return { ...d, ok: verdict.ok && !isTaken, reason: isTaken ? 'Already taken.' : verdict.reason, taken: isTaken };
+    const ok = verdict.ok && !isTaken;
+    const meta = decisionMeta(d);
+    let requirements = [];
+    try { requirements = decisionRequirements(state, nation, d, { ok, reason: isTaken ? 'Already taken.' : verdict.reason }); } catch { requirements = []; }
+    return { ...d, ok, reason: isTaken ? 'Already taken.' : verdict.reason, taken: isTaken,
+      category: meta.cat, cost: meta.cost, effects: meta.fx, confirm: meta.confirm,
+      requirements, readiness: d.id === 'unify_principalities' ? unifyReadiness(state) : null };
   });
 }
-export function takeDecision(state, nation, id) {
-  if (!ensureState(state) || !alive(state, nation)) return 'Nation is not alive.';
+// Structured result so the UI can never toast success for a refusal
+// (round 4: the old string return + generic success toast is exactly
+// what Ian hit). takeDecision() keeps the string contract for tests/AI.
+export function takeDecisionResult(state, nation, id) {
+  if (!ensureState(state) || !alive(state, nation)) return { ok: false, msg: 'Nation is not alive.', id };
   const d = availableDecisions(state, nation).find(x => x.id === id);
-  if (!d) return 'Unknown decision.';
-  if (!d.ok) return d.reason || 'Conditions not met.';
+  if (!d) return { ok: false, msg: 'Unknown decision.', id };
+  if (!d.ok) return { ok: false, msg: d.reason || 'Conditions not met.', id, label: d.label,
+    requirements: d.requirements };
+  const playerBefore = state.player;
+  const treasuryBefore = N(state, nation)?.treasury || 0;
   let result = '';
-  try { result = d.take(state, nation) || d.label; } catch (err) { return 'Decision could not be applied.'; }
-  // Mark taken on the acting nation and, if the decision formed a
-  // successor (unify -> ROM, proclaim empire -> GER), on the successor
-  // too: the old tag is dead and its list no longer gates anything.
+  try { result = d.take(state, nation) || d.label; }
+  catch (err) { return { ok: false, msg: 'Decision could not be applied.', id, label: d.label }; }
   const marks = new Set([nation]);
   if (state.player && state.player !== nation && alive(state, state.player)) marks.add(state.player);
   for (const id2 of marks) {
@@ -3365,5 +3557,11 @@ export function takeDecision(state, nation, id) {
   state.eventLog.push({ day: state.day || 0, date: state.date ? { ...state.date } : null,
     title: d.label, text: result, nation, eventId: 'decision:' + id });
   notifySafe(state, `${d.label}: ${result}`, 'decision');
-  return result;
+  return { ok: true, msg: result, id, label: d.label,
+    formed: state.player && state.player !== playerBefore ? state.player : null,
+    treasuryDelta: Math.round((N(state, state.player || nation)?.treasury || 0) - treasuryBefore) };
+}
+export function takeDecision(state, nation, id) {
+  const r = takeDecisionResult(state, nation, id);
+  return r.msg;
 }

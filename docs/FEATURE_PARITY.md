@@ -83,3 +83,25 @@ Legend: ✅ implemented · 🟡 approximated/simplified · ❌ missing/deferred
 - Unit/soak tests: `npm test` (170 tests, round 3)
 - Observer dry runs 1836–1900, seeded: docs/QA_OBSERVER_RUNS.md
 - Browser QA: Playwright click-through incl. responsive matrix (tools/browser-qa-responsive.mjs), screenshots in docs/qa/screenshots/, round reports docs/QA_REPORT*.md
+
+## Round 4 (legibility + private construction + exclaves)
+- ✅ Decisions: requirement checklists with current values, costs/effects on
+  cards, Available/Almost/Locked/Taken states, confirmation modals, named
+  feedback; audit in docs/QA_DECISIONS.md (372 instances, 0 no-ops, 1 broken
+  Montenegro claim fixed)
+- ✅ Diplomatic focus (real mechanic: +2 relations/month to +100, £2k/month,
+  switch setup, cap feedback) + pact acceptance % with reasons
+- ✅ Investment pool: owners reinvest dividends; private investors queue
+  profitable buildings autonomously (shortage/resources/labour scoring with
+  shown reasoning), law-determined share of construction capacity
+  (traditionalism 25% / interventionism 50% / laissez-faire 75% /
+  cooperative 50%), paid from pool not treasury; gov/private queues split
+- ✅ Budget breakdown + live slider previews; market-benefits summary;
+  summary strips/scorecard/tooltips on every panel; advisor + onboarding
+- ✅ Army orders (renamed from front orders; Vic2 stack battles unchanged,
+  attacker/defender labelled with reasons)
+- ✅ Map graphics polish + exclave repair (80 components reassigned;
+  docs/QA_EXCLAVES.md); quiet line icons + simplified flags; compact speed
+- ✅ Event pacing tiers (major/minor/flavour, calm/normal/lively setting)
+- 🟡 Vic3 parity checklist vs the wiki: docs/VIC3_PARITY.md (7 implemented,
+  23 partial, 5 missing, 2 out of scope of 37 systems)
