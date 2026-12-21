@@ -91,7 +91,7 @@ function hashChance(s, nation, id, p) {
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return ((h >>> 0) / 4294967296) < p;
 }
-const FORMABLE_NAMES = { BUL: ['Bulgaria', 'sofia'], ALB: ['Albania', 'skopje'], ROM: ['Romania', 'bucharest'],
+const FORMABLE_NAMES = { BUL: ['Bulgaria', 'sofia'], ALB: ['Albania', 'cetinje'], ROM: ['Romania', 'bucharest'],
   GER: ['Germany', 'berlin'], ITA: ['Italy', 'rome'], CSA: ['Confederate States', 'richmond'],
   TPG: ['Taiping Heavenly Kingdom', 'nanjing'], MAH: ['Mahdist Sudan', 'khartoum'],
   NGC: ['North German Confederation', 'berlin'], USA: ['United States', 'washington'],
@@ -107,11 +107,30 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
   if (!s || !toId) return false;
   s.nations = s.nations || {};
   const from = (fromIds || []).filter(id => alive(s, id) && id !== toId);
+  // Suzerainty inheritance: unification of tributaries does not abolish the
+  // suzerain. Romania formed from WAL+MOL remains an Ottoman tributary
+  // (tribute continues) until independence is won separately; Bulgaria
+  // carved from Ottoman land likewise starts as a tributary principality.
+  const inheritedSuzerain = () => {
+    const suzs = [...new Set(from.map(id => (N(s, id) || {}).suzerain).filter(Boolean))];
+    if (suzs.length === 1 && !from.includes(suzs[0]) && alive(s, suzs[0])) return suzs[0];
+    if (toId === 'ROM' && alive(s, 'OTT') && from.some(id => id === 'WAL' || id === 'MOL')) return 'OTT';
+    if (toId === 'BUL' && alive(s, 'OTT') && (from.includes('OTT') || !from.length)) return 'OTT';
+    return null;
+  };
+  const applySuzerainty = () => {
+    const tgt = N(s, toId);
+    if (tgt) {
+      const suz = inheritedSuzerain();
+      if (suz) { tgt.suzerain = suz; tgt.customsUnion = suz; }
+    }
+  };
   const provs = Array.isArray(provinceIds) ? provinceIds.filter(p => s.provinces && s.provinces[p]) : null;
   if (provs) {
     if (SIM && typeof SIM.formNation === 'function' && !alive(s, toId)) {
       try { SIM.formNation(s, from, toId, provs); if (alive(s, toId)) {
         for (const p of provs) if (ownerOf(s, p) !== toId) transferProvince(s, p, toId);
+        applySuzerainty();
         return true; } } catch (e) { /* fall through to local secession */ }
     }
     if (!alive(s, toId)) {
@@ -121,7 +140,7 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
       const tgt = JSON.parse(JSON.stringify(template));
       tgt.id = toId; tgt.name = (FORMABLE_NAMES[toId] || [toId])[0];
       if (FORMABLE_NAMES[toId] && FORMABLE_NAMES[toId][1]) tgt.capital = FORMABLE_NAMES[toId][1];
-      tgt.alive = true; tgt.suzerain = null;
+      tgt.alive = true; tgt.suzerain = inheritedSuzerain(); tgt.customsUnion = tgt.suzerain;
       tgt.treasury = Math.max(150, Math.round((template.treasury || 300) * 0.35));
       tgt.prestige = Math.max(15, Math.round((template.prestige || 30) * 0.6));
       tgt.infamy = 0; tgt.warExhaustion = 0; tgt.mobilized = false;
@@ -139,7 +158,7 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
   }
   // Normal formation via sim when target does not yet exist.
   if (from.length && !alive(s, toId) && SIM && typeof SIM.formNation === 'function') {
-    try { SIM.formNation(s, from, toId); if (alive(s, toId)) return true; } catch (e) { /* fall through */ }
+    try { SIM.formNation(s, from, toId); if (alive(s, toId)) { applySuzerainty(); return true; } } catch (e) { /* fall through */ }
   }
   if (!from.length && alive(s, toId)) return true;
   if (!from.length && !alive(s, toId)) {
@@ -150,7 +169,8 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
     const tgt = JSON.parse(JSON.stringify(template));
     tgt.id = toId; tgt.name = (FORMABLE_NAMES[toId] || [toId])[0];
     if (FORMABLE_NAMES[toId] && FORMABLE_NAMES[toId][1]) tgt.capital = FORMABLE_NAMES[toId][1];
-    tgt.alive = true; tgt.suzerain = null; tgt.treasury = 350; tgt.prestige = 22;
+    tgt.alive = true; tgt.suzerain = inheritedSuzerain(); tgt.customsUnion = tgt.suzerain;
+    tgt.treasury = 350; tgt.prestige = 22;
     tgt.infamy = 0; tgt.warExhaustion = 0; tgt.mobilized = false;
     tgt.modifiers = []; tgt.decisionsTaken = []; tgt.objectivesDone = [];
     tgt.constructionQueue = []; tgt.tradeRoutes = []; tgt.research = null; tgt.lawEnactment = null;
@@ -162,10 +182,12 @@ export function formNationSafe(s, fromIds, toId, provinceIds, templateId) {
   const base = N(s, from[0]) || {};
   const existed = alive(s, toId);
   const tgt = s.nations[toId] = existed ? s.nations[toId] : JSON.parse(JSON.stringify(base));
-  tgt.id = toId; tgt.alive = true; tgt.suzerain = null;
+  tgt.id = toId; tgt.alive = true;
+  if (!existed) tgt.suzerain = inheritedSuzerain();
+  tgt.customsUnion = tgt.suzerain || null;
   if (!existed) {
     tgt.treasury = from.reduce((a, id) => a + (N(s, id).treasury || 0), 0);
-    tgt.prestige = Math.min(150, Math.max(...from.map(id => N(s, id).prestige || 0)) + 25);
+    tgt.prestige = Math.min(150, Math.max(...from.map(id => N(s, id).prestige || 0)) + 6);
     tgt.techs = [...new Set(from.flatMap(id => N(s, id).techs || []))];
   } else {
     tgt.treasury = (tgt.treasury || 0) + from.reduce((a, id) => a + (N(s, id).treasury || 0), 0) / 2;
@@ -352,11 +374,23 @@ export function colonizeSafe(s, n, prov) {
   if (SIM && typeof SIM.queueColonization === 'function') {
     try { const r = SIM.queueColonization(s, n, prov); if (!r || r.ok !== false) return true; } catch (e) { /* fallback */ }
   }
-  if (s.provinces && s.provinces[prov] && !ownerOf(s, prov)) return transferProvince(s, prov, n);
+  if (s.provinces && s.provinces[prov] && ownerOf(s, prov) === 'UNC' && !SIM) return transferProvince(s, prov, n);
   addModifier(s, n, 'colonial_claim_' + prov, `Colonial claim: ${prov}`, 8 * 365, { production: 0.01 });
   return true;
 }
 export function openSuez(s) { if (s) s.suezOpen = true; }
+// Start the sim megaproject when available (holder + treasury gated there);
+// the opening event remains the fallback completion path.
+export function startSuezSafe(s, n) {
+  if (!s || s.suezOpen) return false;
+  if ((s.megaprojects || []).some(m => m.id === 'suez')) return true;
+  const holder = ['suez', 'cairo', 'alexandria'].map(id => ownerOf(s, id)).find(id => id && alive(s, id));
+  const who = holder || n;
+  if (SIM && typeof SIM.startMegaproject === 'function' && who) {
+    try { const r = SIM.startMegaproject(s, who, 'suez'); if (r && r.ok) return true; } catch (e) { /* fallback */ }
+  }
+  return false;
+}
 
 // Small effect shorthands returning nothing; choices compose them + a result string.
 const P = (s, n, v) => bump(N(s, n), 'prestige', v, 0, 100000);
@@ -480,7 +514,7 @@ E({ id: 'cuza_double_election', category: 'romania', nation: 'any', major: true,
     C('Proclaim the union under Cuza', 'Wallachia and Moldavia become Romania.', (s, n) => {
       const ok = formNationSafe(s, ['WAL', 'MOL'], 'ROM');
       const r = alive(s, 'ROM') ? 'ROM' : n;
-      P(s, r, 40); LOY(s, r, 0.06); RAD(s, r, -0.03);
+      P(s, r, 15); LOY(s, r, 0.06); RAD(s, r, -0.03);
       addRel(s, r, 'FRA', 20); addRel(s, r, 'AUS', -20); addRel(s, r, 'OTT', -15);
       addModifier(s, r, 'union_1859', 'Union of the Principalities', 8 * 365, { radicals: -0.03, taxEfficiency: 0.03 });
       return ok ? 'Two assemblies, one prince, one state: Romania exists. Istanbul demands explanations and receives, instead, a government.' : 'The assemblies vote union, but the machinery of state resists merger in this timeline; the union remains a proclamation awaiting enforcement.';
@@ -490,7 +524,8 @@ E({ id: 'cuza_double_election', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'cuza_secularization', category: 'romania', nation: 'any', major: true,
   title: '1863: Secularizing the Monastery Estates',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1862, 1867),
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1862, 1867)
+    && !(N(s, n)?.decisionsTaken || []).includes('secularize_monasteries'),
   text: s => `A quarter of the arable land is owned by monasteries — much of it "dedicated" (închinate) to holy places abroad: Mount Athos, Jerusalem, Sinai — so its revenues leave the country entirely and its abbots answer to foreign patriarchs. ${alive(s, 'ROM') ? 'Cuza\'s government' : 'The princely government (in this timeline union has not yet produced a single Romanian state, so the reform proceeds principality by principality)'} proposes secularization: the state takes the estates, compensates the Church, and gains both revenue and the land bank needed for peasant reform. The Orthodox hierarchy is split — parish clergy are poor and often nationalist, the great abbots are landlords. Russia, posing as protector of Orthodoxy, objects; the Ecumenical Patriarch threatens excommunication. The issue is really sovereignty: can this state tax and legislate over every acre inside its borders, or are there enclaves answerable elsewhere?`,
   choices: [
     C('Secularize, with compensation offered', 'Estates to the state; a payment the Patriarch will refuse.', (s, n) => { T(s, n, 200); igShift(s, n, 'clergy', -15, -0.04); igShift(s, n, 'intelligentsia', 10); P(s, n, 15); addRel(s, n, 'RUS', -10); addModifier(s, n, 'secularized', 'Secularized estates', 10 * 365, { taxEfficiency: 0.07 }); return 'The law passes in a day. Monastery land — a fiscal state within the state — becomes the treasury\'s, and the land-reform fund with it.'; }),
@@ -499,7 +534,8 @@ E({ id: 'cuza_secularization', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'cuza_land_reform_1864', category: 'romania', nation: 'any', major: true,
   title: '1864: The Land Reform',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1863, 1868),
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1863, 1868)
+    && !['free_labor', 'workers_protections'].includes(N(s, n)?.laws?.labor),
   text: () => `The rural law of 1864 is the social foundation of modern Romania and its original sin. Corvée (clacă) is abolished; peasants receive title to the plots they work — some two million hectares to half a million families — compensating boyars through state bonds. But the allotments are small, the best land stays with the estates, peasants owe redemption payments for fifteen years, and boyars keep forests, mills, and the tavern monopoly. Kogălniceanu, the reform's architect, knew the arithmetic: a peasant with three hectares and no pasture or woodland is legally free and economically dependent, hiring himself back to the estate he was just "liberated" from. The alternative readings still structure Romanian politics: emancipation betrayed, or the maximum a boyar assembly — dissolved by Cuza's coup of 2 May 1864 to pass it — would ever concede. Note the word for peasant, țăran (tsuh-RAHN), from țară, land/country: in Romanian the peasant is literally "the man of the country," which is why every ideology here claims him.`,
   choices: [
     C('Enact the full reform', 'Abolish corvée, allot land, compensate with bonds.', (s, n) => { T(s, n, -150); RAD(s, n, -0.08); LOY(s, n, 0.06); igShift(s, n, 'landowners', -20, -0.05); igShift(s, n, 'rural_folk', 20, 0.04); addModifier(s, n, 'land_reform_1864', '1864 land reform', 12 * 365, { production: 0.04, radicals: -0.03 }); return 'Half a million families receive title deeds and a debt. The village celebrates; the estate office opens a new ledger for hired labour.'; }),
@@ -516,8 +552,9 @@ E({ id: 'cuza_education_law', category: 'romania', nation: 'any',
   ] }),
 E({ id: 'cuza_abdication_carol', category: 'romania', nation: 'any', major: true,
   title: '1866: Cuza Falls — A Foreign Prince?',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1865, 1869),
-  text: s => `${alive(s, 'ROM') ? 'Cuza has made enemies in every direction: boyars whose land and monasteries he took, liberals who want a constitution he rules without, conservatives who want their assembly back.' : 'The princely regime has exhausted its credit with boyars and liberals alike.'} On 11 February 1866 a coalition of both — the "monstrous coalition," contemporaries called it — forces an abdication at gunpoint in his own bedroom. The conspirators\' plan is audacious: import a foreign prince from a European dynasty, whose family connections will guarantee the union internationally and who stands above local factions. Their first choice, Philip of Flanders, refuses. Their second is a 26-year-old Prussian officer, Karl of Hohenzollern-Sigmaringen, who travels incognito through Austria with a false passport, arrives to a plebiscite, and reigns as Carol I for 48 years. The alternative — a native prince — means reopening the boyar succession struggle that made the principalities a plaything of empires.`,
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1865, 1869)
+    && !(N(s, n)?.decisionsTaken || []).includes('invite_foreign_prince'),
+  text: s => `${alive(s, 'ROM') ? 'Cuza has made enemies in every direction: boyars whose land and monasteries he took, liberals who want a constitution he rules without, conservatives who want their assembly back.' : 'The princely regime has exhausted its credit with boyars and liberals alike.'} On 11 February 1866 a coalition of both — the "monstrous coalition," contemporaries called it — forces an abdication at gunpoint in his own bedroom. The conspirators\' plan is audacious: import a foreign prince from a European dynasty, whose family connections will guarantee the union internationally and who stands above local factions. Their first choice, Philip of Flanders, refuses. Their second is a 27-year-old Prussian officer, Karl of Hohenzollern-Sigmaringen, who travels incognito through Austria with a false passport, arrives to a plebiscite, and reigns as Carol I for 48 years. The alternative — a native prince — means reopening the boyar succession struggle that made the principalities a plaything of empires.`,
   choices: [
     C('Invite Carol of Hohenzollern', 'A foreign dynasty as insurance for the union.', (s, n) => { P(s, n, 25); addRel(s, n, 'PRU', 30); addRel(s, n, 'FRA', 5); LOY(s, n, 0.04); addModifier(s, n, 'carol_i', 'Reign of Carol I', 15 * 365, { radicals: -0.02, militaryMorale: 0.04 }); return 'Carol arrives with a soldier\'s habits and a German sense of the state as an institution. The plebiscite ratifies him overwhelmingly; the dynasty will outlast every party.'; }),
     C('Elect a native prince', 'No foreigner on a Romanian throne.', (s, n) => { RAD(s, n, 0.04); igShift(s, n, 'landowners', 10); P(s, n, -5); addModifier(s, n, 'native_prince', 'Native prince, factional court', 6 * 365, { radicals: 0.02 }); return 'A great boyar takes the throne and every other great boyar takes offence. The empires watch the succession quarrel with professional interest.'; }),
@@ -525,7 +562,8 @@ E({ id: 'cuza_abdication_carol', category: 'romania', nation: 'any', major: true
   ] }),
 E({ id: 'constitution_1866', category: 'romania', nation: 'any', major: true,
   title: 'The Constitution of 1866',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1866, 1871),
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1866, 1871)
+    && !['constitutional_monarchy', 'parliamentary_republic', 'presidential_republic'].includes(N(s, n)?.laws?.governance),
   text: () => `The 1866 constitution, modelled on Belgium's liberal charter of 1831, is strikingly advanced for a state still nominally an Ottoman vassal: separation of powers, freedoms of press and assembly, a bicameral parliament, ministerial responsibility. Its franchise, however, is censitary — four electoral colleges weighted so that a few thousand great landowners outweigh the peasant millions, whose college votes indirectly. And Article 7 restricts citizenship to Christians, a clause aimed at Jewish residents that will become an international incident in 1878. The pattern is the era's Romanian signature: European forms adopted whole, social content rationed. Whether the forms eventually generate their own content — parties, press, courts that occasionally rule against the government — is the experiment of the next fifty years.`,
   choices: [
     C('Adopt the Belgian model whole', 'Liberal forms, censitary franchise, Article 7 included.', (s, n) => { P(s, n, 20); igShift(s, n, 'intelligentsia', 10); igShift(s, n, 'landowners', 5); addModifier(s, n, 'const_1866', '1866 constitution', 12 * 365, { radicals: -0.02 }); return 'Europe applauds the text. The electoral colleges ensure the applause does not disturb the seating plan.'; }),
@@ -550,11 +588,14 @@ E({ id: 'strousberg_railway_scandal', category: 'romania', nation: 'any',
   ] }),
 E({ id: 'independence_war_1877', category: 'romania', nation: 'any', major: true,
   title: '1877: The War of Independence',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1876, 1885) && alive(s, 'OTT'),
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1876, 1885) && alive(s, 'OTT')
+    && !!(N(s, n) && N(s, n).suzerain), // already independent: no second proclamation
   text: s => `Russia is going to war with the Ottoman Empire over the Balkan Christians, and its armies must cross Romania to reach the Danube. Bucharest's price for passage is a convention recognizing Romania's rights; when the Porte responds to the crisis by proclaiming a constitution that lists Romania as an Ottoman province, parliament answers on 9 May 1877 with a declaration of independence — before a shot is fired, a legal act awaiting military ratification. Then the war nearly stalls at Plevna, where Osman Pasha's entrenched army repels three Russian assaults, and St. Petersburg, swallowing its pride, begs for Romanian troops. ${alive(s, 'ROM') ? 'Carol takes command of the combined force before Plevna.' : 'In this timeline the principalities have not united, so whichever of them marches will claim the independence for itself — and the other will remember.'} The choice is the founding gamble of the modern state: blood for recognition, or neutrality and continued vassalage.`,
   choices: [
     C('Declare independence and march with Russia', 'Cross the Danube; earn recognition at Plevna.', (s, n) => {
-      declareWarSafe(s, n, 'OTT', 'humiliate'); mobilizeSafe(s, n);
+      const self = N(s, n);
+      if (self) { self.suzerain = null; if (self.customsUnion === 'OTT') self.customsUnion = null; }
+      declareWarSafe(s, n, 'OTT', 'independence'); mobilizeSafe(s, n);
       addRel(s, n, 'RUS', 30); P(s, n, 30); LOY(s, n, 0.05);
       addModifier(s, n, 'independence_war', 'War of Independence', 2 * 365, { militaryMorale: 0.08, radicals: -0.03 });
       return 'The army crosses at Corabia under fire. Whatever the congress afterwards decides, no one will again describe Romania as a province with a flag.';
@@ -565,7 +606,7 @@ E({ id: 'independence_war_1877', category: 'romania', nation: 'any', major: true
 E({ id: 'plevna_grivita', category: 'romania', nation: 'any', major: true,
   title: 'Grivița and Plevna: The Army Proves Itself',
   trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1877, 1879) && atWarWith(s, n, 'OTT'),
-  text: () => `The Romanian army of 1877 is a militia-heavy force with modern rifles, French-trained officers, and no battle experience since Stephen the Great. At Grivița (gree-VEE-tsa), a redoubt in Plevna's ring, Romanian infantry take the position at heavy cost — the attack in which Major Șonțu and Captain Valter Mărăcineanu die carrying the flag, instantly canonized in schoolbooks. Carol, commanding the siege, proves a methodical soldier; Osman Pasha surrenders in December. The military significance is modest beside the political: a state that fields 40,000 men, sustains a siege, and buries its dead under its own flag cannot be returned to vassalage by a congress footnote. Dorobanți — the peasant infantry in their turkey-feather caps, from dor, longing, the most untranslatable Romanian word — become the national soldier archetype.`,
+  text: () => `The Romanian army of 1877 is a militia-heavy force with modern rifles, French-trained officers, and no battle experience since Stephen the Great. At Grivița (gree-VEE-tsa), a redoubt in Plevna's ring, Romanian infantry take the position at heavy cost — the attack in which Major Șonțu and Captain Valter Mărăcineanu die carrying the flag, instantly canonized in schoolbooks. Carol, commanding the siege, proves a methodical soldier; Osman Pasha surrenders in December. The military significance is modest beside the political: a state that fields 40,000 men, sustains a siege, and buries its dead under its own flag cannot be returned to vassalage by a congress footnote. Dorobanți — the peasant infantry in their turkey-feather caps (the name is popularly linked to dor, longing, though that derivation is folk etymology) — become the national soldier archetype.`,
   choices: [
     C('Press the siege to the end', 'Casualties now, unanswerable legitimacy later.', (s, n) => { WE(s, n, 0.08); P(s, n, 35); LOY(s, n, 0.06); addModifier(s, n, 'plevna_glory', 'Glory of Plevna', 6 * 365, { militaryMorale: 0.06, radicals: -0.03 }); return 'Plevna falls and the Romanian flag flies over Grivița. The casualty lists are read in every village; so is the independence proclamation.'; }),
     C('Conserve the army; let Russia bleed', 'A intact army is a bargaining chip at the congress.', (s, n) => { P(s, n, 10); addRel(s, n, 'RUS', -10); return 'Romanian divisions hold their sector and their strength. Russian generals note the economy and remember it at the peace table.'; }),
@@ -578,18 +619,21 @@ E({ id: 'berlin_congress_1878', category: 'romania', nation: 'any', major: true,
     C('Accept: Dobruja gained, Bessarabia mourned', 'Bank independence and the coast; protest for the record.', (s, n) => {
       let gained = 0; for (const p of ['constanta', 'tulcea']) if (ownerOf(s, p) === 'OTT' && transferProvince(s, p, n)) gained++;
       if (ownerOf(s, 'ismail') === n) transferProvince(s, 'ismail', 'RUS');
-      P(s, n, 25); addRel(s, n, 'RUS', -25); RAD(s, n, 0.03);
-      addModifier(s, n, 'berlin_settlement', 'Berlin settlement', 8 * 365, { production: 0.03 });
+      P(s, n, N(s, n)?.suzerain ? 32 : 12); addRel(s, n, 'RUS', -25); addRel(s, n, 'FRA', 18); addRel(s, n, 'GBR', 18); addRel(s, n, 'GER', 12); RAD(s, n, 0.03);
+      if (N(s, n)) N(s, n).suzerain = null;
+      spawnArmySafe(s, n, 'bucharest', 3, 'infantry', 'Army of Independence');
+      addModifier(s, n, 'berlin_settlement', 'Berlin settlement & guarantees', 18 * 365, { production: 0.035, militaryMorale: 0.04 });
       return gained ? 'Constanța\'s harbour becomes Romania\'s window on the sea. The Bessarabian regiments march out of Ismail in silence, and the silence is remembered.' : 'The congress terms are accepted; territorial transfers on the ground are incomplete in this timeline, but independence is now European law.';
     }),
     C('Resist the Bessarabian cession', 'Refuse to evacuate; dare Russia to take it.', (s, n) => { addRel(s, n, 'RUS', -60); P(s, n, 15); RAD(s, n, -0.03); addModifier(s, n, 'bessarabia_defiance', 'Defiance over Bessarabia', 4 * 365, { militaryMorale: 0.04, radicals: 0.02 }); return 'The flag stays over Ismail and Russian columns halt at the Prut to await orders. Europe, which just settled the Balkans, discovers the settlement has a Romanian exception.'; }),
   ] }),
 E({ id: 'kingdom_1881', category: 'romania', nation: 'any', major: true,
   title: '1881: The Kingdom of Romania',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1880, 1885) && !atWar(s, n),
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1880, 1885) && !atWar(s, n)
+    && !(N(s, n) && N(s, n).suzerain), // a tributary does not crown a king
   text: () => `On 10 May 1881 Carol is crowned King of Romania with a crown forged, pointedly, from steel of a cannon captured at Plevna. The symbolism is the programme: monarchy legitimated not by divine right or Ottoman firman but by the army's blood and parliament's vote. Romania is now a kingdom in the European order — recognized, bordered, dynastic — and simultaneously a state whose national programme points beyond every one of its borders: Transylvania under Hungary, Bessarabia under Russia, Bukovina under Austria. Carol, a Hohenzollern, will secretly ally the kingdom to Germany and Austria-Hungary in 1883, an alliance public opinion would reject if it knew, since it guarantees the very frontier that keeps Transylvania Hungarian. The tension between the state's alliances and the nation's map is now the central fact of Romanian foreign policy.`,
   choices: [
-    C('Crown Carol; join the European order', 'Kingdom, dynasty, and quiet alignment with Berlin and Vienna.', (s, n) => { P(s, n, 40); addRel(s, n, 'GER', 20); addRel(s, n, 'PRU', 20); addRel(s, n, 'AUS', 15); LOY(s, n, 0.04); return 'The steel crown is placed to cannon salutes. In Vienna the foreign ministry files Romania under "reliable, for now."' ; }),
+    C('Crown Carol; join the European order', 'Kingdom, dynasty, and quiet alignment with Berlin and Vienna.', (s, n) => { P(s, n, 45); addRel(s, n, 'GER', 25); addRel(s, n, 'PRU', 20); addRel(s, n, 'AUS', 20); addRel(s, n, 'FRA', 10); LOY(s, n, 0.04); addModifier(s, n, 'kingdom_guarantee', 'Kingdom & Triple Alliance alignment', 18 * 365, { militaryMorale: 0.04, production: 0.03 }); return 'The steel crown is placed to cannon salutes. In Vienna the foreign ministry files Romania under "reliable, for now."' ; }),
     C('Kingdom without secret alliances', 'Crown, but keep hands free between the blocs.', (s, n) => { P(s, n, 30); addRel(s, n, 'FRA', 10); return 'Bucharest celebrates and signs nothing. Both alliance systems begin bidding for a neutrality they cannot yet buy.'; }),
   ] }),
 E({ id: 'ploiesti_oil_boom', category: 'romania', nation: 'any',
@@ -785,9 +829,11 @@ E({ id: 'gbr_indian_rebellion', category: 'great_power', nation: 'GBR',
     C('Negotiate a looser India', 'Princely autonomy and a smaller commitment.', (s, n) => { T(s, n, -80); P(s, n, -10); return 'Britain keeps the ports and the princes keep their thrones. The India route looks less secure in every staff college in Europe.'; }),
   ] }),
 E({ id: 'sar_italian_unification', category: 'great_power', nation: 'SAR', major: true,
+  once: false, cooldownYears: 7,
   title: '1859-61: Italy Is Made — Piedmont Leads',
-  trigger: s => alive(s, 'SAR') && !alive(s, 'ITA') && yearBetween(s, 1858, 1872) &&
-    (year(s) >= 1861 || atWarWith(s, 'SAR', 'AUS') || (N(s, 'SAR').prestige || 0) >= 30),
+  trigger: s => alive(s, 'SAR') && !alive(s, 'ITA') && yearBetween(s, 1858, 1885) &&
+    (year(s) >= 1861 || atWarWith(s, 'SAR', 'AUS') || getFlag(s, 'plombieres') ||
+     (N(s, 'SAR').prestige || 0) >= 30),
   text: () => `Cavour\'s Piedmont-Sardinia has done everything Romania\'s unionists study: a liberal constitution kept through 1848, railways and budgets that impress London, troops sent to the Crimea to buy a seat at the peace congress, and a secret alliance with Napoleon III at Plombières. War with Austria in 1859 wins Lombardy; plebiscites annex Tuscany and Emilia; Garibaldi\'s Thousand conquer Sicily and Naples in 1860 and hand them to Victor Emmanuel. In March 1861 a Kingdom of Italy is proclaimed — without Rome (French garrison) and without Venetia (Austrian), the two unfinished items that will drive Italian policy to 1870. The parallel with Romania is exact and instructive: a small, well-governed core state, a foreign patron, plebiscitary annexations, and irredenta left for later.`,
   choices: [
     C('Proclaim the Kingdom of Italy', 'Piedmont, Lombardy, the centre, and Garibaldi\'s south united.', (s, n) => {
@@ -828,7 +874,7 @@ E({ id: 'aus_ausgleich_1867', category: 'great_power', nation: 'AUS', major: tru
   trigger: s => alive(s, 'AUS') && yearBetween(s, 1866, 1870),
   text: () => `Beaten by Prussia and bankrupt, Franz Joseph settles with Hungary: the Ausgleich creates Austria-Hungary, two states under one crown, sharing foreign policy, army, and finance, divided in everything else. Hungary gains Transylvania outright — the Romanian majority there now faces Budapest\'s Magyarization without even Vienna\'s court of appeal, which is why the Memorandum generation turns to Bucharest. The settlement stabilizes the monarchy for fifty years by privileging two nations over the other nine. Czechs demand the same for Bohemia and are refused; the refusal defines Cisleithanian politics until 1918. Dualism is a brilliant postponement, and postponement, for the Habsburgs, is a governing philosophy.`,
   choices: [
-    C('Sign the Ausgleich', 'Hungary satisfied; Transylvania to Budapest; the rest wait.', (s, n) => { RAD(s, n, -0.03); P(s, n, 15); addModifier(s, n, 'ausgleich', 'Ausgleich', 15 * 365, { taxEfficiency: 0.03, radicals: -0.02 }); return 'The Dual Monarchy is proclaimed. In Cluj and Brașov, Romanian leaders read the text and start writing to Bucharest.'; }),
+    C('Sign the Ausgleich', 'Hungary satisfied; Transylvania to Budapest; the rest wait.', (s, n) => { RAD(s, n, -0.04); P(s, n, 28); addRel(s, n, 'GER', 18); addRel(s, n, 'PRU', 18); addRel(s, n, 'ROM', 10); addModifier(s, n, 'ausgleich', 'Ausgleich', 25 * 365, { taxEfficiency: 0.05, radicals: -0.03, production: 0.03 }); return 'The Dual Monarchy is proclaimed. In Cluj and Brașov, Romanian leaders read the text and start writing to Bucharest.'; }),
     C('Refuse: federalize all nations equally', 'No Hungarian privilege; autonomy for Czechs, Romanians, Croats alike.', (s, n) => { RAD(s, n, -0.05); igShift(s, n, 'landowners', -12); addRel(s, n, 'ROM', 15); return 'Budapest threatens secession and the nationalities celebrate. The monarchy attempts the honest solution a half-century before history forces the dishonest one.'; }),
   ] }),
 E({ id: 'srb_garrisons_leave_1867', category: 'great_power', nation: 'SRB',
@@ -848,9 +894,10 @@ E({ id: 'pru_franco_prussian_1870', category: 'great_power', nation: 'PRU', majo
     C('Decline the quarrel; keep the Confederation', 'No war, no empire, no Alsace-Lorraine grievance.', (s, n) => { P(s, n, 5); addRel(s, n, 'FRA', 10); return 'Bismarck pockets the dispatch. Germany remains a confederation with an army, and France remains the continent\'s arbiter a while longer.'; }),
   ] }),
 E({ id: 'ger_empire_proclaimed', category: 'great_power', nation: 'PRU', major: true,
+  once: false, cooldownYears: 7,
   title: '1871: The German Empire',
   trigger: s => alive(s, 'PRU') && !alive(s, 'GER') && yearBetween(s, 1870, 1885) &&
-    (year(s) >= 1871 || atWarWith(s, 'PRU', 'FRA') || (s.firedEvents || []).some(id => String(id).startsWith('pru_franco_prussian')) || (N(s, 'PRU').prestige || 0) >= 60),
+    (year(s) >= 1871 || getFlag(s, 'south_joined') || atWarWith(s, 'PRU', 'FRA') || (s.firedEvents || []).some(id => String(id).startsWith('pru_franco_prussian')) || (N(s, 'PRU').prestige || 0) >= 60),
   text: () => `On 18 January 1871, in the Hall of Mirrors, Wilhelm I is proclaimed German Emperor — a title carefully chosen ("Emperor of Germany" was refused as implying sovereignty over the princes; he is "German Emperor," first among federal sovereigns). The Empire that results is a federation of kingdoms and free cities under Prussian hegemony: universal male suffrage for the Reichstag, an authoritarian chancellor responsible to the Kaiser, the world\'s best general staff, and within a generation its largest industrial economy. Bismarck\'s foreign policy thereafter is conservative — satiate Germany, isolate France, keep Austria and Russia from war — and it holds until his dismissal in 1890. For Romania, a Hohenzollern king and a German Empire mean the 1883 alliance; for Europe, it means the alliance system whose failure in 1914 no one yet imagines.`,
   choices: [
     C('Proclaim the Empire at Versailles', 'Prussia and the southern states become Germany.', (s, n) => {
@@ -908,7 +955,7 @@ E({ id: 'berlin_conference_scramble', category: 'great_power', nation: 'any', pe
   trigger: (s, n) => ['GBR', 'FRA', 'GER', 'PRU', 'ITA', 'SPA', 'POR', 'BEL'].includes(n) && alive(s, n) && yearBetween(s, 1884, 1888),
   text: () => `Bismarck hosts the powers to regulate the partition of Africa: effective occupation, free trade in the Congo basin, notification of annexations — rules for a scramble already under way, in which European states claim a continent in twenty years with Maxim guns, quinine, and treaties signed by chiefs who cannot read them. Off this map, but its pressures reach it: colonial rivalry poisons Anglo-French and Franco-German relations, colonial lobbies demand navies, and the prestige economy of empire makes Balkan questions harder to settle because no cabinet can afford to look weak anywhere. For states without colonies — Romania above all — the scramble is a spectator sport that raises the price of every European crisis.`,
   choices: [
-    C('Claim a share of Africa', 'Colonies as prestige, markets, and strategic depth.', (s, n) => { T(s, n, -100); P(s, n, 25); INF(s, n, 6); for (const p of ['lagos', 'accra', 'dakar', 'kinshasa', 'dar_es_salaam', 'maputo', 'luanda']) { if (s.provinces && s.provinces[p] && !ownerOf(s, p)) { colonizeSafe(s, n, p); break; } } addModifier(s, n, 'colonial_empire', 'Colonial empire', 12 * 365, { production: 0.03 }); return 'Flags rise over coasts your merchants barely know. The colonial lobby demands a navy to defend them, and gets one.'; }),
+    C('Claim a share of Africa', 'Colonies as prestige, markets, and strategic depth.', (s, n) => { T(s, n, -100); P(s, n, 25); INF(s, n, 6); for (const p of ['lagos', 'dar_es_salaam', 'zanzibar', 'libreville', 'abidjan', 'mogadishu']) { if (s.provinces && s.provinces[p] && ownerOf(s, p) === 'UNC') { colonizeSafe(s, n, p); break; } } addModifier(s, n, 'colonial_empire', 'Colonial empire', 12 * 365, { production: 0.03 }); return 'Flags rise over coasts your merchants barely know. The colonial lobby demands a navy to defend them, and gets one.'; }),
     C('Stay continental', 'No colonies; spend on the army and industry at home.', (s, n) => { addModifier(s, n, 'continental_focus', 'Continental focus', 8 * 365, { militaryMorale: 0.03 }); return 'You leave Africa to the others. Nationalist newspapers call it abdication; the general staff calls it concentration.'; }),
   ] }),
 E({ id: 'spa_american_war_1898', category: 'great_power', nation: 'SPA', major: true,
@@ -1007,7 +1054,7 @@ E({ id: 'russian_revolution_1917', sandboxOnly: true, category: 'great_power', n
 ];
 
 // ================= GENERIC / DYNAMIC =================
-const generic = e => E(Object.assign({ category: 'generic', nation: 'any', perNation: true, once: false, historical: false }, e));
+const generic = e => E(Object.assign({ category: 'generic', nation: 'any', perNation: true, once: false, historical: false, maxFires: 4 }, e));
 const GENERIC_EVENTS = [
 generic({ id: 'harvest_failure', title: 'Harvest Failure', cooldownYears: 4,
   trigger: (s, n) => alive(s, n) && year(s) >= 1837 && hashChance(s, n, 'harvest', 0.05),
@@ -1280,7 +1327,7 @@ E({ id: 'ita_plebiscites', category: 'europe', nation: 'any', perNation: true,
   trigger: (s, n) => ['SAR', 'ITA'].includes(n) && alive(s, n) && yearBetween(s, 1859, 1867),
   text: () => `Tuscany, Emilia, Sicily, Naples, the Marches: each annexation is ratified by a plebiscite with majorities above ninety percent, organized by the annexing state and denounced as theatre by its enemies. The theatre matters. Plebiscitary annexation converts conquest into national self-determination in the language Europe is learning to speak — the same language the Romanian divans use in 1857 and the Transylvanian Memorandum will use in 1892. It also commits the new Italy to governing southerners who voted, or were voted, into a state whose taxes, conscription, and Piedmontese officials arrive faster than its schools. Brigandage in the south is the plebiscite's shadow.`,
   choices: [
-    C('Hold plebiscites; annex and administer', 'Legitimacy by ballot, integration by prefect.', (s, n) => { P(s, n, 25); LOY(s, n, 0.03); addModifier(s, n, 'plebiscitary_annexation', 'Plebiscitary annexation', 8 * 365, { radicals: -0.02, taxEfficiency: 0.02 }); return 'The ballots are counted and the prefects dispatched. "We have made Italy; now we must make Italians" becomes the governing problem.'; }),
+    C('Hold plebiscites; annex and administer', 'Legitimacy by ballot, integration by prefect.', (s, n) => { const moved = transferList(s, ['florence'], n, 'TUS') + transferList(s, ['bologna'], n, 'PAP'); if (alive(s, 'TUS') && provinceCount(s, 'TUS') === 0) N(s, 'TUS').alive = false; P(s, n, 25); LOY(s, n, 0.03); addModifier(s, n, 'plebiscitary_annexation', 'Plebiscitary annexation', 8 * 365, { radicals: -0.02, taxEfficiency: 0.02 }); return (moved ? 'Tuscany and the Romagna vote themselves into Piedmont. ' : '') + 'The ballots are counted and the prefects dispatched. "We have made Italy; now we must make Italians" becomes the governing problem.'; }),
     C('Federal Italy: regions keep their institutions', 'Unity without Piedmontization.', (s, n) => { RAD(s, n, -0.03); P(s, n, 10); addModifier(s, n, 'federal_italy', 'Federal Italy', 10 * 365, { radicals: -0.03, taxEfficiency: -0.02 }); return 'Naples and Florence keep their administrations under one crown. Southern brigandage finds fewer grievances to feed on.'; }),
   ] }),
 E({ id: 'ita_roman_question', category: 'europe', nation: 'ITA', major: true,
@@ -1323,7 +1370,7 @@ E({ id: 'south_german_states_join', category: 'europe', nation: 'any', perNation
     (getFlag(s, 'ngc') || atWarWith(s, 'PRU', 'FRA') || alive(s, 'GER')),
   text: () => `Bavaria, Württemberg, and Baden weigh particularism — their kings, armies, railways, and Catholic majorities — against national enthusiasm and the French threat on the Rhine. Bismarck buys them with reserved rights: Bavaria keeps its army in peacetime, its railways, its beer tax. The Franco-Prussian War settles the argument in the act of fighting it; southern contingents march under Prussian command and southern parliaments vote accession amid victory. German unification is thus a negotiated federation wrapped in a war of national defence, which is why its constitution preserves state rights the Empire will spend fifty years hollowing out.`,
   choices: [
-    C('Accession with reserved rights', 'The south joins; Bavaria keeps its army and beer tax.', (s, n) => { const core = alive(s, 'GER') ? 'GER' : 'PRU'; P(s, core, 30); LOY(s, core, 0.04); setFlag(s, 'south_joined'); addRel(s, core, 'BAV', 20); return 'Munich and Stuttgart sign the accession treaties. Germany is now a question of proclamation, not of borders.'; }),
+    C('Accession with reserved rights', 'The south joins; Bavaria keeps its army and beer tax.', (s, n) => { const core = alive(s, 'GER') ? 'GER' : 'PRU'; if (core === 'GER') formNationSafe(s, ['BAV','WUR','HAN','SAX'].filter(id => alive(s, id) && id !== s.player), 'GER'); P(s, core, 30); LOY(s, core, 0.04); setFlag(s, 'south_joined'); addRel(s, core, 'BAV', 20); return 'Munich and Stuttgart sign the accession treaties. Germany is now a question of proclamation, not of borders.'; }),
     C('Southern confederation under French guarantee', 'A third Germany between Berlin and Vienna.', (s, n) => { addRel(s, 'BAV', 'FRA', 25); addRel(s, 'PRU', 'FRA', -20); RAD(s, n, 0.03); return 'The south organizes separately under French protection. Bismarck files the arrangement under problems a war can solve.'; }),
   ] }),
 E({ id: 'fra_defeat_republic_1871', category: 'europe', nation: 'FRA', major: true,
@@ -1332,7 +1379,7 @@ E({ id: 'fra_defeat_republic_1871', category: 'europe', nation: 'FRA', major: tr
     (fired(s, 'pru_franco_prussian_1870') || atWarWith(s, 'FRA', 'PRU') || atWarWith(s, 'FRA', 'GER')),
   text: () => `Napoleon III is captured at Sedan with an entire army; Paris proclaims the Republic, endures a four-month siege and bombardment, and Gambetta escapes by balloon to raise provincial armies that fight on past the point of hope. The peace costs Alsace-Lorraine and five billion francs, paid off with astonishing speed by a thrifty, furious France. The Third Republic is born of defeat and will outlast every French regime since 1789, because monarchists cannot agree on a king and republicans learn to govern. Its founding emotions — revenge for 1871, fear of Parisian revolution — structure French politics until 1914, and its Russian alliance, when it comes, is Sedan's grandchild.`,
   choices: [
-    C('Proclaim the Republic; pay and rebuild', 'Indemnity, army reform, and revenge deferred to diplomacy.', (s, n) => { T(s, n, -250); RAD(s, n, -0.02); P(s, n, 10); addModifier(s, n, 'third_republic', 'Third Republic', 15 * 365, { radicals: -0.02, production: 0.02 }); setFlag(s, 'fra_defeated_1871'); return 'The Republic pays the indemnity early and reforms the army. Alsace-Lorraine is draped in mourning in every schoolroom map.'; }),
+    C('Proclaim the Republic; pay and rebuild', 'Indemnity, army reform, and revenge deferred to diplomacy.', (s, n) => { T(s, n, -180); RAD(s, n, -0.03); P(s, n, 22); addModifier(s, n, 'third_republic', 'Third Republic', 22 * 365, { radicals: -0.03, production: 0.045, research: 0.1 }); setFlag(s, 'fra_defeated_1871'); return 'The Republic pays the indemnity early and reforms the army. Alsace-Lorraine is draped in mourning in every schoolroom map.'; }),
     C('Restore a monarchy: order after catastrophe', 'Legitimists and Orleanists bargain over a throne.', (s, n) => { RAD(s, n, 0.05); igShift(s, n, 'landowners', 10); igShift(s, n, 'clergy', 10); setFlag(s, 'fra_defeated_1871'); return 'The monarchist majority discovers its candidate will not accept the tricolour. The Republic survives by its enemies\' disagreements.'; }),
   ] }),
 E({ id: 'balkan_independence_wars', category: 'europe', nation: 'OTT', major: true,
@@ -1439,7 +1486,7 @@ E({ id: 'usa_native_resistance', category: 'americas', nation: 'USA', once: fals
     C('Army campaigns and reservation policy', 'Cavalry, winter offensives, and forced concentration.', (s, n) => { T(s, n, -90); INF(s, n, 5); popLoss(s, ['denver', 'santa_fe'], 0.02); addModifier(s, n, 'frontier_wars', 'Frontier wars', 6 * 365, { militaryMorale: 0.02, growth: 0.01 }); return 'The plains are cleared for railroads and cattle at the price of broken treaties and destroyed herds. Resistance continues in smaller, sadder wars.'; }),
     C('Honour the treaties; police the settlers', 'Keep the permanent Indian frontier; arrest trespassing miners.', (s, n) => { RAD(s, n, 0.04); P(s, n, 5); migrationShift(s, n, -10, 'Frontier restraint'); return 'Federal troops evict white trespassers from treaty land, to frontier fury. Native nations keep a homeland; expansion slows to negotiation speed.'; }),
   ] }),
-E({ id: 'usa_sectional_crisis', category: 'americas', nation: 'USA', major: true,
+E({ id: 'usa_sectional_crisis', category: 'americas', nation: 'USA', major: true, aiWeights: [0.30, 0.60, 0.10],
   title: '1850-60: The Sectional Crisis — Slave State, Free State',
   trigger: s => alive(s, 'USA') && !alive(s, 'CSA') && yearBetween(s, 1850, 1862) &&
     (hasSlavery(s, 'USA') || radicalsOf(s, 'USA') >= 8 || year(s) >= 1856),
@@ -1451,9 +1498,12 @@ E({ id: 'usa_sectional_crisis', category: 'americas', nation: 'USA', major: true
   ] }),
 E({ id: 'usa_civil_war_secession', category: 'americas', nation: 'USA', major: true, aiWeights: [0.85, 0.10, 0.05],
   title: '1861: Secession — The Confederate States',
-  trigger: s => alive(s, 'USA') && !alive(s, 'CSA') && yearBetween(s, 1858, 1875) &&
-    (hasSlavery(s, 'USA') || getFlag(s, 'containment_platform') || radicalsOf(s, 'USA') >= 10) &&
-    (year(s) >= 1861 || hashChance(s, 'USA', 'secession', 0.10)),
+  trigger: s => alive(s, 'USA') && !alive(s, 'CSA') && yearBetween(s, 1858, 1880) &&
+    // Slavery persisting + a real slave-state bloc in the Union is enough:
+    // the slave/free balance, not radicals alone, drives secession.
+    ((hasSlavery(s, 'USA') && SOUTHERN_PROVINCES.filter(p => owns(s, 'USA', p)).length >= 4) ||
+     getFlag(s, 'containment_platform') || radicalsOf(s, 'USA') >= 10) &&
+    (year(s) >= 1861 || (year(s) === 1860 && hashChance(s, 'USA', 'secession', 0.05))),
   text: () => `South Carolina secedes in December 1860, six more cotton states follow, and a Confederate government forms at Montgomery, then Richmond, under Jefferson Davis. Its vice-president Alexander Stephens declares slavery the cornerstone of the new state — a candour later Lost Cause memory will labour to forget. Lincoln's inaugural promises not to interfere with slavery where it exists but to hold federal property; Confederate batteries fire on Fort Sumter in April 1861, and four more states, including Virginia, secede rather than coerce their neighbours. The war that follows kills some 750,000 soldiers, emancipates four million people, and decides whether the American republic is one nation or a league dissoluble at will. The armies begin as militia enthusiasms; they end as industrial organizations.`,
   choices: [
     C('The Union will be preserved: war for restoration', 'CSA forms; defecting regiments join it; the North mobilizes.', (s, n) => {
@@ -1478,8 +1528,9 @@ E({ id: 'usa_civil_war_secession', category: 'americas', nation: 'USA', major: t
   ] }),
 E({ id: 'usa_secession_renewed', category: 'americas', nation: 'USA', major: true,
   title: 'The Secession Crisis Returns',
-  trigger: s => alive(s, 'USA') && !alive(s, 'CSA') && yearBetween(s, 1868, 1885) &&
-    hasSlavery(s, 'USA') && (getFlag(s, 'secession_averted') || getFlag(s, 'sectional_compromise')),
+  trigger: s => alive(s, 'USA') && !alive(s, 'CSA') && yearBetween(s, 1862, 1885) &&
+    hasSlavery(s, 'USA') && (getFlag(s, 'secession_averted') || getFlag(s, 'sectional_compromise') ||
+      getFlag(s, 'containment_platform')),
   text: () => `Compromises postpone; they do not repeal arithmetic. Free states keep entering the Union, the cotton states' Senate veto keeps shrinking, and a new generation of Southern politicians concludes that the guarantees of the last settlement are wasting assets. Secession talk returns, now with the knowledge of how the last crisis was managed and what mobilization requires. The question is the same as 1861 with the dates changed: coercion, separation, or another purchase of time at slavery's price.`,
   choices: [
     C('Secession and war, a decade late', 'The Confederacy forms; the Union fights for restoration.', (s, n) => { const provs = SOUTHERN_PROVINCES.filter(p => owns(s, 'USA', p)); formNationSafe(s, ['USA'], 'CSA', provs.length ? provs : SOUTHERN_PROVINCES, 'USA'); if (alive(s, 'CSA')) { setLaw(s, 'CSA', 'slavery', 'slavery_allowed'); defectArmies(s, 'USA', 'CSA', 0.35, provs); spawnArmySafe(s, 'CSA', 'richmond', 5, 'infantry', 'Army of Northern Virginia'); declareWarSafe(s, 'USA', 'CSA', 'annex_state'); mobilizeSafe(s, 'USA'); } return 'The delayed war arrives with breech-loaders and railroads on both sides. The issues have not aged; the weapons have.'; }),
@@ -1493,7 +1544,7 @@ E({ id: 'usa_emancipation_proclamation', category: 'americas', nation: 'USA', ma
     C('Issue the Proclamation; arm Black regiments', 'Freedom as a war aim; Europe cannot recognize the CSA now.', (s, n) => { const freed = abolishSlavery(s, n, false); spawnArmySafe(s, n, 'washington', 3, 'infantry', 'United States Colored Troops'); P(s, n, 25); addRel(s, n, 'GBR', 20); addRel(s, n, 'FRA', 15); RAD(s, 'CSA', 0.05); return `The Proclamation is issued${freed ? ` and ${freed}k enslaved people in Union-held territory are freed at a stroke` : ''}. The war is now about what kind of republic survives it.`; }),
     C('Restoration only: no emancipation', 'Hold the border states; keep the war limited.', (s, n) => { RAD(s, n, 0.05); igShift(s, n, 'intelligentsia', -12); addRel(s, n, 'GBR', -10); return 'The war remains for Union alone. European cabinets keep the recognition option open, and enslaved people keep fleeing to an army ordered not to free them.'; }),
   ] }),
-E({ id: 'usa_civil_war_outcome', category: 'americas', nation: 'any', perNation: true, major: true, aiWeights: [0.80, 0.10, 0.10],
+E({ id: 'usa_civil_war_outcome', category: 'americas', nation: 'any', perNation: true, major: true, aiWeights: [0.85, 0.075, 0.075],
   title: 'The Civil War Decided: Restoration, Independence, or Compromise',
   trigger: (s, n) => {
     const recipient = (s.player === 'CSA' && alive(s, 'CSA')) ? 'CSA' : 'USA';
@@ -1769,7 +1820,7 @@ E({ id: 'jpn_perry_black_ships', category: 'asia', nation: 'JPN', major: true,
   trigger: s => alive(s, 'JPN') && yearBetween(s, 1852, 1858),
   text: () => `Commodore Perry's steam squadron anchors in Edo Bay with a letter from the American president and guns that make the argument. Japan's two centuries of sakoku — controlled seclusion, Dutch and Chinese trade at Nagasaki only — have preserved the Tokugawa peace and left its coastal defences as matchlock batteries facing shell guns. The shogunate's dilemma is China's lesson read correctly: resist and be beaten in detail, open and dissolve the feudal order that opening enriches and arms. The unequal treaties follow — ports, extraterritoriality, fixed tariffs — and with them the slogan that will destroy the bakufu: sonnō jōi, revere the emperor, expel the barbarians.`,
   choices: [
-    C('Open the ports; sign the treaties; learn fast', 'Unequal treaties now, revision as national programme.', (s, n) => { T(s, n, 60); P(s, n, -15); RAD(s, n, 0.05); addRel(s, n, 'USA', 10); addModifier(s, n, 'unequal_treaties_jpn', 'Unequal treaties', 15 * 365, { taxEfficiency: -0.03, radicals: 0.02 }); setFlag(s, 'japan_opened'); return 'Shimoda and Hakodate open, then Yokohama and Nagasaki. Foreign merchants arrive; so do foreign books, rifles, and the argument that Japan must change or be colonized.'; }),
+    C('Open the ports; sign the treaties; learn fast', 'Unequal treaties now, revision as national programme.', (s, n) => { T(s, n, 60); P(s, n, -15); RAD(s, n, 0.05); addRel(s, n, 'USA', 10); addModifier(s, n, 'unequal_treaties_jpn', 'Unequal treaties', 15 * 365, { taxEfficiency: -0.03, radicals: 0.02, research: 0.14 }); setFlag(s, 'japan_opened'); return 'Shimoda and Hakodate open, then Yokohama and Nagasaki. Foreign merchants arrive; so do foreign books, rifles, and the argument that Japan must change or be colonized.'; }),
     C('Resist: expel the barbarians', 'Coastal batteries against steam frigates.', (s, n) => { WE(s, n, 0.06); RAD(s, n, -0.02); if (alive(s, 'USA')) declareWarSafe(s, 'USA', n, 'humiliate'); addModifier(s, n, 'sakoku_defended', 'Sakoku defended', 6 * 365, { radicals: -0.02, production: -0.02 }); return 'The batteries fire and the squadron replies. Japan learns the price of seclusion in a single bombardment.'; }),
   ] }),
 E({ id: 'jpn_bakufu_crisis', category: 'asia', nation: 'JPN', major: true,
@@ -1785,7 +1836,7 @@ E({ id: 'jpn_boshin_war', category: 'asia', nation: 'JPN', major: true,
   trigger: s => alive(s, 'JPN') && yearBetween(s, 1867, 1871) && getFlag(s, 'japan_opened'),
   text: () => `The imperial army — Satsuma and Chōshū troops with Minié rifles, Armstrong guns, and the imperial brocade banner that makes resistance treason — defeats the shogunate at Toba-Fushimi, takes Edo without a sack (Saigō Takamori's negotiation spares the city), and finishes Tokugawa loyalists in the north and at Hakodate. It is a civil war of perhaps 8,000 dead, remarkably contained, whose victors immediately set about abolishing the order they came from: domains, samurai stipends, caste itself. The Meiji oligarchs understand that beating the bakufu was the easy part; building a state that can revise the unequal treaties is the work of a generation.`,
   choices: [
-    C('Imperial victory: Edo surrenders, domains to be abolished', 'Restoration by arms; revolution by decree next.', (s, n) => { spawnArmySafe(s, n, 'kyoto', 4, 'infantry', 'Imperial Army'); P(s, n, 25); LOY(s, n, 0.05); setFlag(s, 'meiji_restoration'); addModifier(s, n, 'meiji_restoration', 'Meiji Restoration', 12 * 365, { production: 0.03, militaryMorale: 0.03 }); return 'Edo becomes Tokyo, the eastern capital. The emperor moves in; the domains\' days are numbered.'; }),
+    C('Imperial victory: Edo surrenders, domains to be abolished', 'Restoration by arms; revolution by decree next.', (s, n) => { spawnArmySafe(s, n, 'kyoto', 4, 'infantry', 'Imperial Army'); P(s, n, 25); LOY(s, n, 0.05); setFlag(s, 'meiji_restoration'); addModifier(s, n, 'meiji_restoration', 'Meiji Restoration', 14 * 365, { production: 0.04, militaryMorale: 0.04, research: 0.18 }); return 'Edo becomes Tokyo, the eastern capital. The emperor moves in; the domains\' days are numbered.'; }),
     C('Bakufu victory: a Tokugawa modernization', 'The shogunate survives and reforms on its own terms.', (s, n) => { RAD(s, n, 0.05); igShift(s, n, 'landowners', 12); setFlag(s, 'bakufu_survives'); return 'Imperial forces are checked and the shogunate endures, chastened and arming. Japan modernizes as a feudal federation, slower and more brittle.'; }),
   ] }),
 E({ id: 'jpn_meiji_reforms', category: 'asia', nation: 'JPN', major: true,
@@ -1794,7 +1845,7 @@ E({ id: 'jpn_meiji_reforms', category: 'asia', nation: 'JPN', major: true,
     (getFlag(s, 'meiji_restoration') || getFlag(s, 'imperial_restoration') || year(s) >= 1872),
   text: () => `In five years the oligarchs dismantle feudal Japan: domains abolished for prefectures (1871), the Iwakura Mission tours the West studying everything, a land tax in cash replaces rice dues, conscription creates a national army of commoners, samurai stipends are commuted to bonds and sword-wearing banned, compulsory schooling proclaimed, railways and telegraphs built by the state. It is the century's most deliberate modernization, executed by men who had been samurai against the samurai order. The costs are real — peasant tax revolts, samurai rebellions, inflation — and the catch-up bonuses enormous: within thirty years Japan fields a modern army and navy, a constitution, and an industrial base no other Asian state approaches.`,
   choices: [
-    C('Full programme: han abolished, conscription, land tax, schools', 'Revolution from above, at speed.', (s, n) => { T(s, n, -150); bump(N(s, n), 'literacy', 8, 0, 100); igShift(s, n, 'landowners', -15, -0.04); igShift(s, n, 'military', 12, 0.03); setLaw(s, n, 'military_service', 'universal_conscription'); addModifier(s, n, 'meiji_modernization', 'Meiji modernization', 20 * 365, { production: 0.07, militaryMorale: 0.05, growth: 0.01 }); setFlag(s, 'meiji_modernizing'); return 'Prefectures replace domains and conscripts replace samurai. Japan is being rebuilt as a machine for revising the unequal treaties.'; }),
+    C('Full programme: han abolished, conscription, land tax, schools', 'Revolution from above, at speed.', (s, n) => { T(s, n, -150); bump(N(s, n), 'literacy', 10, 0, 100); igShift(s, n, 'landowners', -15, -0.04); igShift(s, n, 'military', 12, 0.03); setLaw(s, n, 'military_service', 'universal_conscription'); setLaw(s, n, 'education', 'public_schools'); P(s, n, 25); addModifier(s, n, 'meiji_modernization', 'Meiji modernization', 26 * 365, { production: 0.11, militaryMorale: 0.06, growth: 0.01, research: 0.55, prestige: 0.16 }); setFlag(s, 'meiji_modernizing'); return 'Prefectures replace domains and conscripts replace samurai. Japan is being rebuilt as a machine for revising the unequal treaties.'; }),
     C('Gradual reform: keep domains and stipends', 'Modernize without revolutionizing society.', (s, n) => { igShift(s, n, 'landowners', 8); addModifier(s, n, 'gradual_modernization', 'Gradual modernization', 15 * 365, { production: 0.03 }); return 'The domains survive as modernizing provinces. Japan changes at the speed its lords permit.'; }),
   ] }),
 E({ id: 'jpn_satsuma_rebellion', category: 'asia', nation: 'JPN', major: true,
@@ -1810,7 +1861,7 @@ E({ id: 'jpn_constitution_industry', category: 'asia', nation: 'JPN', major: tru
   trigger: s => alive(s, 'JPN') && yearBetween(s, 1885, 1897) && getFlag(s, 'meiji_modernizing'),
   text: () => `The Meiji Constitution of 1889 — Prussian-modelled, emperor-sovereign, with a Diet the oligarchs expect to manage — crowns the institutional programme; state-built factories are sold to private combines that become zaibatsu; textile exports earn the foreign exchange for steel and warships. In 1894 Britain agrees to revise the unequal treaties, extraterritoriality to end in 1899: the founding national goal achieved in forty years. Japan enters the 1890s as the only non-Western state the powers must treat as a peer, and immediately tests the status against China over Korea. Modernization's success creates its own next question: empire, or satiation?`,
   choices: [
-    C('Promulgate the constitution; revise the treaties', 'A peer among powers by 1894.', (s, n) => { P(s, n, 45); bump(N(s, n), 'literacy', 5, 0, 100); setLaw(s, n, 'governance', 'constitutional_monarchy'); addModifier(s, n, 'meiji_constitution', 'Meiji Constitution', 15 * 365, { production: 0.05, radicals: -0.02 }); setFlag(s, 'japan_great_power_track'); return 'The constitution is promulgated and Britain signs treaty revision. Japan has done in a generation what China has not in three.'; }),
+    C('Promulgate the constitution; revise the treaties', 'A peer among powers by 1894.', (s, n) => { P(s, n, 75); bump(N(s, n), 'literacy', 6, 0, 100); setLaw(s, n, 'governance', 'constitutional_monarchy'); addModifier(s, n, 'meiji_constitution', 'Meiji Constitution', 18 * 365, { production: 0.06, radicals: -0.02, research: 0.25, prestige: 0.16 }); setFlag(s, 'japan_great_power_track'); return 'The constitution is promulgated and Britain signs treaty revision. Japan has done in a generation what China has not in three.'; }),
     C('Delay constitutionalism; oligarchy unbound', 'No Diet to trouble the genrō.', (s, n) => { RAD(s, n, 0.05); igShift(s, n, 'intelligentsia', -12); return 'The oligarchs rule without a constitution. The freedom-and-people\'s-rights movement radicalizes in reply.'; }),
   ] }),
 E({ id: 'qin_self_strengthening', category: 'asia', nation: 'QIN', major: true,
@@ -1904,28 +1955,35 @@ E({ id: 'bur_british_annexation', category: 'asia', nation: 'BUR',
 ];
 // ================= AFRICA & MIDDLE EAST =================
 const AFRICA_EVENTS = [
-E({ id: 'egy_suez_concession', category: 'africa', nation: 'EGY', major: true,
+E({ id: 'egy_suez_concession', category: 'africa', nation: 'any', perNation: true, major: true,
   title: '1854: The Suez Concession — De Lesseps and the Canal Company',
-  trigger: s => alive(s, 'EGY') && yearBetween(s, 1853, 1862),
+  trigger: (s, n) => {
+    const recipient = alive(s, 'EGY') ? 'EGY' : (alive(s, 'FRA') ? 'FRA' : 'GBR');
+    return n === recipient && yearBetween(s, 1853, 1868) && !getFlag(s, 'suez_concession');
+  },
   text: () => `Ferdinand de Lesseps, French consul turned promoter, persuades Said Pasha to grant a 99-year concession for a canal through the Isthmus of Suez — a ditch that will cut the London-Bombay voyage by weeks and make Egypt the hinge of world trade. The terms favour the company: Egypt provides labour and land, takes a minority of shares, and guarantees the enterprise against its own treasury. Britain, fearing a French-controlled artery to India, opposes the project diplomatically for a decade. The canal is simultaneously Egypt's modernization showcase and the instrument of its financial subjugation: the debt incurred to build it leads, by a straight line, to British occupation in 1882.`,
   choices: [
     C('Grant the concession to the Suez Canal Company', 'French capital, Egyptian labour, 99 years.', (s, n) => { T(s, n, -80); P(s, n, 15); addRel(s, n, 'FRA', 25); addRel(s, n, 'GBR', -15); setFlag(s, 'suez_concession'); return 'The concession is signed and surveyors fan out across the isthmus. London begins calculating how to control a canal it failed to prevent.'; }),
     C('Build the canal as an Egyptian state work', 'Egyptian finance, Egyptian sovereignty, slower digging.', (s, n) => { T(s, n, -250); P(s, n, 20); addRel(s, n, 'FRA', -10); setFlag(s, 'suez_concession'); setFlag(s, 'suez_egyptian'); return 'The canal proceeds as a state enterprise. The debt is Egypt\'s, but so, crucially, is the canal.'; }),
     C('Refuse: no canal through Egypt', 'The isthmus stays desert; trade sails around Africa.', (s, n) => { addRel(s, n, 'GBR', 10); P(s, n, -5); return 'The concession is refused. World trade keeps the Cape route and Egypt keeps its independence a while longer.'; }),
   ] }),
-E({ id: 'egy_suez_construction', category: 'africa', nation: 'EGY', major: true,
+E({ id: 'egy_suez_construction', category: 'africa', nation: 'any', perNation: true, major: true,
   title: '1859-69: Digging the Canal — Corvée and Debt',
-  trigger: s => alive(s, 'EGY') && yearBetween(s, 1859, 1870) && getFlag(s, 'suez_concession'),
+  trigger: (s, n) => {
+    const recipient = alive(s, 'EGY') ? 'EGY' : (alive(s, 'FRA') ? 'FRA' : 'GBR');
+    return n === recipient && yearBetween(s, 1859, 1874) && getFlag(s, 'suez_concession');
+  },
   text: () => `Tens of thousands of Egyptian fellahin are conscripted by corvée to dig with picks and baskets in the desert; cholera and exhaustion kill thousands whose names no company report records. Ismail Pasha, succeeding Said, borrows in Paris and London at ruinous rates to buy Egypt's shares and modernize Cairo for the opening — palaces, opera house, Haussmann boulevards. The canal is an engineering triumph built on coerced labour and foreign loans, the characteristic finance of the century's megaprojects. When it opens, Egypt will own a minority stake in the world's most strategic waterway and debts it cannot service.`,
   choices: [
-    C('Corvée labour and foreign loans: finish on schedule', 'The ditch dug by conscripts; the debt by bankers.', (s, n) => { T(s, n, -200); RAD(s, n, 0.06); popLoss(s, ['suez', 'cairo'], 0.03); addModifier(s, n, 'suez_debt', 'Suez debt', 15 * 365, { taxEfficiency: -0.04, radicals: 0.02 }); return 'The canal advances through the desert on conscript labour. European bondholders acquire a mortgage on Egypt\'s future.'; }),
-    C('Paid labour and slower construction', 'Wages instead of corvée; opening delayed, legitimacy kept.', (s, n) => { T(s, n, -280); RAD(s, n, -0.02); return 'Workers are hired, not conscripted, and the digging slows. The canal that opens will not be a graveyard with a waterway through it.'; }),
+    C('Corvée labour and foreign loans: finish on schedule', 'The ditch dug by conscripts; the debt by bankers.', (s, n) => { T(s, n, 250); RAD(s, n, 0.06); popLoss(s, ['suez', 'cairo'], 0.03); setFlag(s, 'suez_building'); startSuezSafe(s, n); addModifier(s, n, 'suez_debt', 'Suez debt', 15 * 365, { taxEfficiency: -0.04, radicals: 0.02 }); return 'The canal advances through the desert on conscript labour. European bondholders acquire a mortgage on Egypt\'s future.'; }),
+    C('Paid labour and slower construction', 'Wages instead of corvée; opening delayed, legitimacy kept.', (s, n) => { T(s, n, 120); RAD(s, n, -0.02); setFlag(s, 'suez_building'); startSuezSafe(s, n); return 'Workers are hired, not conscripted, and the digging slows. The canal that opens will not be a graveyard with a waterway through it.'; }),
   ] }),
 E({ id: 'suez_opening', category: 'africa', nation: 'any', perNation: true, major: true,
   title: '1869: The Suez Canal Opens',
   trigger: (s, n) => {
     const recipient = alive(s, 'EGY') ? 'EGY' : (alive(s, 'GBR') ? 'GBR' : 'FRA');
-    return n === recipient && yearBetween(s, 1868, 1874) && getFlag(s, 'suez_concession');
+    return n === recipient && yearBetween(s, 1868, 1882) &&
+      (getFlag(s, 'suez_concession') || getFlag(s, 'suez_building'));
   },
   text: () => `Empress Eugénie leads the procession of yachts through the canal in November 1869; Verdi's Aida is commissioned for Cairo's new opera house. The voyage from London to Bombay falls from three months around the Cape to three weeks. Steamships, which need coaling stations, now thread the Mediterranean, Red Sea, and Indian Ocean into a single imperial artery — and Egypt, astride it, becomes too strategic for any power to leave in weak hands. The canal's opening is thus both Egypt's apotheosis and the beginning of its occupation: within thirteen years British troops will land to secure the waterway from the Egyptians.`,
   choices: [
@@ -1968,10 +2026,10 @@ E({ id: 'congo_free_state', category: 'africa', nation: 'any', perNation: true, 
 E({ id: 'scramble_race', category: 'africa', nation: 'any', perNation: true, once: false, cooldownYears: 5,
   title: 'The Scramble: Effective Occupation',
   trigger: (s, n) => ['GBR', 'FRA', 'GER', 'ITA', 'SPA', 'POR', 'BEL'].includes(n) && alive(s, n) &&
-    yearBetween(s, 1884, 1900) && hashChance(s, n, 'scramble', 0.14),
+    yearBetween(s, 1884, 1900) && hashChance(s, n, 'scramble', 0.07),
   text: () => `The Berlin rules require effective occupation — flags, treaties, stations — so columns race for the interior: French from Senegal toward Chad and the Nile, British from the Cape toward Cairo in Rhodes's dream, Germans into East and South-West Africa, Italians toward Ethiopia. African states resist with varying success: Samori's empire fights France for a decade, the Ashanti hold out to 1900, Ethiopia destroys an Italian army at Adwa. By 1900 perhaps ninety percent of Africa is under European rule, partitioned by straight lines through peoples who were not consulted. The race's endpoint is Fashoda in 1898, where French and British columns meet on the Nile and nearly start the war the alliance system later manages.`,
   choices: [
-    C('Race for the interior: columns, treaties, stations', 'Effective occupation before a rival flag arrives.', (s, n) => { T(s, n, -90); P(s, n, 18); INF(s, n, 5); const targets = ['lagos', 'accra', 'dakar', 'kinshasa', 'nairobi', 'dar_es_salaam', 'maputo', 'luanda', 'windhoek', 'harare', 'mogadishu']; for (const p of targets) { if (s.provinces && s.provinces[p] && !ownerOf(s, p)) { colonizeSafe(s, n, p); break; } } addModifier(s, n, 'scramble_claims', 'Scramble claims', 10 * 365, { production: 0.02 }); return 'Columns march and treaties are signed with chiefs who cannot read them. The map fills with your colour.'; }),
+    C('Race for the interior: columns, treaties, stations', 'Effective occupation before a rival flag arrives.', (s, n) => { T(s, n, -90); P(s, n, 18); INF(s, n, 5); const targets = ['lagos', 'dar_es_salaam', 'zanzibar', 'abidjan', 'libreville', 'mogadishu', 'kinshasa', 'nairobi', 'windhoek', 'harare']; for (const p of targets) { if (s.provinces && s.provinces[p] && ownerOf(s, p) === 'UNC') { colonizeSafe(s, n, p); break; } } addModifier(s, n, 'scramble_claims', 'Scramble claims', 10 * 365, { production: 0.02 }); return 'Columns march and treaties are signed with chiefs who cannot read them. The map fills with your colour.'; }),
     C('Consolidate existing colonies; skip the race', 'Depth over breadth in Africa.', (s, n) => { addModifier(s, n, 'colonial_consolidation', 'Colonial consolidation', 8 * 365, { production: 0.03 }); return 'Existing colonies get railways and administrators instead of new flags. Rivals take the interior and the incidents that come with it.'; }),
   ] }),
 E({ id: 'zulu_war', category: 'africa', nation: 'GBR', major: true, aiWeights: [0.80, 0.10, 0.10],
@@ -1986,10 +2044,10 @@ E({ id: 'zulu_war', category: 'africa', nation: 'GBR', major: true, aiWeights: [
   ] }),
 E({ id: 'eth_modernization', category: 'africa', nation: 'ETH', major: true,
   title: 'Ethiopia Modernizes: Tewodros, Yohannes, Menelik',
-  trigger: s => alive(s, 'ETH') && yearBetween(s, 1855, 1890),
+  trigger: s => alive(s, 'ETH') && yearBetween(s, 1850, 1892),
   text: () => `Ethiopia — an ancient Christian empire of highland kingdoms — reunifies under Tewodros II, who builds cannon, courts British help, and dies at Magdala in 1868 when that help arrives as an invasion to rescue hostages. Yohannes IV defeats Egyptians and Mahdists; Menelik II, expanding south and buying modern rifles with coffee and ivory revenues, plays Italy, France, and Russia against each other for arms. The pattern is the successful version of Self-Strengthening: a centralized monarchy taxing trade to import weapons, adopting technique without surrendering sovereignty, and preparing for the colonial test everyone knows is coming.`,
   choices: [
-    C('Arms imports, centralization, southern expansion', 'Menelik\'s programme: rifles for coffee, empire for survival.', (s, n) => { T(s, n, -100); spawnArmySafe(s, n, 'addis_ababa', 5, 'infantry', 'Imperial Army'); addModifier(s, n, 'ethiopian_modernization', 'Ethiopian modernization', 15 * 365, { militaryMorale: 0.06, production: 0.03 }); setFlag(s, 'ethiopia_armed'); P(s, n, 20); return 'Rifles and artillery reach Addis Ababa by caravan. Ethiopia is arming for the test Italy is preparing.'; }),
+    C('Arms imports, centralization, southern expansion', 'Menelik\'s programme: rifles for coffee, empire for survival.', (s, n) => { T(s, n, -100); spawnArmySafe(s, n, 'addis_ababa', 6, 'infantry', 'Imperial Army'); spawnArmySafe(s, n, 'gondar', 3, 'infantry', 'Northern Host'); for (const p of ['addis_ababa','gondar','harar']) if (s.provinces && s.provinces[p] && owns(s, n, p)) s.provinces[p].fort = (s.provinces[p].fort || 0) + 1; const eth = N(s, n); if (eth) { eth.techs = eth.techs || []; for (const t of ['percussion_rifles','army_professionalism']) if (!eth.techs.includes(t)) eth.techs.push(t); } addRel(s, n, 'FRA', 18); addRel(s, n, 'RUS', 18); addModifier(s, n, 'ethiopian_modernization', 'Ethiopian modernization', 26 * 365, { militaryMorale: 0.09, production: 0.04, research: 0.16 }); setFlag(s, 'ethiopia_armed'); P(s, n, 28); return 'Rifles and artillery reach Addis Ababa by caravan. Ethiopia is arming for the test Italy is preparing.'; }),
     C('Traditional levy and diplomacy', 'The highland host and foreign friendships.', (s, n) => { addRel(s, n, 'FRA', 10); addRel(s, n, 'RUS', 10); return 'Ethiopia relies on numbers, terrain, and patrons. The patrons\' rifles, when needed, may not arrive.'; }),
   ] }),
 E({ id: 'eth_adwa', category: 'africa', nation: 'ETH', major: true, aiWeights: [0.85, 0.15],
@@ -1997,7 +2055,7 @@ E({ id: 'eth_adwa', category: 'africa', nation: 'ETH', major: true, aiWeights: [
   trigger: s => alive(s, 'ETH') && yearBetween(s, 1894, 1900) && (alive(s, 'ITA') || year(s) >= 1896),
   text: () => `Italy, claiming a protectorate over Ethiopia from a mistranslated treaty clause, invades from Eritrea to enforce it. Menelik mobilizes the empire — perhaps 100,000 men with modern rifles bought from France and Russia — and at Adwa on 1 March 1896 annihilates the Italian army, killing or capturing some 11,000. It is the Scramble's decisive African victory: Italy recognizes Ethiopian independence, the Crispi government falls, and Ethiopia becomes the symbol of African sovereignty for a century, its flag the source of pan-African colours. Native states could win — with centralization, arms imports, numbers, and terrain, against an overextended colonial army.`,
   choices: [
-    C('Total mobilization: Adwa', 'The imperial host destroys the invasion.', (s, n) => { if (alive(s, 'ITA')) { declareWarSafe(s, 'ITA', n, 'humiliate'); P(s, 'ITA', -35); WE(s, 'ITA', 0.08); addRel(s, n, 'ITA', -20); } spawnArmySafe(s, n, 'gondar', 6, 'infantry', 'Menelik\'s Host'); P(s, n, 50); LOY(s, n, 0.06); setFlag(s, 'adwa_victory'); return 'Adwa annihilates the Italian army and the protectorate claim with it. Ethiopia\'s independence is recognized by the power that came to end it.'; }),
+    C('Total mobilization: Adwa', 'The imperial host destroys the invasion.', (s, n) => { const armed = getFlag(s, 'ethiopia_armed'); if (alive(s, 'ITA')) { declareWarSafe(s, 'ITA', n, 'humiliate'); P(s, 'ITA', armed ? -48 : -25); WE(s, 'ITA', armed ? 0.14 : 0.06); addRel(s, n, 'ITA', -20); if (armed) { for (const p of ['addis_ababa','gondar','harar']) if (ownerOf(s, p) === 'ITA') transferProvince(s, p, n); endWarSafe(s, 'ITA', n); } } spawnArmySafe(s, n, 'gondar', armed ? 8 : 6, 'infantry', 'Menelik\'s Host'); if (s.provinces && s.provinces.addis_ababa && owns(s, n, 'addis_ababa')) s.provinces.addis_ababa.fort = (s.provinces.addis_ababa.fort || 0) + 1; P(s, n, armed ? 62 : 38); LOY(s, n, 0.06); addModifier(s, n, 'adwa_guarantee', 'Adwa: independence recognized', 18 * 365, { militaryMorale: 0.05, prestige: 0.08 }); setFlag(s, 'adwa_victory'); return armed ? 'Adwa annihilates the Italian army and the protectorate claim with it; Rome recognizes Ethiopian independence and the highlands stay Ethiopian.' : 'The imperial host meets the invasion in the mountains; without Menelik\'s imported rifles the issue is still in doubt, and the war goes on.'; }), // armed Adwa ends the invasion; unarmed, it can still fail
     C('Accept the Italian protectorate', 'Sovereignty surrendered to avoid invasion.', (s, n) => { P(s, n, -25); addRel(s, n, 'ITA', 15); addModifier(s, n, 'italian_protectorate', 'Italian protectorate', 15 * 365, { radicals: 0.04 }); return 'The treaty clause is accepted and Ethiopia becomes an Italian protectorate. The highland lords begin planning the revolt.'; }),
   ] }),
 E({ id: 'mahdist_revolt', category: 'africa', nation: 'any', perNation: true, major: true,
@@ -2162,6 +2220,7 @@ function ensureState(s) {
   s.eventLog = Array.isArray(s.eventLog) ? s.eventLog : [];
   s.notifications = Array.isArray(s.notifications) ? s.notifications : [];
   s.eventCooldowns = (s.eventCooldowns && typeof s.eventCooldowns === 'object') ? s.eventCooldowns : {};
+  s.eventCounts = (s.eventCounts && typeof s.eventCounts === 'object') ? s.eventCounts : {};
   if (s.pendingEvent === undefined) s.pendingEvent = null;
   return true;
 }
@@ -2176,6 +2235,7 @@ function eligible(s) {
       if (!alive(s, nation)) continue;
       const key = firedKey(e, nation);
       if (e.once && s.firedEvents.includes(key)) continue;
+      if (!e.once && e.maxFires && (s.eventCounts?.[key] || 0) >= e.maxFires) continue;
       if ((s.eventCooldowns[key] || 0) > (s.day || 0)) continue;
       let ok = false;
       try { ok = !!e.trigger(s, nation); } catch (err) { ok = false; }
@@ -2192,7 +2252,11 @@ function resolveEvent(s, event, nation, choiceIndex) {
   try { result = choices[idx].effects(s, nation) || ''; } catch (err) { result = `(${event.title}: effects could not be applied.)`; }
   const key = firedKey(event, nation);
   if (event.once && !s.firedEvents.includes(key)) s.firedEvents.push(key);
-  if (!event.once) s.eventCooldowns[key] = (s.day || 0) + (event.cooldownYears || 3) * 365;
+  if (!event.once) {
+    s.eventCooldowns[key] = (s.day || 0) + (event.cooldownYears || 3) * 365;
+    s.eventCounts = s.eventCounts || {};
+    s.eventCounts[key] = (s.eventCounts[key] || 0) + 1;
+  }
   let text = '';
   try { text = typeof event.text === 'function' ? event.text(s, nation) : String(event.text || ''); } catch (err) { text = ''; }
   s.eventLog.push({ day: s.day || 0, date: s.date ? { ...s.date } : null, title: event.title,
@@ -2290,23 +2354,59 @@ const ROMANIAN_DECISIONS_COMMON = [
       return 'Colonist villages with straight streets and full barns appear on the steppe. Neighbours grumble, then copy their ploughs.'; }),
   D('invite_foreign_prince', 'Invite a Foreign Prince',
     'Import a prince from a European dynasty to stand above boyar factions and guarantee the state internationally — the Carol solution.',
-    (s, n) => need(alive(s, n) && year(s) >= 1850, 'No dynasty will send a prince before 1850.'),
+    (s, n) => need(alive(s, n) && year(s) >= 1862 && (alive(s, 'ROM') || (N(s, n)?.prestige || 0) >= 50),
+      'No dynasty will send a prince before 1862, and not to a state without standing (unify, or reach prestige 50).'),
     (s, n) => { P(s, n, 25); addRel(s, n, 'PRU', 25); addRel(s, n, 'GER', 15); LOY(s, n, 0.04);
       addModifier(s, n, 'foreign_dynasty', 'Foreign dynasty', 15 * 365, { radicals: -0.02, militaryMorale: 0.03 });
       return 'A Hohenzollern prince arrives incognito and is ratified by plebiscite. The throne is now above the boyar succession struggle.'; }),
 ];
 const unifyDecision = D('unify_principalities', 'Unify the Principalities',
-  'Merge Wallachia and Moldavia into Romania. Requires both principalities alive, decent relations or prestige, and the unionist moment (1848 or later).',
+  'Merge Wallachia and Moldavia into Romania - still an Ottoman tributary until independence is won. The historical road runs through 1848, the Crimean War and the 1856 Paris Convention; forcing union earlier demands exceptional prestige, a French patron, reforms at home and a distracted Porte. Costs £120k to merge two administrations.',
   (s, n) => {
     if (!alive(s, 'WAL') || !alive(s, 'MOL')) return need(false, 'Both Wallachia and Moldavia must exist.');
     if (alive(s, 'ROM')) return need(false, 'Romania already exists.');
-    if (year(s) < 1848) return need(false, 'Unionism needs 1848 first.');
-    return need(rel(s, 'WAL', 'MOL') >= -10 || (N(s, 'WAL').prestige || 0) + (N(s, 'MOL').prestige || 0) >= 30,
-      'Relations between the principalities are too poor and prestige too low.');
+    if (atWarWith(s, 'WAL', 'MOL')) return need(false, 'The principalities are at war with each other.');
+    const prestigeSum = (N(s, 'WAL').prestige || 0) + (N(s, 'MOL').prestige || 0);
+    const laws = N(s, n)?.laws || {};
+    const reforms = [
+      ['free_labor', 'workers_protections'].includes(laws.labor),
+      ['public_schools', 'compulsory_education'].includes(laws.education),
+      laws.governance && laws.governance !== 'absolute_monarchy',
+      ['tolerated_minorities', 'separation_church_state'].includes(laws.religion_citizenship),
+    ].filter(Boolean).length;
+    const ott = N(s, 'OTT');
+    const ottWeak = !alive(s, 'OTT') || (ott?.warExhaustion || 0) > 0.2
+      || (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes('OTT')
+        && [...(w.attackers || []), ...(w.defenders || [])].some(id => GP.includes(id) && id !== 'OTT'));
+    if (year(s) < 1856) {
+      // The one-click 1848 union is gone: only a major, deliberate effort
+      // (prestige, patron, reforms, Ottoman distraction) forces it early.
+      const exceptional = year(s) >= 1850 && prestigeSum >= 105 && rel(s, 'WAL', 'MOL') >= 45
+        && rel(s, n, 'FRA') >= 35 && reforms >= 3 && ottWeak;
+      return need(exceptional,
+        'Union needs the Crimean/Paris Convention window (1856+) - or, before that, exceptional effort: combined prestige 105+, WAL-MOL relations 45+, French patronage (relations 35+), 3+ reforms, and the Porte distracted by a great-power war.');
+    }
+    if (rel(s, 'WAL', 'MOL') < -10 && prestigeSum < 60) {
+      return need(false, 'Relations between the principalities are too poor and combined prestige too low (need relations -10+ or prestige 60+).');
+    }
+    if (reforms < 1 && year(s) < 1862) {
+      return need(false, 'The unionist programme needs at least one post-1848 reform (free labour, public schools, constitutional government, or tolerated minorities) before 1862.');
+    }
+    return need(((N(s, n) || {}).treasury || 0) >= 120, 'Merging two administrations costs £120k.');
   },
-  (s, n) => { const ok = formNationSafe(s, ['WAL', 'MOL'], 'ROM');
-    if (alive(s, 'ROM')) { P(s, 'ROM', 40); LOY(s, 'ROM', 0.05); }
-    return ok ? 'The two assemblies proclaim one state: România. The empires protest; the fact stands.' : 'Union is proclaimed but the merger cannot be enforced in this timeline.'; });
+  (s, n) => {
+    pay(s, n, 120);
+    const ok = formNationSafe(s, ['WAL', 'MOL'], 'ROM');
+    if (alive(s, 'ROM')) {
+      P(s, 'ROM', 15); LOY(s, 'ROM', 0.05); INF(s, 'ROM', 4);
+      addRel(s, 'ROM', 'OTT', -25); addRel(s, 'ROM', 'AUS', -15);
+      addRel(s, 'ROM', 'RUS', -10); addRel(s, 'ROM', 'FRA', 15);
+      addModifier(s, 'ROM', 'union_1859', 'Union of the Principalities', 8 * 365, { radicals: -0.03, taxEfficiency: 0.03 });
+    }
+    return ok
+      ? 'The two assemblies proclaim one state: România - still paying tribute to Istanbul, which demands explanations and receives a government instead. Vienna and St. Petersburg protest; Paris applauds. Independence remains to be won.'
+      : 'Union is proclaimed but the merger cannot be enforced in this timeline.';
+  });
 
 const GENERIC_DECISIONS = [
   D('generic_national_bank', 'Found a National Bank', 'A central bank to stabilize credit, issue notes, and fund the state without foreign syndicates.',
@@ -2376,7 +2476,8 @@ export const NATION_FLAVOR = {
       claimDecision('claim_bukovina', 'Claim Bukovina', ['cernauti', 'suceava'], 'AUS',
         'Proclaim the claim to Bukovina, taken by Austria in 1775.'),
       D('oil_concessions', 'Grant Oil Concessions', 'License foreign majors in the Prahova valley for royalties and refineries.',
-        (s, n) => need(owns(s, n, 'ploiesti'), 'Requires Ploiești.'),
+        (s, n) => need(owns(s, n, 'ploiesti') && year(s) >= 1857 && (hasTech(s, n, 'oil_drilling') || year(s) >= 1870),
+          'Requires Ploiești, the oil era (1857+), and oil-drilling technology (or 1870+).'),
         (s, n) => { T(s, n, 220); addModifier(s, n, 'oil_concessions', 'Foreign oil concessions', 12 * 365, { production: 0.07 });
           return 'Steaua Română and Astra Română drill the Prahova valley. Royalties fund the state; Ploiești enters every general staff\'s target list.'; }),
       D('fortify_carpathian_passes', 'Fortify the Carpathian Passes', 'Forts and military roads at Predeal, Bran, Oituz, and Turnu Roșu.',
@@ -2385,10 +2486,40 @@ export const NATION_FLAVOR = {
           for (const p of ['brasov', 'ploiesti', 'bacau', 'sibiu']) if (s.provinces && s.provinces[p] && owns(s, n, p)) { s.provinces[p].fort = (s.provinces[p].fort || 0) + 1; f++; }
           addModifier(s, n, 'carpathian_forts', 'Carpathian fortifications', 15 * 365, { militaryMorale: 0.04 });
           return `Pass fortifications strengthened${f ? ` in ${f} province(s)` : ''}. Any army crossing the Carpathians will now pay the toll.`; }),
-      D('declare_independence', 'Declare Full Independence', 'End Ottoman suzerainty by proclamation — and be ready to defend it.',
-        (s, n) => need(alive(s, n) && alive(s, 'OTT') && year(s) >= 1860, 'Requires the Ottoman Empire to exist and the year to be 1860+.'),
-        (s, n) => { P(s, n, 30); addRel(s, n, 'OTT', -40); LOY(s, n, 0.04);
-          return 'Parliament proclaims independence. Recognition will follow the army\'s performance, as it did in 1877.'; }),
+      D('declare_independence', 'Declare Full Independence', 'End Ottoman suzerainty by proclamation: tribute stops, the customs union ends, and the Porte may answer with war. Costs £250k in recognition diplomacy and a war chest. Safer when the Porte is distracted, exhausted, or the year is 1877+.',
+        (s, n) => {
+          const self = N(s, n);
+          if (!alive(s, n) || !self?.suzerain) return need(false, 'Already independent - no suzerainty to throw off.');
+          if (year(s) < 1860) return need(false, 'No proclamation before 1860 will be recognized.');
+          const ottDistracted = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes('OTT'));
+          if ((self.prestige || 0) < 45 && year(s) < 1876 && !ottDistracted) {
+            return need(false, 'Needs prestige 45+, a distracted Porte, or the 1876+ Eastern Crisis.');
+          }
+          return need((self.treasury || 0) >= 250, 'Recognition diplomacy and a war chest cost £250k.');
+        },
+        (s, n) => {
+          const self = N(s, n);
+          const suzerain = self.suzerain;
+          pay(s, n, 250);
+          self.suzerain = null;
+          if (self.customsUnion === suzerain) self.customsUnion = null;
+          P(s, n, 20); INF(s, n, 5); LOY(s, n, 0.04);
+          addRel(s, n, suzerain, -60); addRel(s, n, 'AUS', -15); addRel(s, n, 'RUS', -10);
+          addRel(s, n, 'FRA', 10); addRel(s, n, 'GBR', 10);
+          // Ottoman reaction: likelier early and when the Porte is free to act.
+          const ott = N(s, suzerain);
+          const ottAtWar = (s.wars || []).some(w => [...(w.attackers || []), ...(w.defenders || [])].includes(suzerain));
+          let warChance = year(s) < 1870 ? 0.55 : year(s) < 1877 ? 0.35 : 0.15;
+          if (ottAtWar) warChance *= 0.35;
+          if ((ott?.warExhaustion || 0) > 0.3) warChance *= 0.5;
+          if ((self.prestige || 0) >= 70) warChance *= 0.7;
+          if (alive(s, suzerain) && rngSafe(s) < warChance) {
+            declareWarSafe(s, suzerain, n, 'humiliate');
+            mobilizeSafe(s, n);
+            return `Parliament proclaims independence - and Istanbul answers with an army. Tribute is ended; recognition will follow the army's performance, as it did in 1877.`;
+          }
+          return 'Parliament proclaims independence. The Porte protests, the tribute stops, and Paris and London recognize the fact. The suzerainty is ended.';
+        }),
       ...ROMANIAN_DECISIONS_COMMON,
     ],
     modifier: { id: 'national_programme', label: 'National programme', effects: { militaryMorale: 0.02 } } },

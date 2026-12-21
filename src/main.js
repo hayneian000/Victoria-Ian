@@ -12,7 +12,7 @@ async function loadModule(path, optional = false) {
 }
 
 async function boot() {
-  const [data, sim, military, events, ai, engine, diplomacy, ui] = await Promise.all([
+  const [data, sim, military, events, ai, engine, diplomacy, flavor, ui] = await Promise.all([
     loadModule('./data.js'),
     loadModule('./sim.js'),
     loadModule('./military.js'),
@@ -20,9 +20,10 @@ async function boot() {
     loadModule('./ai.js'),
     loadModule('./engine.js'),
     loadModule('./diplomacy.js', true), // optional: diplomatic plays / front orders
+    loadModule('./flavor.js', true), // optional: tips, quotes, bios, headlines
     loadModule('./ui.js'),
   ]);
-  const api = { data, sim, military, events, ai, engine, diplomacy };
+  const api = { data, sim, military, events, ai, engine, diplomacy, flavor };
   if (typeof ui.initUI === 'function') {
     ui.initUI(api);
   } else {

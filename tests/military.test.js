@@ -296,3 +296,31 @@ test('tropical disease attrition melts unprepared expeditions', { skip }, () => 
   const after = mil.armyStrength(army);
   assert.ok(after < before * 0.99, `disease attrition ${before} -> ${after}`);
 });
+
+test('QA fixes: majors GP-scale targets, Balkan/western garrisons, retreat', { skip }, () => {
+  const state = freshGame(null);
+  for (const major of ['OTT', 'RUS', 'AUS']) {
+    assert.ok(mil.targetBrigades(state, major) >= 16, `${major} target ${mil.targetBrigades(state, major)}`);
+    assert.ok(mil.brigadeCount(state, major) >= 14, `${major} brigades ${mil.brigadeCount(state, major)}`);
+  }
+  // Ottoman army present in the Balkans; Russian army facing west.
+  const ottBalkans = mil.armiesOf(state, 'OTT').some(a =>
+    ['ruse', 'sofia', 'skopje', 'salonica', 'varna', 'plovdiv', 'constanta', 'tulcea'].includes(a.province));
+  assert.ok(ottBalkans, 'Ottoman Balkan garrison');
+  const rusWest = mil.armiesOf(state, 'RUS').some(a =>
+    ['kiev', 'minsk', 'warsaw', 'odessa', 'chisinau', 'st_petersburg'].includes(a.province));
+  assert.ok(rusWest, 'Russian western garrison');
+  // A defeated army retreats instead of vanishing.
+  const s2 = freshGame('WAL');
+  mil.declareWar(s2, 'WAL', 'OTT', { type: 'independence', target: 'OTT' });
+  const walArmy = mil.armiesOf(s2, 'WAL')[0];
+  walArmy.province = 'ruse';
+  for (const b of walArmy.brigades) { b.org = 5; b.strength = 2400; }
+  const ottArmy = mil.armiesOf(s2, 'OTT')[0];
+  ottArmy.province = 'ruse';
+  for (const b of ottArmy.brigades) { b.org = 60; b.strength = 3000; }
+  advanceDays(s2, 12);
+  const survivors = mil.armiesOf(s2, 'WAL');
+  assert.ok(survivors.length >= 1, 'WAL army survives defeat');
+  assert.ok(survivors.some(a => a.province !== 'ruse' || a.move), 'WAL army retreated from Ruse');
+});

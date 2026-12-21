@@ -379,3 +379,15 @@ test('real game: suzerainty seeds protectorates, ranks and play vs Ottomans', { 
   };
   assert.deepEqual(run(), run());
 });
+
+test('QA fixes: relations symmetric; initiator back-down refunds infamy', { skip }, () => {
+  const s = fakeState();
+  dip.addRelation(s, 'AAA', 'BBB', 10);
+  assert.equal(dip.getRelation(s, 'AAA', 'BBB'), 10);
+  assert.equal(dip.getRelation(s, 'BBB', 'AAA'), 10);
+  assert.equal(s.relations['AAA|BBB'], s.relations['BBB|AAA']);
+  const { playId } = dip.startPlay(s, 'AAA', 'BBB', { type: 'humiliate' });
+  assert.equal(s.nations.AAA.infamy, 2);
+  dip.backDown(s, playId, 'AAA');
+  assert.equal(s.nations.AAA.infamy, 0, 'initiator abandonment refunds play infamy');
+});

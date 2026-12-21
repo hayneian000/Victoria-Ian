@@ -169,7 +169,10 @@ function relation(state, a, b) {
 const SUZERAIN = { WAL: 'OTT', MOL: 'OTT', SRB: 'OTT' };
 export function suzerainOf(state, nationId) {
   const n = nation(state, nationId);
-  const s = n?.suzerain || n?.overlord || n?.subjectOf || SUZERAIN[nationId] || null;
+  // The static fallback only covers nation entries with no suzerain field at
+  // all; an explicit null means independence was won and stays won.
+  const s = n && 'suzerain' in n ? (n.suzerain || n.overlord || n.subjectOf || null)
+    : (n?.overlord || n?.subjectOf || SUZERAIN[nationId] || null);
   if (!s || s === nationId) return null;
   const sn = nation(state, s);
   return sn && sn.alive !== false ? s : null;
@@ -380,12 +383,22 @@ function generalMod(state, armies, kind) {
   return found ? clamp(best, -2, 5) : 0;
 }
 
-// Starting force size scaled to nation size; WAL/MOL deliberately small.
+// Peacetime establishment scaled to population, provinces, era and military
+// development. Great powers maintain GP-scale armies all game (the old flat
+// cap of 14 left OTT/RUS/AUS at 17-18 brigades for 44 years while a built-up
+// Romania fielded 19); WAL/MOL start deliberately small as tributaries.
 export function targetBrigades(state, nationId) {
   const provs = provincesOwned(state, nationId);
   const pop = provs.reduce((s, p) => s + (p.pop || 0), 0);
-  if (nationId === 'WAL' || nationId === 'MOL') return 3;
-  return clamp(Math.round(2 + provs.length * 0.22 + pop / 1600), 1, 14);
+  const year = yearOf(state);
+  const era = year < 1850 ? 1 : year < 1870 ? 1.14 : year < 1890 ? 1.32 : 1.5;
+  if (nationId === 'WAL' || nationId === 'MOL') return Math.round(3 * era) + (year >= 1870 ? 2 : 0);
+  const popTerm = pop <= 20000 ? pop / 720 : 27.8 + Math.sqrt(pop - 20000) * 0.018;
+  const techFactor = clamp(0.62 + militaryTechCount(state, nationId) * 0.05, 0.62, 1.12);
+  let target = (2 + provs.length * 0.26 + popTerm) * era * techFactor;
+  // Small Balkan tributaries/kingdoms stay regional, not GP-scale.
+  if (['SRB', 'GRE', 'MNE', 'BUL', 'ALB'].includes(nationId)) target = Math.min(target, 9 * era);
+  return clamp(Math.round(target), 1, 44);
 }
 export function initArmies(state) {
   ensure(state);
@@ -419,14 +432,32 @@ export function initArmies(state) {
     for (let i = 0; i < nGuard; i++) types.push(grd);
     for (let i = 0; i < nCav; i++) types.push(cav);
     for (let i = 0; i < nArt; i++) types.push(art);
-    // Stack locations: capital, then border provinces (by pop), then biggest.
-    const isBorder = p => neighborsOf(state, p.id).some(id => state.provinces[id]?.owner !== n.id);
+    // Stack locations: capital, then threatened borders, then biggest.
+    // Border weight follows the neighbour's strength/hostility, so the
+    // Ottomans garrison the Balkans (not just Mecca/Tunis) and Russia faces
+    // west (not Siberia) from day one.
+    const threatOf = (p) => {
+      let threat = 0;
+      for (const id of neighborsOf(state, p.id)) {
+        const owner = state.provinces[id]?.owner;
+        if (!owner || owner === n.id) continue;
+        const other = nation(state, owner);
+        if (!other || other.alive === false) continue;
+        const otherPop = provincesOwned(state, owner).reduce((a, q) => a + (q.pop || 0), 0);
+        threat += 2 + (other.prestige || 0) / 18 + Math.min(6, otherPop / 4000)
+          + Math.max(0, -relation(state, n.id, owner)) / 25
+          + (suzerainOf(state, owner) === n.id || suzerainOf(state, n.id) === owner ? 2.5 : 0);
+      }
+      return threat;
+    };
     const spots = [];
     const cap = state.provinces[n.capital];
     if (cap && cap.owner === n.id) spots.push(cap);
-    for (const p of provs.filter(isBorder).sort((a, b) => (b.pop || 0) - (a.pop || 0))) if (!spots.includes(p)) spots.push(p);
+    const border = provs.filter(p => threatOf(p) > 0)
+      .sort((a, b) => (threatOf(b) + (b.pop || 0) / 900) - (threatOf(a) + (a.pop || 0) / 900));
+    for (const p of border) if (!spots.includes(p)) spots.push(p);
     for (const p of provs.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))) if (!spots.includes(p)) spots.push(p);
-    const nStacks = total >= 9 ? 4 : total >= 6 ? 3 : total >= 3 ? 2 : 1;
+    const nStacks = total >= 20 ? 6 : total >= 13 ? 5 : total >= 9 ? 4 : total >= 6 ? 3 : total >= 3 ? 2 : 1;
     const stacks = [];
     for (let i = 0; i < Math.min(nStacks, spots.length); i++) stacks.push({ province: spots[i].id, brigades: [] });
     // Round-robin by type so each stack is combined-arms; capital gets the extras.
@@ -465,7 +496,10 @@ export function recruitBrigade(state, nationId, provinceId, type) {
   const def = UNIT_TYPES[type] || {};
   if (def.tech && !(n.techs || []).includes(def.tech))
     return { ok: false, msg: `${def.name || type} requires ${TECHS[def.tech]?.name || def.tech}.` };
-  const cost = (def.cost || 40) + armsPrice(state) * 0.5;
+  // Raising a brigade gets dearer with era and military technology
+  // (breech-loaders, artillery trains, trained cadres are not 1836 militia).
+  const cost = Math.round(((def.cost || 40) + armsPrice(state) * 0.5)
+    * (1 + Math.max(0, yearOf(state) - 1850) * 0.006 + militaryTechCount(state, nationId) * 0.03));
   if ((n.treasury || 0) < cost)
     return { ok: false, msg: `Not enough treasury: need £${Math.round(cost)}k, have £${Math.round(n.treasury || 0)}k.` };
   const available = profThousands(p, 'soldiers') + profThousands(p, 'farmers') + profThousands(p, 'laborers');
@@ -691,6 +725,7 @@ export function goalCost(state, goal) {
   switch (goal.type) {
     case 'humiliate': return 10;
     case 'reparations': return 15;
+    case 'independence': return 30;
     case 'liberate': return 25;
     case 'annex_state': {
       const provs = provincesList(state).filter(p => p.state === goal.state);
@@ -707,7 +742,8 @@ function dominantCulture(p) {
   return entries.length ? entries.sort((a, b) => b[1] - a[1])[0][0] : null;
 }
 function infamyCost(state, attacker, defender, goal) {
-  if ((attacker === 'WAL' || attacker === 'MOL') && defender === 'OTT') return 15; // revolt vs suzerain
+  if (goal?.type === 'independence' && suzerainOf(state, attacker) === defender) return 4; // recognized cause
+  if ((attacker === 'WAL' || attacker === 'MOL' || attacker === 'ROM') && defender === 'OTT') return 15; // revolt vs suzerain
   if (!goal) return 5;
   if (goal.type === 'annex_state' && goal.state) {
     const myCulture = dominantCulture(state.provinces[nation(state, attacker)?.capital]);
@@ -715,7 +751,7 @@ function infamyCost(state, attacker, defender, goal) {
     if (myCulture && stateProvs.length &&
         stateProvs.every(p => dominantCulture(p) === myCulture)) return 5; // unification
   }
-  return { annex_state: 11, humiliate: 3, reparations: 4, liberate: 2 }[goal.type] ?? 5;
+  return { annex_state: 11, humiliate: 3, reparations: 4, liberate: 2, independence: 6 }[goal.type] ?? 5;
 }
 export function truceBetween(state, a, b) {
   ensure(state);
@@ -740,7 +776,8 @@ export function declareWar(state, attacker, defender, goal) {
     notes.push(`${nationName(state, suz)} intervenes as suzerain of ${nationName(state, defender)}.`);
   }
   // Principalities revolting against the Porte: Ottomans get defensive allies.
-  if ((attacker === 'WAL' || attacker === 'MOL') && defender === 'OTT') {
+  if ((attacker === 'WAL' || attacker === 'MOL' || attacker === 'ROM') && defender === 'OTT'
+      && suzerainOf(state, attacker) === 'OTT') {
     const allies = Object.values(state.nations)
       .filter(n => n.alive !== false && n.id !== attacker && n.id !== defender && relation(state, n.id, defender) >= 80)
       .sort((a, b) => relation(state, b.id, defender) - relation(state, a.id, defender))
@@ -751,7 +788,9 @@ export function declareWar(state, attacker, defender, goal) {
   }
   const inf = infamyCost(state, attacker, defender, g);
   A.infamy = clamp((A.infamy || 0) + inf, 0, 60);
-  state.relations[`${attacker}|${defender}`] = clamp(relation(state, attacker, defender) - 60, -200, 200);
+  const relAfter = clamp(relation(state, attacker, defender) - 60, -200, 200);
+  state.relations[`${attacker}|${defender}`] = relAfter;
+  state.relations[`${defender}|${attacker}`] = relAfter; // symmetric
   const war = {
     id: newId(state, 'war', null), attackers: [attacker], defenders,
     goals: g ? [g] : [], score: {}, startDay: state.day, battles: [],
@@ -770,6 +809,7 @@ export function goalLabel(state, goal) {
     case 'humiliate': return `humiliate ${nationName(state, goal.target)}`;
     case 'reparations': return `extract reparations from ${nationName(state, goal.target)}`;
     case 'liberate': return `liberate ${nationName(state, goal.target)}${goal.state ? ` (${goal.state})` : ''}`;
+    case 'independence': return `win independence from ${nationName(state, goal.target)}`;
     default: return goal.type;
   }
 }
@@ -908,6 +948,18 @@ function applyGoal(state, war, goal) {
       if (W) W.prestige = (W.prestige || 0) + 10;
       return `${nationName(state, goal.target)} is humiliated (-20 prestige).`;
     }
+    case 'independence': {
+      if (W) {
+        W.suzerain = null;
+        if (W.customsUnion === goal.target) W.customsUnion = null;
+        W.prestige = (W.prestige || 0) + 15;
+      }
+      if (Array.isArray(state.pacts)) {
+        state.pacts = state.pacts.filter((pact) => !(pact.b === winner
+          && ['protectorate', 'dominion', 'puppet', 'colony'].includes(pact.type)));
+      }
+      return `${nationName(state, winner)} wins independence from ${nationName(state, goal.target)}.`;
+    }
     case 'reparations': {
       const L = nation(state, goal.target);
       const amount = L ? clamp((L.treasury || 0) * 0.25, 50, 600) : 0;
@@ -957,6 +1009,28 @@ export function makePeace(state, warId, opts = {}) {
     }
   }
   const applied = terms.map(g => applyGoal(state, war, g)).filter(Boolean);
+  // De facto independence: a subject that ends a war against its suzerain
+  // clearly ahead (score > 25) is recognized as independent at the peace,
+  // even if the formal goal was Dobruja/humiliation rather than independence.
+  for (const id of [...war.attackers, ...war.defenders]) {
+    const suz = suzerainOf(state, id);
+    if (!suz) continue;
+    const oppSide = war.attackers.includes(id) ? war.defenders : war.attackers;
+    if (!oppSide.includes(suz)) continue;
+    if (sideScore(state, war, id) > 25) {
+      const n = nation(state, id);
+      if (n) {
+        n.suzerain = null;
+        if (n.customsUnion === suz) n.customsUnion = null;
+        n.prestige = (n.prestige || 0) + 12;
+      }
+      if (Array.isArray(state.pacts)) {
+        state.pacts = state.pacts.filter((pact) => !(pact.b === id
+          && ['protectorate', 'dominion', 'puppet', 'colony'].includes(pact.type)));
+      }
+      applied.push(`${nationName(state, id)} is recognized as independent of ${nationName(state, suz)}.`);
+    }
+  }
   // Truces between every opposing pair, 5 years.
   for (const a of war.attackers) for (const d of war.defenders) {
     state.truces = state.truces.filter(t => !((t.a === a && t.b === d) || (t.a === d && t.b === a)));
@@ -1049,24 +1123,35 @@ function sideStrength(armies) { return armies.reduce((s, a) => s + armyStrength(
 function retreatArmies(state, armies, battleProvince) {
   let surrendered = 0;
   for (const army of armies) {
-    // Nearest friendly-controlled province within 3 hops, avoiding hostile stacks.
-    let best = null;
+    // Defeated armies retreat toward friendly territory and the capital;
+    // they only surrender when genuinely encircled (no friendly province
+    // within 6 hops). A beaten stack must not simply vanish.
+    let best = null, bestScore = Infinity;
+    const capitalId = nation(state, army.nation)?.capital;
+    const capProv = capitalId ? state.provinces[capitalId] : null;
     const seen = new Set([army.province]);
     let frontier = [army.province];
-    for (let depth = 0; depth < 3 && !best; depth++) {
+    for (let depth = 0; depth < 6; depth++) {
       const next = [];
       for (const cur of frontier) for (const nb of neighborsOf(state, cur)) {
         if (seen.has(nb)) continue;
         seen.add(nb); next.push(nb);
         const p = state.provinces[nb];
-        const friendly = p && (p.controller === army.nation || isAlly(state, army.nation, p.controller) || p.owner === army.nation);
-        const hostileHere = Object.values(state.armies).some(a => a.province === nb && atWar(state, a.nation, army.nation));
+        const friendly = p && (p.controller === army.nation || p.owner === army.nation
+          || (isAlly(state, army.nation, p.controller) && !atWar(state, army.nation, p.controller)));
+        const hostileHere = Object.values(state.armies).some(a => a.province === nb
+          && atWar(state, a.nation, army.nation) && armyStrength(a) > 600);
         if (friendly && !hostileHere) {
           const path = findPath(state, army.nation, army.province, nb, { ignoreBorders: true });
-          if (path && (!best || path.length < best.length)) best = path;
+          if (!path) continue;
+          const capDist = capProv && isNum(p.x) && isNum(capProv.x)
+            ? Math.hypot(p.x - capProv.x, p.y - capProv.y) / 160 : 0;
+          const score = path.length + capDist + (p.owner === army.nation ? 0 : 1.5);
+          if (score < bestScore) { bestScore = score; best = path; }
         }
       }
       frontier = next;
+      if (best && depth >= 2) break; // a couple of hops of choice is enough
     }
     army.inBattle = null; army.riverCrossing = false;
     if (best?.length) {
@@ -1183,6 +1268,7 @@ function tickBattles(state) {
   const byProvince = {};
   for (const army of Object.values(state.armies)) {
     if (armyStrength(army) <= 0) continue;
+    if (army.shattered && army.stance === 'retreat' && army.move) continue; // routing home
     (byProvince[army.province] ||= []).push(army);
   }
   for (const [provinceId, armies] of Object.entries(byProvince)) {
@@ -1356,7 +1442,7 @@ function tickSupplyAndRecovery(state) {
           }
         }
       }
-      army.brigades = army.brigades.filter(b => b.strength >= 30 || b.reserve);
+      army.brigades = army.brigades.filter(b => b.strength >= (army.shattered ? 10 : 30) || b.reserve);
       if (!army.brigades.length && state.armies[army.id]) removeArmy(state, army);
     }
   }

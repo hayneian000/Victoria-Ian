@@ -156,7 +156,7 @@ export const TECHS = {
   machine_tools: T('Machine Tools', 'production', 800, ['steam_engine'], { industry: 0.1, construction: 0.15 }, 'Precision lathes make machines that make machines.'),
   railways: T('Railways', 'production', 700, ['steam_engine', 'coke_iron'], { trade: 0.12, construction: 0.1, military: 0.05 }, 'Steam on rails shrinks distance for goods, troops and news.'),
   industrial_chemistry: T('Industrial Chemistry', 'production', 1000, ['machine_tools'], { industry: 0.1, agriculture: 0.08 }, 'Acids, dyes and fertilizers from the laboratory to the plant.'),
-  oil_drilling: T('Oil Drilling', 'production', 900, ['steam_engine'], { mining: 0.1 }, 'Derricks turn seeps like those at Ploiesti into an industry.'),
+  oil_drilling: T('Oil Drilling', 'production', 900, ['steam_engine'], { mining: 0.1 }, 'Derricks turn seeps like those at Ploiești into an industry.'),
   oil_refining: T('Oil Refining', 'production', 1100, ['oil_drilling', 'industrial_chemistry'], { industry: 0.1 }, 'Kerosene, then petrol: refining makes crude worth moving.'),
   electricity: T('Electricity', 'production', 1600, ['industrial_chemistry', 'machine_tools'], { industry: 0.16, research: 0.1 }, 'Dynamos, motors and light remake the factory and the city.'),
   automobiles: T('Automobiles & Bicycles', 'production', 1700, ['electricity', 'machine_tools', 'oil_refining'], { industry: 0.14, construction: 0.1, prestige: 0.1 }, 'Early motor cars and safety bicycles: luxury machines that demand rubber, steel and petrol.'),
@@ -341,11 +341,11 @@ export const NATIONS = {
   AUS: N('Austrian Empire', '#c8a028', 'vienna', 'Ferdinand I', 'Absolute Monarchy',
     'A dynastic empire of Germans, Hungarians, Czechs, Poles, Croats, Serbs, Italians and Romanians, held together by the Habsburg court and army. Nationalism is your existential threat; Transylvania, the Banat and Bukovina tie you directly to the Romanian question.',
     [obj('aus_hold', 'Hold Vienna, Prague, Budapest and Milan', (s, n) => ownsAll(s, n, ['vienna', 'prague', 'budapest', 'milan'])),
-     obj('aus_transylvania', 'Retain Transylvania (Cluj, Brasov, Sibiu)', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'sibiu']))],
+     obj('aus_transylvania', 'Retain Transylvania (Cluj, Brașov, Sibiu)', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'sibiu']))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'industrial', treasury: 1500, prestige: 78 }),
   RUS: N('Russian Empire', '#3f7a4a', 'st_petersburg', 'Nicholas I', 'Absolute Monarchy',
     'Vast, autocratic and agrarian, Russia projects power from the Baltic to the Caucasus and holds Bessarabia, taken from Moldavia in 1812. Serfdom and distance strangle reform, but sheer manpower makes Russia the arbiter of eastern Europe.',
-    [obj('rus_bessarabia', 'Hold Bessarabia (Chisinau, Balti, Ismail)', (s, n) => ownsAll(s, n, ['chisinau', 'balti', 'ismail'])),
+    [obj('rus_bessarabia', 'Hold Bessarabia (Chișinău, Balti, Ismail)', (s, n) => ownsAll(s, n, ['chisinau', 'balti', 'ismail'])),
      obj('rus_blacksea', 'Hold Odessa and Kiev', (s, n) => ownsAll(s, n, ['odessa', 'kiev']))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'developing', treasury: 1600, prestige: 80 }),
   OTT: N('Ottoman Empire', '#2e8b6e', 'istanbul', 'Mahmud II', 'Absolute Monarchy',
@@ -378,7 +378,7 @@ export const NATIONS = {
     [obj('den_hold', 'Hold Copenhagen and Kiel', (s, n) => ownsAll(s, n, ['copenhagen', 'kiel']))],
     { laws: 'absolutist', ig: 'balanced', tech: 'developing', treasury: 550, prestige: 30 }),
   SWI: N('Switzerland', '#d42a2a', 'zurich', 'Federal Diet', 'Republic (cantonal confederation)',
-    'A loose confederation of cantons, mountain passes and watchmakers, neutral by geography and habit. Bern is the nominal seat; real power is cantonal.',
+    'A loose confederation of cantons, mountain passes and watchmakers, neutral by geography and habit. Switzerland had no capital in 1836: the Vorort (presiding canton) rotated biennially - Bern in 1835-36, Lucerne in 1837-38, Zurich in 1839-40. There is no Bern province on this map, so the map capital is pinned to Zurich, the nearest province, as a simplification; real power is cantonal.',
     [obj('swi_hold', 'Hold Zurich and Geneva', (s, n) => ownsAll(s, n, ['zurich', 'geneva']))],
     { laws: 'republic', ig: 'balanced', tech: 'industrial', treasury: 600, prestige: 26 }),
   SAR: N('Sardinia-Piedmont', '#2456a8', 'turin', 'Charles Albert', 'Absolute Monarchy',
@@ -405,8 +405,8 @@ export const NATIONS = {
     'Densely industrial Saxony, squeezed between Prussia and Austria, lives by textiles, porcelain and careful diplomacy.',
     [obj('sax_hold', 'Hold Dresden and Leipzig', (s, n) => ownsAll(s, n, ['dresden', 'leipzig']))],
     { laws: 'constitutional', ig: 'industrial', tech: 'industrial', treasury: 600, prestige: 28 }),
-  HAN: N('Hanover', '#b08a2a', 'hanover', 'Ernest Augustus I', 'Constitutional Monarchy',
-    'A north-German kingdom tied by dynasty to Britain until 1837, with Hamburg trade at its edge and Prussia at its border.',
+  HAN: N('Hanover', '#b08a2a', 'hanover', 'William IV', 'Constitutional Monarchy',
+    'A north-German kingdom in personal union with Britain: William IV is king of both in 1836. When he dies in June 1837, Salic law bars Victoria from Hanover, Ernest Augustus succeeds there, and the personal union ends. Hamburg trade is at its edge and Prussia at its border.',
     [obj('han_hold', 'Hold Hanover and Hamburg', (s, n) => ownsAll(s, n, ['hanover', 'hamburg']))],
     { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 550, prestige: 26 }),
   WUR: N('Wurttemberg', '#6e3a2a', 'stuttgart', 'William I', 'Constitutional Monarchy',
@@ -428,16 +428,16 @@ export const NATIONS = {
     [obj('mne_hold', 'Hold Cetinje', (s, n) => own(s, n, 'cetinje'))],
     { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 200, prestige: 14 }),
   WAL: N('Wallachia', '#2a6e9e', 'bucharest', 'Alexandru Ghica', 'Principality (Ottoman suzerainty)',
-    'Featured start. Wallachia (Tara Romaneasca, "the Romanian Land") is a grain-rich Danubian principality under Ottoman suzerainty and Russian "protection": tribute flows to Istanbul, boyars dominate the land, and peasants owe labour dues. Your path runs through reform, union with Moldavia, independence, and eventually Transylvania, Bessarabia and Dobruja. Pronunciation: Bucharest = boo-koo-RESHT; boyar = boy-YAR.',
-    [obj('wal_union', 'Unite with Moldavia: control Bucharest and Iasi', (s, n) => ownsAll(s, n, ['bucharest', 'iasi'])),
-     obj('wal_danube', 'Hold the Danube ports Braila and Giurgiu', (s, n) => ownsAll(s, n, ['braila', 'giurgiu'])),
-     obj('wal_oil', 'Develop Ploiesti oil (research Oil Drilling)', (s, n) => own(s, n, 'ploiesti') && s.nations[n].techs.includes('oil_drilling'))],
+    'Featured start. Wallachia (Țara Românească, "the Romanian Land") is a grain-rich Danubian principality under Ottoman suzerainty and Russian "protection": tribute flows to Istanbul, boyars dominate the land, and peasants owe labour dues. Your path runs through reform, union with Moldavia, independence, and eventually Transylvania, Bessarabia and Dobruja. Pronunciation: București = boo-koo-RESHT; boyar = boy-YAR.',
+    [obj('wal_union', 'Unite with Moldavia: control București and Iași', (s, n) => ownsAll(s, n, ['bucharest', 'iasi'])),
+     obj('wal_danube', 'Hold the Danube ports Brăila and Giurgiu', (s, n) => ownsAll(s, n, ['braila', 'giurgiu'])),
+     obj('wal_oil', 'Develop Ploiești oil (research Oil Drilling)', (s, n) => own(s, n, 'ploiesti') && s.nations[n].techs.includes('oil_drilling'))],
     { laws: 'boyar', ig: 'boyar', tech: 'traditional', treasury: 380, prestige: 16, suzerain: 'OTT', featured: true, taxRate: 0.24, tariffRate: 0.12 }),
   MOL: N('Moldavia', '#9e2a2a', 'iasi', 'Mihail Sturdza', 'Principality (Ottoman suzerainty)',
-    'Featured start. Moldavia, Stephen the Great\'s old principality, lost Bukovina to Austria (1775) and Bessarabia to Russia (1812), and pays tribute to Istanbul while Russian consuls watch Iasi. Wine, grain and timber fund a boyar state; union with Wallachia is the great project of the generation. Pronunciation: Iasi = YASH; Stephen = Stefan cel Mare, shteh-FAHN chel MAH-reh.',
-    [obj('mol_union', 'Unite with Wallachia: control Iasi and Bucharest', (s, n) => ownsAll(s, n, ['iasi', 'bucharest'])),
-     obj('mol_galati', 'Hold Galati, the Danube port', (s, n) => own(s, n, 'galati')),
-     obj('mol_bessarabia', 'Recover Bessarabia (Chisinau)', (s, n) => own(s, n, 'chisinau'))],
+    'Featured start. Moldavia, Stephen the Great\'s old principality, lost Bukovina to Austria (1775) and Bessarabia to Russia (1812), and pays tribute to Istanbul while Russian consuls watch Iași. Wine, grain and timber fund a boyar state; union with Wallachia is the great project of the generation. Pronunciation: Iași = YASH; Stephen = Ștefan cel Mare, shteh-FAHN chel MAH-reh.',
+    [obj('mol_union', 'Unite with Wallachia: control Iași and București', (s, n) => ownsAll(s, n, ['iasi', 'bucharest'])),
+     obj('mol_galati', 'Hold Galați, the Danube port', (s, n) => own(s, n, 'galati')),
+     obj('mol_bessarabia', 'Recover Bessarabia (Chișinău)', (s, n) => own(s, n, 'chisinau'))],
     { laws: 'boyar', ig: 'boyar', tech: 'traditional', treasury: 340, prestige: 15, suzerain: 'OTT', featured: true, taxRate: 0.24, tariffRate: 0.12 }),
   EGY: N('Egypt', '#c8a83a', 'cairo', 'Muhammad Ali', 'Pashalik (nominal Ottoman suzerainty)',
     'Muhammad Ali has built a modern army, cotton economy and state factories, and recently humiliated the sultan in Syria. Egypt is Ottoman in name and a great power in ambition.',
@@ -455,9 +455,9 @@ export const NATIONS = {
     [obj('mex_north', 'Hold Texas and California (Houston and San Francisco)', (s, n) => ownsAll(s, n, ['houston', 'san_francisco'])),
      obj('mex_capital', 'Hold Mexico City and Veracruz', (s, n) => ownsAll(s, n, ['mexico_city', 'veracruz']))],
     { laws: 'latin', ig: 'agrarian', tech: 'developing', treasury: 600, prestige: 30, region: 'americas' }),
-  TEX: N('Republic of Texas', '#c8a83a', 'houston', 'Sam Houston', 'Presidential Republic',
-    'Independent since San Jacinto in 1836, Texas is a slaveholding cotton frontier republic recognized by Washington but not by Mexico. Annexation to the United States, or survival alone, is the question of the decade.',
-    [obj('tex_hold', 'Hold Houston, Austin and Dallas', (s, n) => ownsAll(s, n, ['houston', 'austin', 'dallas']))],
+  TEX: N('Republic of Texas', '#c8a83a', 'austin', 'Sam Houston', 'Presidential Republic',
+    'Independent since San Jacinto in 1836, Texas is a slaveholding cotton frontier republic recognized by Washington but not by Mexico. Annexation to the United States, or survival alone, is the question of the decade. Capital note: in 1836 the government sat at Washington-on-the-Brazos, then Columbia; Houston was founded in 1836 and became capital only in 1837, and Austin was chosen later still. The map capital is therefore pinned to the Austin (central Texas) province, which stands in for the 1836 seat of government.',
+    [obj('tex_hold', 'Hold the Houston, Austin and Dallas provinces', (s, n) => ownsAll(s, n, ['houston', 'austin', 'dallas']))],
     { laws: 'american', ig: 'planter', tech: 'developing', treasury: 250, prestige: 16, taxRate: 0.1, tariffRate: 0.2, govSpending: 0.35, region: 'americas' }),
   BRA: N('Empire of Brazil', '#2a8a5a', 'rio', 'Pedro II (regency)', 'Constitutional Monarchy',
     'The largest state in South America, a slave empire exporting coffee and sugar under a boy-emperor and fractious regents. Provincial revolts, British pressure against the slave trade, and the Plata rivalry define the reign ahead.',
@@ -506,8 +506,8 @@ export const NATIONS = {
     'Morazan\'s liberal federation of Guatemala, Honduras, El Salvador, Nicaragua and Costa Rica is fraying under conservative and provincial pressure. A trans-isthmian canal is the dream that could fund it.',
     [obj('cam_hold', 'Hold Guatemala City', (s, n) => own(s, n, 'guatemala'))],
     { laws: 'republic', ig: 'balanced', tech: 'traditional', treasury: 300, prestige: 17, region: 'americas' }),
-  CAN: N('British North America', '#a83a3a', 'toronto', 'Lord Gosford (Governor General)', 'Colonial (British suzerainty)',
-    'Upper and Lower Canada, the Maritimes and Hudson\'s Bay territories: French habitants, Loyalist settlers and fur traders under London\'s rule. Responsible government, rebellion and eventual confederation lie ahead.',
+  CAN: N('British North America', '#a83a3a', 'montreal', 'Lord Gosford (Governor General)', 'Colonial (British suzerainty)',
+    'Upper and Lower Canada, the Maritimes and Hudson\'s Bay territories: French habitants, Loyalist settlers and fur traders under London\'s rule. Responsible government, rebellion and eventual confederation lie ahead. Capital note: British North America had no single capital in 1836 - Toronto was only Upper Canada\'s capital, Quebec City was Lower Canada\'s, and Halifax governed Nova Scotia. The map capital is pinned to Montreal, the largest city and St Lawrence entrepot, for this aggregate.',
     [obj('can_hold', 'Hold Toronto, Montreal and Halifax', (s, n) => ownsAll(s, n, ['toronto', 'montreal', 'halifax'])),
      obj('can_west', 'Hold Winnipeg and Vancouver (span the continent)', (s, n) => ownsAll(s, n, ['winnipeg', 'vancouver']))],
     { laws: 'constitutional', ig: 'balanced', tech: 'industrial', treasury: 700, prestige: 30, suzerain: 'GBR', region: 'americas' }),
@@ -578,8 +578,8 @@ export const NATIONS = {
     [obj('zul_hold', 'Hold Zululand', (s, n) => own(s, n, 'zululand'))],
     { laws: 'absolutist', ig: 'militaryState', tech: 'traditional', treasury: 250, prestige: 20, region: 'africa' }),
   TRV: N('Boer Republics', '#7a8a3a', 'pretoria', 'Boer commandants', 'Republics (trekker aggregate)',
-    'Note: the Transvaal and Orange Free State coalesce in the 1850s; in 1836 Boer trekkers fleeing British abolition are founding Natalia and interior republics. This aggregate represents them from the start. Diamonds and gold lie under their farms.',
-    [obj('trv_hold', 'Hold Pretoria and Bloemfontein', (s, n) => ownsAll(s, n, ['pretoria', 'bloemfontein'])),
+    'Aggregate note: this tag represents the Boer republics before they existed as states. In 1836 the Great Trek was only beginning, as trekkers fleeing British abolition founded Natalia and interior republics; the South African Republic (Transvaal) dates to 1852 and the Orange Free State to 1854. The capital province keeps its later label, Pretoria, but that town was founded only in 1855 - in 1836 the province is simply the Transvaal interior. Diamonds and gold lie under their farms.',
+    [obj('trv_hold', 'Hold the Pretoria (Transvaal interior; town founded 1855) and Bloemfontein provinces', (s, n) => ownsAll(s, n, ['pretoria', 'bloemfontein'])),
      obj('trv_gold', 'Control Kimberley (the diamond fields)', (s, n) => own(s, n, 'kimberley'))],
     { laws: 'settler', ig: 'agrarian', tech: 'traditional', treasury: 300, prestige: 18, region: 'africa' }),
   MOR: N('Morocco', '#a83a3a', 'fez', 'Abd al-Rahman', 'Sultanate',
@@ -608,10 +608,10 @@ export const NATIONS = {
     { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 100, prestige: 0, playable: false, taxRate: 0.08, tariffRate: 0.05, govSpending: 0.2, region: 'africa' }),
   // Formables (not alive in 1836; created via sim.formNation)
   ROM: N('Romania', '#2456c8', 'bucharest', '—', 'United Principalities / Kingdom',
-    'The united Romanian state: Wallachia and Moldavia joined, with Transylvania, Bessarabia and Dobruja as the irredenta. Independence from Ottoman suzerainty, a constitution, oil at Ploiesti and a Black Sea port at Constanta are the milestones.',
-    [obj('rom_greater', 'Greater Romania: control Bucharest, Iasi, Cluj and Chisinau', (s, n) => ownsAll(s, n, ['bucharest', 'iasi', 'cluj', 'chisinau'])),
-     obj('rom_sea', 'Hold Constanta (Black Sea outlet)', (s, n) => own(s, n, 'constanta')),
-     obj('rom_transylvania', 'Control Cluj, Brasov and Timisoara', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'timisoara']))],
+    'The united Romanian state: Wallachia and Moldavia joined, with Transylvania, Bessarabia and Dobruja as the irredenta. Independence from Ottoman suzerainty, a constitution, oil at Ploiești and a Black Sea port at Constanța are the milestones; the name Romania itself, official only from the 1860s, is part of the claim. Historically, Carol of Hohenzollern-Sigmaringen arrived in May 1866 aged 27 (he had been 26 at Cuza\'s February abdication) to take the throne. Its dorobanți infantry carry a beloved folk etymology - from dor, longing - but the word is generally derived via German Trabant (bodyguard) through Slavic and Hungarian intermediaries; treat the dor derivation as folk etymology, not linguistics.',
+    [obj('rom_greater', 'Greater Romania: control București, Iași, Cluj and Chișinău', (s, n) => ownsAll(s, n, ['bucharest', 'iasi', 'cluj', 'chisinau'])),
+     obj('rom_sea', 'Hold Constanța (Black Sea outlet)', (s, n) => own(s, n, 'constanta')),
+     obj('rom_transylvania', 'Control Cluj, Brașov and Timișoara', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'timisoara']))],
     { laws: 'constitutional', ig: 'balanced', tech: 'developing', treasury: 700, prestige: 30, formable: true, featured: true }),
   GER: N('Germany', '#333340', 'berlin', '—', 'Empire',
     'A united Germany under Prussian leadership: Ruhr coal, Silesian steel and a general staff. France and Austria will not accept it quietly.',
@@ -667,15 +667,17 @@ NATIONS.BUL = N('Bulgaria', '#2a8a5a', 'sofia', '—', 'Principality / Kingdom',
   'A Bulgarian state carved from Ottoman Rumelia: Sofia, Plovdiv, Varna and Ruse, with Macedonia and Dobruja as contested irredenta.',
   [obj('bul_hold', 'Hold Sofia, Plovdiv and Varna', (s, n) => ownsAll(s, n, ['sofia', 'plovdiv', 'varna']))],
   { laws: 'constitutional', ig: 'agrarian', tech: 'traditional', treasury: 450, prestige: 22, formable: true });
-NATIONS.ALB = N('Albania', '#a81e1e', 'skopje', '—', 'Principality',
-  'An Albanian state on the Adriatic edge of the Ottoman Balkans, centred on the mountain clans of the western Balkans.',
-  [obj('alb_hold', 'Hold Skopje', (s, n) => own(s, n, 'skopje'))],
+NATIONS.ALB = N('Albania', '#a81e1e', 'cetinje', '—', 'Principality',
+  'An Albanian state on the Adriatic edge of the Ottoman Balkans, centred on the mountain clans of the western Balkans. Capital note: the capital is Shkodër (Vlorë, where independence was declared in 1912, is the alternative) - Skopje was never an Albanian capital. Neither Shkodër nor Vlorë is a province on this map, so the map capital is pinned to Cetinje, the nearest province to Shkodër, which represents it.',
+  [obj('alb_hold', 'Hold Cetinje (representing Shkodër, the capital)', (s, n) => own(s, n, 'cetinje'))],
   { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 250, prestige: 12, formable: true });
 
-// Slavery/migration starting laws for the 1836 European starts (presets default
+// Slavery/migration starting laws for the 1836 starts (presets default
 // to abolition/restricted). Britain abolished slavery in 1833; France (1848),
 // Spain (Cuba), Portugal, the Netherlands and Denmark still held enslaved
-// people in colonies in 1836, as did the Ottoman Empire and Egypt.
+// people in colonies in 1836, as did the Ottoman Empire and Egypt. Brazil is
+// the big non-European case: a slave empire until abolition in 1888, so its
+// constitutional preset must not leave it with abolition in 1836.
 for (const [id, slavery, migration] of [
   ['GBR', 'abolition', 'open_borders'], ['FRA', 'slavery_allowed', 'restricted_borders'],
   ['SPA', 'slavery_allowed', 'restricted_borders'], ['POR', 'slavery_allowed', 'restricted_borders'],
@@ -687,6 +689,7 @@ for (const [id, slavery, migration] of [
   ['PRI', 'slavery_allowed', 'restricted_borders'], ['SIA', 'slavery_allowed', 'restricted_borders'],
   ['IRN', 'slavery_allowed', 'restricted_borders'], ['AFG', 'slavery_allowed', 'restricted_borders'],
   ['BUR', 'slavery_allowed', 'restricted_borders'], ['UNC', 'slavery_allowed', 'closed_borders'],
+  ['BRA', 'slavery_allowed', 'restricted_borders'],
 ]) {
   if (NATIONS[id]) { NATIONS[id].startingLaws.slavery = slavery; NATIONS[id].startingLaws.migration = migration; }
 }
@@ -3743,7 +3746,7 @@ export const PROVINCES = [
  },
  {
   "id": "bucharest",
-  "name": "Bucharest",
+  "name": "București",
   "state": "Wallachia",
   "owner1836": "WAL",
   "x": 970,
@@ -3773,7 +3776,7 @@ export const PROVINCES = [
   },
   "region": "romania",
   "romanianRegion": true,
-  "history": "Bucharest (Bucure\u0219ti, roughly boo-koo-RESHT) grew from a princely court town on the D\u00e2mbovi\u021ba into Wallachia's capital, favoured because it sat between the Danube ports and the Carpathian passes. In 1836 boyar palaces, Orthodox churches and merchant streets shared space with muddy lanes, and the city was the prize every would-be unifier needed: whoever held Bucharest could claim to speak for Wallachia. Its later growth into Romania's capital was not inevitable \u2014 Ia\u0219i was a serious rival \u2014 but administration, railways and finance compounded the early advantage."
+  "history": "Bucure\u0219ti (roughly boo-koo-RESHT) grew from a princely court town on the D\u00e2mbovi\u021ba into Wallachia's capital, favoured because it sat between the Danube ports and the Carpathian passes. In 1836 boyar palaces, Orthodox churches and merchant streets shared space with muddy lanes, and the city was the prize every would-be unifier needed: whoever held Bucure\u0219ti could claim to speak for Wallachia. Legend credits a shepherd named Bucur with founding the city; that is legend, not record - documents begin with Vlad \u021aepe\u0219's citadel of 1459. Its later growth into Romania's capital was not inevitable \u2014 Ia\u0219i was a serious rival \u2014 but administration, railways and finance compounded the early advantage."
  },
  {
   "id": "craiova",
@@ -3806,7 +3809,7 @@ export const PROVINCES = [
  },
  {
   "id": "ploiesti",
-  "name": "Ploiesti",
+  "name": "Ploiești",
   "state": "Wallachia",
   "owner1836": "WAL",
   "x": 970,
@@ -3835,7 +3838,7 @@ export const PROVINCES = [
  },
  {
   "id": "pitesti",
-  "name": "Pitesti",
+  "name": "Pitești",
   "state": "Wallachia",
   "owner1836": "WAL",
   "x": 964,
@@ -3864,7 +3867,7 @@ export const PROVINCES = [
  },
  {
   "id": "buzau",
-  "name": "Buzau",
+  "name": "Buzău",
   "state": "Wallachia",
   "owner1836": "WAL",
   "x": 974,
@@ -3920,7 +3923,7 @@ export const PROVINCES = [
  },
  {
   "id": "drobeta",
-  "name": "Drobeta",
+  "name": "Drobeta-Turnu Severin",
   "state": "Oltenia",
   "owner1836": "WAL",
   "x": 953,
@@ -3971,7 +3974,7 @@ export const PROVINCES = [
   "buildings": {},
   "region": "romania",
   "romanianRegion": true,
-  "history": "T\u00e2rgovi\u0219te was Wallachia's medieval capital, where Vlad the Impaler and other princes held court before Bucharest eclipsed it. By 1836 it was a quieter market and church town in the foothills, its princely ruins a lesson that capitals move when trade routes and politics shift. Romanian national memory kept it alive as evidence of an older, more independent statehood."
+  "history": "T\u00e2rgovi\u0219te was Wallachia's medieval capital, where Vlad the Impaler and other princes held court before Bucharest eclipsed it. By 1836 it was a quieter market and church town in the foothills, its princely ruins a lesson that capitals move when trade routes and politics shift. Romanian national memory kept it alive as evidence of an older, more independent statehood. The famous impalement totals and the 'forest of stakes' come from hostile Saxon pamphlets and Ottoman reports, exaggerated for effect; attribute those numbers rather than stating them as counts."
  },
  {
   "id": "ramnicu_valcea",
@@ -4056,7 +4059,7 @@ export const PROVINCES = [
  },
  {
   "id": "braila",
-  "name": "Braila",
+  "name": "Brăila",
   "state": "Wallachia",
   "owner1836": "WAL",
   "x": 980,
@@ -4085,7 +4088,7 @@ export const PROVINCES = [
  },
  {
   "id": "focsani",
-  "name": "Focsani",
+  "name": "Focșani",
   "state": "Wallachia",
   "owner1836": "WAL",
   "x": 976,
@@ -4114,7 +4117,7 @@ export const PROVINCES = [
  },
  {
   "id": "iasi",
-  "name": "Iasi",
+  "name": "Iași",
   "state": "Moldavia",
   "owner1836": "MOL",
   "x": 978,
@@ -4148,7 +4151,7 @@ export const PROVINCES = [
  },
  {
   "id": "galati",
-  "name": "Galati",
+  "name": "Galați",
   "state": "Moldavia",
   "owner1836": "MOL",
   "x": 980,
@@ -4401,7 +4404,7 @@ export const PROVINCES = [
  },
  {
   "id": "brasov",
-  "name": "Brasov",
+  "name": "Brașov",
   "state": "Transylvania",
   "owner1836": "AUS",
   "x": 968,
@@ -4430,7 +4433,7 @@ export const PROVINCES = [
   },
   "region": "romania",
   "romanianRegion": true,
-  "history": "Bra\u0219ov (German Kronstadt, Hungarian Brass\u00f3) was a Saxon-founded walled city at the foot of the Carpathians, controlling the Predeal and Bran passes into Wallachia. Romanian merchants and craftsmen lived largely outside the walls in \u0218chei, printing books and funding churches, while Saxon guilds dominated the old town. That layered inequality \u2014 ethnic, legal and economic at once \u2014 made Bra\u0219ov a school of Romanian national organisation."
+  "history": "Bra\u0219ov (German Kronstadt, Hungarian Brass\u00f3) was a Saxon-founded walled city at the foot of the Carpathians, controlling the Predeal and Bran passes into Wallachia. Romanian merchants and craftsmen lived largely outside the walls in \u0218chei, printing books and funding churches, while Saxon guilds dominated the old town. That layered inequality \u2014 ethnic, legal and economic at once \u2014 made Bra\u0219ov a school of Romanian national organisation. Nearby Bran Castle is marketed today as 'Dracula's castle'; Vlad's documented link to it is thin, so that label is legend and marketing, not history."
  },
  {
   "id": "sibiu",
@@ -4499,7 +4502,7 @@ export const PROVINCES = [
  },
  {
   "id": "timisoara",
-  "name": "Timisoara",
+  "name": "Timișoara",
   "state": "Banat",
   "owner1836": "AUS",
   "x": 946,
@@ -4531,7 +4534,7 @@ export const PROVINCES = [
  },
  {
   "id": "cernauti",
-  "name": "Cernauti",
+  "name": "Cernăuți",
   "state": "Bukovina",
   "owner1836": "AUS",
   "x": 970,
@@ -4588,7 +4591,7 @@ export const PROVINCES = [
   },
   "region": "romania",
   "romanianRegion": true,
-  "history": "Suceava was Moldavia's medieval capital under Stephen the Great, its fortress defying Ottoman sieges, before the court moved to Ia\u0219i. Austria's annexation of Bukovina in 1775 placed it under Habsburg rule, severing it from Moldavia. Romanians read its ruined citadel as proof of past statehood; the empire read the same stones as a borderland to be administered."
+  "history": "Suceava was Moldavia's medieval capital under Stephen the Great, its fortress defying Ottoman sieges, before the court moved to Ia\u0219i. Austria's annexation of Bukovina in 1775 placed it under Habsburg rule, severing it from Moldavia. Romanians read its ruined citadel as proof of past statehood; the empire read the same stones as a borderland to be administered. Tradition credits Stephen with building a church after every victory; that is pious tradition and tidy arithmetic, labelled as tradition rather than a verified count."
  },
  {
   "id": "alba_iulia",
@@ -4616,11 +4619,11 @@ export const PROVINCES = [
   "buildings": {},
   "region": "romania",
   "romanianRegion": true,
-  "history": "Alba Iulia (Gyulafeh\u00e9rv\u00e1r, Karlsburg) was Transylvania's princely seat, where Michael the Brave briefly united the three Romanian lands in 1600. Its fortress and cathedral made it the symbolic capital of the province. Fittingly, the 1918 assembly that proclaimed Transylvania's union with Romania met here \u2014 a deliberate choice of stagecraft linking 1600 to 1918."
+  "history": "Alba Iulia (Gyulafeh\u00e9rv\u00e1r, Karlsburg) was Transylvania's princely seat, where Michael the Brave (Mihai Viteazul) in 1600 held Wallachia and Moldavia as prince and Transylvania as the emperor's governor - a personal union under different titles lasting about four months, not a united Romanian state. The nationalist reading of 1600 as unification is itself a nineteenth-century creation, and a fact of that century worth teaching. Its fortress and cathedral made it the symbolic capital of the province. Fittingly, the 1918 assembly that proclaimed Transylvania's union with Romania met here \u2014 a deliberate choice of stagecraft linking 1600 to 1918."
  },
  {
   "id": "targu_mures",
-  "name": "Targu Mures",
+  "name": "Târgu Mureș",
   "state": "Transylvania",
   "owner1836": "AUS",
   "x": 963,
@@ -4823,7 +4826,7 @@ export const PROVINCES = [
  },
  {
   "id": "chisinau",
-  "name": "Chisinau",
+  "name": "Chișinău",
   "state": "Bessarabia",
   "owner1836": "RUS",
   "x": 984,
@@ -4937,7 +4940,7 @@ export const PROVINCES = [
  },
  {
   "id": "constanta",
-  "name": "Constanta",
+  "name": "Constanța",
   "state": "Dobruja",
   "owner1836": "OTT",
   "x": 983,
@@ -5556,7 +5559,7 @@ export const PROVINCES = [
   },
   "region": "americas",
   "slaveShare": 0.16,
-  "history": "Anglo settlers had just won Texas independence at San Jacinto in 1836. The republic was land-rich, cash-poor, unrecognized by Mexico, and hungry for annexation to the United States - and for enslaved labour to plant cotton."
+  "history": "Anglo settlers had just won Texas independence at San Jacinto in 1836. The republic was land-rich, cash-poor, unrecognized by Mexico, and hungry for annexation to the United States - and for enslaved labour to plant cotton. This province stands in for the republic's 1836 seat of government at Washington-on-the-Brazos, then Columbia; Houston, founded in 1836, became capital in 1837, and Austin was chosen later (1839)."
  },
  {
   "id": "houston",
@@ -6070,7 +6073,7 @@ export const PROVINCES = [
    "construction_sector": 1
   },
   "region": "americas",
-  "history": "The St Lawrence entrepot where French-speaking habitants, British merchants and fur-trade wealth met. Patriote resentment of the anglophone oligarchy was near boiling point."
+  "history": "The St Lawrence entrepot where French-speaking habitants, British merchants and fur-trade wealth met. Patriote resentment of the anglophone oligarchy was near boiling point. British North America had no single capital in 1836 - Toronto governed Upper Canada, Quebec City Lower Canada, Halifax Nova Scotia - so Montreal, the largest city, is the map capital for the aggregate."
  },
  {
   "id": "quebec",
@@ -9375,7 +9378,7 @@ export const PROVINCES = [
   },
   "region": "africa",
   "slaveShare": 0.2,
-  "history": "Boer trekkers fleeing British rule were founding republics in the interior - Natalia, the Orange Free State and the Transvaal in time. Gold under the Witwatersrand would one day make this frontier the richest spot on earth."
+  "history": "Boer trekkers fleeing British rule were founding republics in the interior - Natalia, the Orange Free State and the Transvaal in time. Gold under the Witwatersrand would one day make this frontier the richest spot on earth. The province label is a later one: Pretoria itself was founded only in 1855, so in 1836 this is the Transvaal interior, not a town or a capital."
  },
  {
   "id": "bloemfontein",
@@ -9801,7 +9804,7 @@ export const PROVINCE_BY_ID = Object.fromEntries(PROVINCES.map((p) => [p.id, p])
 // These are the ONLY land-adjacency edges that may cross between continent
 // groups or to island groups; everything else is same-group k-nearest below,
 // so e.g. Brazil-West Africa and Britain-India are never neighbours.
-export const MANUAL_LINKS = [["ploiesti","brasov"],["ramnicu_valcea","sibiu"],["bacau","brasov"],["drobeta","resita"],["drobeta","belgrade"],["giurgiu","ruse"],["braila","galati"],["focsani","galati"],["iasi","chisinau"],["husi","chisinau"],["galati","ismail"],["tulcea","ismail"],["constanta","varna"],["suceava","iasi"],["cernauti","botosani"],["suceava","bistrita"],["brasov","buzau"],["brasov","pitesti"],["timisoara","belgrade"],["london","lille"],["dublin","liverpool"],["belfast","edinburgh"],["copenhagen","malmo"],["copenhagen","kiel"],["st_petersburg","moscow"],["st_petersburg","riga"],["moscow","kiev"],["moscow","kharkov"],["bergen","gothenburg"],["stockholm","malmo"],["christiania","stockholm"],["stockholm","helsinki"],["palermo","naples"],["cagliari","rome"],["istanbul","izmir"],["odessa","constanta"],["alexandria","jerusalem"],["cairo","jerusalem"],["trieste","venice"],["sarajevo","cetinje"],["belgrade","nis"],["athens","izmir"],["patras","naples"],["bergen","christiania"],["tbilisi","erzurum"],["baghdad","aleppo"],["salonica","athens"],["varna","istanbul"],
+export const MANUAL_LINKS = [["ploiesti","brasov"],["ramnicu_valcea","sibiu"],["bacau","brasov"],["bacau","targu_mures"],["drobeta","resita"],["drobeta","belgrade"],["giurgiu","ruse"],["braila","galati"],["focsani","galati"],["iasi","chisinau"],["husi","chisinau"],["galati","ismail"],["tulcea","ismail"],["constanta","varna"],["suceava","iasi"],["cernauti","botosani"],["suceava","bistrita"],["brasov","buzau"],["brasov","pitesti"],["timisoara","belgrade"],["london","lille"],["dublin","liverpool"],["belfast","edinburgh"],["copenhagen","malmo"],["copenhagen","kiel"],["st_petersburg","moscow"],["st_petersburg","riga"],["moscow","kiev"],["moscow","kharkov"],["bergen","gothenburg"],["stockholm","malmo"],["christiania","stockholm"],["stockholm","helsinki"],["palermo","naples"],["cagliari","rome"],["istanbul","izmir"],["odessa","constanta"],["alexandria","jerusalem"],["cairo","jerusalem"],["trieste","venice"],["sarajevo","cetinje"],["belgrade","nis"],["athens","izmir"],["patras","naples"],["bergen","christiania"],["tbilisi","erzurum"],["baghdad","aleppo"],["salonica","athens"],["varna","istanbul"],
 // world straits / land bridges
 ["seville","fez"],["cairo","suez"],["alexandria","suez"],["suez","jerusalem"],["panama","bogota"],["havana","florida"],["havana","port_au_prince"],["seoul","osaka"],["fuzhou","taipei"],["manila","taipei"],["singapore","batavia"],["singapore","kuala_lumpur"],["kuala_lumpur","bangkok"],["dar_es_salaam","zanzibar"],["guangzhou","hong_kong"],["hong_kong","fuzhou"],["sapporo","vladivostok"],["detroit","toronto"],["new_york","toronto"],["boston","halifax"],["quebec","halifax"],["santiago","buenos_aires"],["lima","la_paz"],["quito","bogota"],["guatemala","panama"],["mecca","cairo"]];
 // Pairs that distance alone would wrongly join across water (same continent group).

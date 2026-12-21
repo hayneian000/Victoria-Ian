@@ -83,3 +83,96 @@ in the text itself (legend labelled as legend).
 - Colonial violence (Algeria, Rhodesia, Geok Tepe, Isandlwana's aftermath,
   Irish famine policy, Indian reprisals 1857) is described as policy and
   violence, not adventure.
+
+## Map geography — sources, licences, historical check (Dec 21, 2026)
+
+The map is a real-geography atlas base, not tiles: Natural Earth shaded
+relief with vector coastlines/lakes/rivers, province shapes from real
+administrative boundaries merged/split to the 325 game provinces, owner
+colour as a translucent tint over the relief. Generator:
+`tools/build-mapgeo.mjs` (build-time only; runtime is dependency-free
+static `src/mapgeo.js` + `src/relief.webp`). Ian's technique note of
+Dec 20, 2026 (geoBoundaries building blocks) is what was implemented;
+Highcharts was deliberately not used (its Moldova districts are wrong).
+
+### Boundary building blocks
+
+geoBoundaries gbOpen, pinned snapshot
+`1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc`
+(https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/):
+
+| Dataset | Units | Use | Licence (as reported by geoBoundaries metadata) | Source |
+|---|---:|---|---|---|
+| ROU ADM1 | 42 counties | Wallachia/Moldavia/Transylvania/Banat/Bukovina/Dobruja building blocks | CC BY 4.0 | World Bank |
+| MDA ADM1 | 37 districts | Bessarabia; Transnistria is its own unit on the left bank of the Dniester | CC BY 3.0 IGO | UNHCR / OCHA FISS |
+| UKR ADM2 | 495 pre-2020 raions | Chernivtsi oblast split into Northern Bukovina / Hertsa / Khotyn (northern Bessarabia); Budjak split Izmail-Bolhrad vs Akkerman halves | Public domain (as reported) | geoBoundaries / Wikimedia Commons |
+| BGR ADM2 | 265 municipalities | Dobrich + Silistra = the Cadrilater; Danube-bank municipalities | Public domain (as reported) | geoBoundaries / Wikimedia |
+| SRB ADM2 | 145 municipalities | Serbian Banat municipalities (assigned Austrian, as in 1836) | ODbL 1.0 | OpenStreetMap / Wambacher |
+
+Attribution: boundary data © geoBoundaries contributors (Runfola et al.,
+"geoBoundaries: A global database of political administrative
+boundaries", PLoS ONE 2020), under the per-dataset licences above;
+Serbia municipalities © OpenStreetMap contributors, ODbL.
+
+Elsewhere the equivalent real-boundary fabric is Natural Earth 10m
+admin-1 (states/provinces), merged/split the same way. Ian's note
+suggested geoBoundaries admin-1/2 for the rest of Europe/Americas and
+admin-1 for Asia/Africa; Natural Earth admin-1 was kept there because it
+is already real administrative geometry, is public domain, and avoids
+seam mismatches between dozens of national datasets. This is a deviation
+from the letter of the note, recorded here honestly; the five named
+theatre datasets above are geoBoundaries exactly as specified.
+
+### Physical base
+
+Natural Earth (public domain, https://www.naturalearthdata.com/),
+fetched from the nvkelso/natural-earth-vector GeoJSON mirror
+(https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/):
+`ne_50m_land`, `ne_50m_lakes`, `ne_50m_rivers_lake_centerlines`,
+`ne_10m_admin_1_states_provinces`; relief raster `HYP_50M_SR` from
+https://naciscdn.org/naturalearth/50m/raster/HYP_50M_SR.zip
+(rolled/cropped to the 1800x900 frame, warm period-atlas grade, oceans
+made transparent). This is the same Natural Earth 1:50m coastline data
+the world-atlas package redistributes; it is consumed directly rather
+than via that package. Rivers Natural Earth 50m omits or truncates
+(Prut, Siret, Olt, Mures, Somes, Jiu, Arges, Ialomita, Trotus, Bistrita,
+Suceava, Timis, Cris, Buzau, Barlad, Sava, Morava, Iskar, Maritsa,
+Struma, Vardar, Drina, Neretva, Vltava, Inn, Main, Weser, Meuse,
+Moselle, Scheldt, Saone, Neman, the Bugs, Oka, Kuban, Kura, Sakarya,
+Kizilirmak, Orontes, Orinoco, Paraguay, Tapajos, Chao Phraya, Mahanadi,
+Narmada, Kabul, Ili, Shabelle, Sobat, Thames, Shannon, Iberian/Italian
+rivers) are hand-authored lon/lat courses in the generator.
+
+### Historical check: 1836 Romanian frontiers
+
+Checked against the standard picture (Euratlas Periodis century maps —
+1800/1900, www.euratlas.net — and Romanian historical-atlas treatments of
+the principalities; Euratlas vector data itself is licence-restricted
+and was not used as geometry). The 1836 arrangement the map encodes:
+Wallachia (Oltenia + Muntenia) south of the Carpathians to the Danube;
+Moldavia west of the Prut, including Hertsa, with southern Bukovina
+already Austrian (1775) and Bessarabia Russian (1812, Prut to Dniester,
+including Khotyn in the north and the Budjak in the south);
+Transylvania, the Banat (including the Serbian Banat / Military
+Frontier) and Bukovina Austrian; Dobruja including the Cadrilater
+Ottoman; Serbia south of the Danube/Sava. Point checks for each of these
+(Constanta/Tulcea Ottoman, Hertsa Moldavian, Khotyn Russian, Cernauti
+Austrian, Tiraspol left-bank Russian, Zrenjanin/Pancevo Austrian,
+Silistra/Dobrich Ottoman) are pinned in `tests/mapgeo.test.js`.
+
+Deviations, honestly: modern counties/districts/raions/municipalities
+are building blocks, not 1836 boundaries. Internal province borders
+follow modern admin lines merged/split along rivers and crests where the
+seed assignment can steer them; they approximate, and in places
+anachronistically follow, later boundaries (e.g. Romanian county lines
+inside Wallachia/Moldavia, Ukrainian raion lines in Bessarabia/Budjak,
+which are also geometrically coarse). The Focsani province is assigned
+Wallachian in game data although the town straddled the
+Moldavia-Wallachia border. Nation frontiers emerge from province
+ownership, so they are exactly as historical as the 1836 owner table in
+`src/data.js`; the geometry does not independently redraw 1836 state
+outlines. Unmodelled land (Australia, New Zealand, Iceland, Greenland,
+interior Borneo/Sumatra/New Guinea, Nepal, Bhutan, the Guianas, etc.)
+renders as relief/parchment with a region label and no province tint.
+The frame (lon -168..192, lat 72..-63) clips Greenland flat at 72N and
+excludes Antarctica.

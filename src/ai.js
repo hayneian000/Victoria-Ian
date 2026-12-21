@@ -49,7 +49,9 @@ const buildingLevel = b => (isNum(b) ? b : (b?.level ?? 1));
 const relationOf = (state, a, b) => state.relations?.[`${a}|${b}`] ?? state.relations?.[`${b}|${a}`] ?? 0;
 function setRelation(state, a, b, v) {
   state.relations ||= {};
-  state.relations[`${a}|${b}`] = clamp(v, -200, 200);
+  const value = clamp(v, -200, 200);
+  state.relations[`${a}|${b}`] = value;
+  state.relations[`${b}|${a}`] = value; // symmetric
 }
 const isObserver = state => !state.player || state.player === 'OBSERVER' || !state.nations?.[state.player];
 const aiControls = (state, id) => isObserver(state) || state.player !== id;
@@ -103,8 +105,9 @@ function aiBudget(state, n) {
   let tax = n.taxRate ?? 0.3, tariff = n.tariffRate ?? 0.1, gov = n.govSpending ?? 0.5;
   if (treasury < -300) { tax = Math.min(0.6, tax + 0.06); tariff = Math.min(0.3, tariff + 0.04); gov = Math.max(0.25, gov - 0.1); }
   else if (treasury < 0) { tax = Math.min(0.55, tax + 0.03); }
-  else if (treasury > 4000 && radicals > 15) { tax = Math.max(0.2, tax - 0.04); gov = Math.min(0.8, gov + 0.05); }
-  else if (treasury > 8000) { tax = Math.max(0.22, tax - 0.03); }
+  else if (treasury > 4000 && radicals > 15) { tax = Math.max(0.16, tax - 0.04); gov = Math.min(0.85, gov + 0.05); }
+  else if (treasury > 8000) { tax = Math.max(0.12, tax - 0.04); gov = Math.min(0.9, gov + 0.06); }
+  else if (treasury > 3500) { tax = Math.max(0.16, tax - 0.02); gov = Math.min(0.8, gov + 0.03); }
   if (atWarNow && treasury < 500) tax = Math.min(0.6, tax + 0.02);
   if (radicals > 35 && treasury > 0) { tax = Math.max(0.18, tax - 0.05); gov = Math.min(0.85, gov + 0.08); }
   if (callSim('setTax', state, n.id, tax) === null) n.taxRate = tax;
@@ -125,6 +128,9 @@ function aiResearch(state, n) {
     ? { military: 3, production: 1.2, society: 0.8 }
     : { production: 2.2, society: 1.4, military: 1.2 };
   if (n.id === 'JPN') weights = { society: 2.6, production: 2.4, military: 1.6 }; // Meiji modernization
+  if (n.id === 'ETH') weights = { military: 2.6, society: 1.7, production: 1.3 }; // defensive modernization
+  if (n.id === 'SAR' || n.id === 'ITA') weights = { society: 2.0, production: 2.2, military: 1.5 };
+  if (n.id === 'ROM' || n.id === 'WAL' || n.id === 'MOL') weights = { society: 2.2, production: 2.0, military: 1.6 };
   if (n.id === 'QIN') weights = { society: 2.2, production: 1.6, military: 1.4 }; // self-strengthening
   if (n.id === 'GBR') weights = { production: 2.6, society: 1.2, military: 1.4 };
   // Prefer cheap, useful-category techs; literacy-poor nations still progress.
@@ -136,9 +142,13 @@ function aiResearch(state, n) {
 }
 function aiConstruction(state, n) {
   n.constructionQueue ||= [];
-  if (n.constructionQueue.length >= 2) return;
+  // Large/GP economies run parallel projects; minors stay at two. This is
+  // what lets FRA/AUS/JPN industry keep pace with blobbing neighbours.
+  const bigState = popOf(state, n.id) >= 8000 || owned(state, n.id).length >= 12;
   const treasury = n.treasury || 0;
-  if (treasury < 250) return; // never build into bankruptcy
+  const queueLimit = bigState ? (treasury > 6000 ? 5 : 3) : (treasury > 4000 ? 3 : 2);
+  if (n.constructionQueue.length >= queueLimit) return;
+  if (treasury < (bigState ? 180 : 250)) return; // never build into bankruptcy
   const provs = owned(state, n.id).filter(p => p.controller === n.id || !p.controller);
   if (!provs.length) return;
   const short = shortages(state);
@@ -153,6 +163,8 @@ function aiConstruction(state, n) {
     for (const g of outs) if (short.includes(g)) score += 3 * priceRatio(state, g);
     for (const g of inputsOf(def)) if (priceRatio(state, g) > 1.5) score -= 1.2;
     if (/rail/.test(bid)) score += 1.1; // railways pay everywhere
+    if (['JPN','ETH','ROM','WAL','MOL','SAR','ITA','GBR','FRA','AUS'].includes(n.id) && /university|arms_factory|construction_sector/.test(bid)) score += 1.3;
+    if (['ETH','ROM','AUS'].includes(n.id) && /barracks|arms_factory/.test(bid)) score += 0.9; // defensive depth
     if (/port|dock|harbor/.test(bid)) score += 0.5;
     if (!outs.length && !/rail|port|fort|university|school/.test(bid)) score -= 0.5;
     candidates.push({ bid, def, cost, score });
@@ -208,20 +220,42 @@ function aiLaws(state, n, mem) {
     const curIdx = laws.findIndex(l => l.id === n.laws[group]);
     laws.forEach((law, idx) => {
       if (law.id === n.laws[group]) return;
-      // IG-weighted support; slight preference for moving "forward" (reform).
-      let support = 0;
-      for (const [ig, v] of Object.entries(law.igSupport || {})) {
-        const clout = n.igs?.[ig]?.clout ?? 5;
-        support += v * (0.3 + (clout > 2 ? clout / 25 : clout));
+      // Slavery is entrenched where enslaved pops are a real share: AI
+      // governments do not peacefully abolish it decades early (that erased
+      // the US sectional crisis and Brazil's 1888 arc). Player is unaffected.
+      // Abolition becomes AI-plausible only in its historical crisis window;
+      // reintroducing the slave trade is never an AI reform.
+      if (group === 'slavery') {
+        if (law.id === 'slave_trade_allowed') return;
+        if (law.id === 'abolition') {
+          const provs = owned(state, n.id);
+          const pop = Math.max(1, provs.reduce((a, q) => a + (q.pop || 0), 0));
+          const slaveShare = provs.reduce((a, q) => a + (q.professions?.slaves || 0), 0) / pop;
+          const gate = { USA: 1860, CSA: 1905, BRA: 1882, SPA: 1868, FRA: 1848, POR: 1858, NLD: 1860 }[n.id]
+            ?? (slaveShare > 0.03 ? 1855 : 1836);
+          if (yearOf(state) < gate) return;
+        }
       }
+      // Modernizing states reach for schools/conscription first.
+      let lawBonus = 0;
+      if (n.id === 'JPN' && /public_schools|compulsory_education|universal_conscription/.test(law.id)) lawBonus = 1.2;
+      if (n.id === 'ETH' && /universal_conscription|limited_conscription|public_schools/.test(law.id)) lawBonus = 0.9;
+      if (['ROM','WAL','MOL'].includes(n.id) && /public_schools|compulsory_education/.test(law.id)) lawBonus = 0.7;
+      // Recently-failed laws are off the table (sim failure cooldown).
+      if ((n.lawCooldowns?.[law.id] || 0) > state.day) return;
+      // Use the sim's own enactment support so the AI does not repeatedly
+      // table laws the enactment system will certainly reject.
+      let support = typeof SIM.lawSupport === 'function'
+        ? SIM.lawSupport(state, n.id, group, law.id) : 0;
       if (idx > curIdx) support += 0.25;
+      support += lawBonus;
       // Don't gut military service mid-war.
       if (/military|service|conscription/.test(group) &&
           state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id))) return;
       if (!best || support > best.support) best = { group, lawId: law.id, support };
     });
   }
-  if (!best || best.support < 0.6) return;
+  if (!best || best.support < 1.2) return;
   mem.lastLawDay = state.day;
   if (callSim('startLawEnactment', state, n.id, best.group, best.lawId) === null)
     n.lawEnactment = { group: best.group, lawId: best.lawId, progress: 0, support: best.support };
@@ -264,11 +298,37 @@ function aiRecruitAndGenerals(state, n) {
     (['ROM','SRB','GRE','BUL'].includes(n.id) && year >= 1870) ||
     (n.id === 'GER' || n.id === 'ITA') ||
     (n.id === 'USA' && year >= 1844) || n.id === 'CSA' ||
-    (n.id === 'JPN' && year >= 1868) || (n.id === 'QIN' && atWarNow);
-  const target = Math.min(16, targetBrigades(state, n.id) + (atWarNow ? 3 : 0) + (ambitious ? 2 : 0));
+    (n.id === 'JPN' && year >= 1853) || (n.id === 'QIN' && atWarNow) ||
+    (n.id === 'ETH' && year >= 1850) || n.id === 'AUS' || n.id === 'FRA' ||
+    (n.id === 'ROM' && year >= 1860);
+  const defensive = ['ETH','ROM','AUS','OTT','RUS'].includes(n.id) ? 2 : 0;
+  // Threat scaling: a strong/hostile neighbour raises the establishment.
+  const myScore = milScore(state, n.id);
+  let threatMult = 1;
+  {
+    const neighbours = new Set();
+    for (const p of owned(state, n.id)) {
+      for (const nb of neighborsOf(state, p.id)) {
+        const owner = state.provinces[nb]?.owner;
+        if (owner && owner !== n.id && state.nations[owner]?.alive !== false) neighbours.add(owner);
+      }
+    }
+    for (const id of neighbours) {
+      const ratio = milScore(state, id) / Math.max(1, myScore);
+      if (ratio > 1.15 && relationOf(state, n.id, id) < 40) {
+        threatMult = Math.max(threatMult, 1 + clamp((ratio - 1.15) * 0.22, 0, 0.32));
+      }
+    }
+  }
+  const target = Math.min(46, Math.round(targetBrigades(state, n.id) * threatMult)
+    + (atWarNow ? 4 : 0) + (ambitious ? 2 : 0) + defensive);
   const standing = armiesOf(state, n.id).reduce((s, a) => s + a.brigades.filter(b => !b.reserve).length, 0);
   if (standing >= target) return;
-  if ((n.treasury || 0) < (atWarNow ? 40 : 200)) return; // no bankruptcy recruiting
+  // Majors below establishment recruit on credit rather than leaving the
+  // frontier empty; minors still avoid bankruptcy recruiting.
+  const major = popOf(state, n.id) >= 8000 || ['OTT','RUS','AUS','FRA','GBR','PRU','GER'].includes(n.id);
+  const treasuryFloor = atWarNow ? -600 : major && standing < target * 0.75 ? -900 : 200;
+  if ((n.treasury || 0) < treasuryFloor) return;
   const provs = owned(state, n.id)
     .filter(p => p.controller === n.id || !p.controller)
     .sort((a, b) => ((b.professions?.soldiers || 0) + (b.pop || 0) / 50) - ((a.professions?.soldiers || 0) + (a.pop || 0) / 50));
@@ -294,6 +354,61 @@ function nearestProvince(state, fromId, candidates) {
     }
   }
   return candidates.slice().sort((a, b) => (dist[a] ?? 999) - (dist[b] ?? 999))[0] || null;
+}
+// Peacetime positioning: idle stacks garrison threatened frontiers (Ottoman
+// Balkan army, Russian western border, Austrian Carpathian/Italian fronts)
+// instead of sitting wherever they were recruited. One stack stays home.
+function aiGarrison(state, n, mem) {
+  if (state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id))) return;
+  if (state.day - (mem.lastGarrisonDay || -99999) < 56) return;
+  mem.lastGarrisonDay = state.day;
+  const armies = armiesOf(state, n.id).filter(a => !a.inBattle && !a.move && a.brigades.length);
+  if (armies.length < 2) return;
+  const mine = owned(state, n.id);
+  const threatOf = (p) => {
+    let threat = 0;
+    for (const nb of neighborsOf(state, p.id)) {
+      const owner = state.provinces[nb]?.owner;
+      if (!owner || owner === n.id || state.nations[owner]?.alive === false) continue;
+      threat += 1 + milScore(state, owner) / 14
+        + Math.max(0, -relationOf(state, n.id, owner)) / 30
+        + (suzerainOf(state, owner) === n.id || suzerainOf(state, n.id) === owner ? 1.6 : 0);
+    }
+    return threat;
+  };
+  const frontier = mine.filter(p => threatOf(p) > 0)
+    .sort((a, b) => threatOf(b) - threatOf(a));
+  if (!frontier.length) return;
+  const capital = n.capital;
+  // Desired posts: capital + top frontier provinces, spread out.
+  const posts = [];
+  if (capital && state.provinces[capital]?.owner === n.id) posts.push(capital);
+  for (const p of frontier) {
+    if (posts.length >= armies.length) break;
+    if (!posts.includes(p.id)) posts.push(p.id);
+  }
+  const occupiedPosts = new Set(armies.map(a => a.province));
+  const freePosts = posts.filter(id => !occupiedPosts.has(id));
+  if (!freePosts.length) return;
+  // Move stacks sitting in the interior (or doubling a post) to free posts.
+  const postCounts = {};
+  for (const a of armies) postCounts[a.province] = (postCounts[a.province] || 0) + 1;
+  for (const army of armies) {
+    if (!freePosts.length) break;
+    const here = state.provinces[army.province];
+    const interior = !here || threatOf(here) === 0;
+    const doubling = postCounts[army.province] > 1 && army.province !== capital;
+    if (!interior && !doubling) continue;
+    if (army.province === capital && postCounts[capital] <= 1) continue;
+    const dest = nearestProvince(state, army.province, freePosts);
+    if (dest && dest !== army.province) {
+      const res = orderMove(state, army.id, dest);
+      if (res?.ok) {
+        freePosts.splice(freePosts.indexOf(dest), 1);
+        postCounts[army.province]--;
+      }
+    }
+  }
 }
 function aiWarConduct(state, n) {
   const myWars = state.wars.filter(w => w.attackers.includes(n.id) || w.defenders.includes(n.id));
@@ -361,8 +476,10 @@ function aiWarConduct(state, n) {
     const foes = war.attackers.includes(n.id) ? war.defenders : war.attackers;
     if (!foes.includes('OTT') || war.attackers.includes('OTT')) continue;
     const year = yearOf(state);
-    const successor = year >= 1908 && !state.nations.ALB?.alive ? { id: 'ALB', state: 'Macedonia' }
-      : year >= 1876 && !state.nations.BUL?.alive ? { id: 'BUL', state: 'Bulgaria' } : null;
+    // No ALB liberation goal: Albania's capital is Cetinje (representing
+    // Shkoder) in the Montenegro state held by MNE, and no Ottoman province
+    // is Albanian on this map - a 'Macedonia' goal would misassign Skopje.
+    const successor = year >= 1876 && !state.nations.BUL?.alive ? { id: 'BUL', state: 'Bulgaria' } : null;
     if (successor && sideScore(state, war, n.id) > 8 &&
         !war.goals.some(g => g.type === 'liberate' && g.target === successor.id) &&
         provincesList(state).some(p => p.state === successor.state && p.owner === 'OTT')) {
@@ -413,8 +530,69 @@ function objectiveInfo(state, n, targetId) {
     return { forbidden: true };
   if ((me === 'WAL' || me === 'MOL') && targetId === 'OTT') {
     if (year < 1870 || !ottDistracted(state)) return { forbidden: true };
-    return { bonus: 2, minRatio: 0.25, probMult: 1.2 };
+    return { bonus: 2, minRatio: 0.25, probMult: 1.2, goalType: 'independence' };
   }
+  // ---- Protected targets: resistance, guarantees, satiation ----
+  // Native/resistance states are not cheap annexation fodder. Only their
+  // historical invader, in its window, gets a plausible (not cheap) war;
+  // everyone else faces mountain/forest resistance and GP reluctance.
+  const reluctant = { bonus: -2, minRatio: 2.4, probMult: 0.04 };
+  if (targetId === 'ETH') {
+    if (me === 'ITA' && year >= 1893) return { bonus: 1.1, minRatio: 1.15, probMult: 0.75 }; // Adwa can fail it
+    return reluctant;
+  }
+  if (targetId === 'ZUL') {
+    if (me === 'GBR' && year >= 1878) return { bonus: 1.5, minRatio: 0.85, probMult: 1.3 };
+    return reluctant;
+  }
+  if (targetId === 'SOK') return me === 'GBR' && year >= 1898 ? { bonus: 1.2, minRatio: 1, probMult: 1 } : reluctant;
+  if (targetId === 'MAD') return me === 'FRA' && year >= 1883 ? { bonus: 1.3, minRatio: 0.9, probMult: 1.1 } : reluctant;
+  if (targetId === 'MOR') return year >= 1900 && ['FRA','SPA'].includes(me) ? { bonus: 1.2, minRatio: 1, probMult: 1 } : reluctant;
+  if (targetId === 'LBR') return reluctant;
+  if (targetId === 'TRV') return me === 'GBR' && year >= 1898 ? { bonus: 1.4, minRatio: 0.9, probMult: 1.2 } : reluctant;
+  // Romania + principalities: GP guarantees / buffer status. Nobody eats
+  // them in peacetime unless they have become a runaway (infamy) themselves.
+  if (['ROM','WAL','MOL'].includes(targetId) && year < 1900 &&
+      (state.nations[targetId]?.infamy || 0) < 25) return reluctant;
+  // Egypt: the Suez isthmus is a European question, not free real estate,
+  // until the 1882 occupation window (Mahdist revolt excepted).
+  if (targetId === 'EGY' && me !== 'MAH') {
+    if (me === 'GBR' && year >= 1880) return { bonus: 1.6, minRatio: 0.7, probMult: 1.4 };
+    if (year < 1880) return { bonus: -1.8, minRatio: 2.2, probMult: 0.05 };
+  }
+  // Austria: defensive empire, not a carcass. Plausible wars only: Prussia
+  // 1864-70, Piedmont/Italy while Vienna holds Italian land, France 1859-66.
+  if (targetId === 'AUS' && year < 1900) {
+    if ((me === 'PRU' || me === 'GER') && year >= 1864 && year <= 1871)
+      return { bonus: 1.4, minRatio: 0.72, probMult: 1.1 };
+    if (['SAR','ITA'].includes(me) && year >= 1858 &&
+        owned(state, 'AUS').some(q => ['milan','venice','trieste'].includes(q.id)))
+      return { bonus: 1.5, minRatio: 0.65, probMult: 1.2 };
+    if (me === 'FRA' && year >= 1858 && year <= 1866) return { bonus: 0.9, minRatio: 0.9, probMult: 0.7 };
+    return reluctant;
+  }
+  // France: only the 1870 German war is a plausible annexation war; after
+  // that Bismarckian satiation + balance-of-power reluctance protect it.
+  if (targetId === 'FRA' && year < 1900 && (state.nations.FRA?.infamy || 0) < 25) {
+    if (['PRU','GER'].includes(me) && year >= 1868 && year <= 1872)
+      return { bonus: 1.2, minRatio: 0.8, probMult: 0.9 };
+    return reluctant;
+  }
+  // Unification fodder is reserved for the unifier: third parties do not
+  // eat the German/Italian minors (or Sardinia) out from under unification.
+  if (GERMAN_MINORS.includes(targetId) && !['PRU','GER'].includes(me) && year < 1900) return reluctant;
+  if (ITALIAN_MINORS.includes(targetId) && !['SAR','ITA'].includes(me) && year < 1900) return reluctant;
+  if (targetId === 'SAR' && year < 1870) return reluctant;
+  // Satiated unifiers: post-1871 Germany / post-Rome Italy do not keep
+  // launching annexation wars at GP neighbours (that ate France/Austria).
+  if (me === 'GER' && year >= 1872 && ['FRA','AUS','RUS','ROM','BEL','NLD','DEN','SWI'].includes(targetId))
+    return { bonus: -1.8, minRatio: 2.2, probMult: 0.05 };
+  if (me === 'ITA' && year >= 1871 && ['FRA','AUS'].includes(targetId) &&
+      !owned(state, targetId).some(q => ['venice','trieste','milan'].includes(q.id)))
+    return { bonus: -1.6, minRatio: 2, probMult: 0.07 };
+  // French revanchism waits for an alliance: no solo suicide wars on Germany.
+  if (me === 'FRA' && ['PRU','GER'].includes(targetId) && year > 1872)
+    return { bonus: -1.2, minRatio: 1.7, probMult: 0.12 };
   // Prussian-led German unification.
   if (me === 'PRU' || me === 'GER') {
     if (GERMAN_MINORS.includes(targetId))
@@ -438,9 +616,14 @@ function objectiveInfo(state, n, targetId) {
     }
     if (targetId === 'FRA') return { bonus: -1.5, minRatio: 1.8, probMult: 0.15 };
   }
-  // Romania: independence + Dobruja from the Porte, irredenta later if strong.
+  // Romania: independence first while a tributary, then Dobruja.
   if (me === 'ROM') {
     if (targetId === 'OTT') {
+      if (suzerainOf(state, 'ROM') === 'OTT') {
+        return year >= 1870 && (ottDistracted(state) || year >= 1877)
+          ? { bonus: 2.6, minRatio: 0.28, probMult: 3.0, goalType: 'independence' }
+          : { bonus: 0.4, minRatio: 1.0, probMult: 0.2, goalType: 'independence' };
+      }
       const hasDobruja = owned(state, 'ROM').some(p => p.state === 'Dobruja');
       if (hasDobruja) return { bonus: 0.2, minRatio: 1.1, probMult: 0.25 }; // satiated
       return year >= 1870 && (ottDistracted(state) || year >= 1878)
@@ -454,9 +637,10 @@ function objectiveInfo(state, n, targetId) {
   }
   // Balkan successor states vs the Porte (coalition windows), then each other.
   if (BALKAN_STATES.includes(me) && targetId === 'OTT') {
-    if (year >= 1875 && ottDistracted(state)) return { bonus: 2.2, minRatio: 0.22, probMult: 2.4 };
-    if (year >= 1908) return { bonus: 1.8, minRatio: 0.35, probMult: 1.8 };
-    return { bonus: 0.3, minRatio: 0.8, probMult: 0.2 };
+    const goalType = suzerainOf(state, me) === 'OTT' ? 'independence' : undefined;
+    if (year >= 1875 && ottDistracted(state)) return { bonus: 2.2, minRatio: 0.22, probMult: 2.4, goalType };
+    if (year >= 1908) return { bonus: 1.8, minRatio: 0.35, probMult: 1.8, goalType };
+    return { bonus: 0.3, minRatio: 0.8, probMult: 0.2, goalType };
   }
   if (BALKAN_STATES.includes(me) && BALKAN_STATES.includes(targetId) && year >= 1912)
     return { bonus: 1, minRatio: 1.05, probMult: 1.4 }; // Second Balkan War pattern
@@ -606,7 +790,7 @@ function objectiveInfo(state, n, targetId) {
   if (me === 'GBR') return { bonus: -1.6, minRatio: 2, probMult: 0.06 };
   // Egypt vs Porte early (Muhammad Ali), then quiet.
   if (me === 'EGY' && targetId === 'OTT')
-    return year < 1850 ? { bonus: 1.2, minRatio: 0.7, probMult: 0.8 } : { bonus: -1, minRatio: 1.8, probMult: 0.1 };
+    return year < 1850 ? { bonus: 0.2, minRatio: 1.35, probMult: 0.22 } : { bonus: -1, minRatio: 1.8, probMult: 0.1 };
   if (targetId === 'GBR') return { bonus: -2, minRatio: 2.2, probMult: 0.05 }; // island + Royal Navy
   // GP balancing: contain a runaway conqueror (infamy / dominance).
   if (GREAT_POWERS.includes(me)) {
@@ -666,7 +850,7 @@ function aiDeclareWar(state, n, mem) {
     if (myCulture && owned(state, targetId).some(p => dominantCulture(p) === myCulture))
       score += 0.9; // unification pressure
     if (targetIsMajor && !obj) score -= 0.8;
-    candidates.push({ targetId, score, probMult: obj?.probMult ?? 1, goalState: obj?.goalState });
+    candidates.push({ targetId, score, probMult: obj?.probMult ?? 1, goalState: obj?.goalState, goalType: obj?.goalType });
   }
   if (!candidates.length) return;
   candidates.sort((a, b) => b.score - a.score);
@@ -685,9 +869,11 @@ function aiDeclareWar(state, n, mem) {
     .filter(p => neighborsOf(state, p.id).some(id => myIds.has(id)));
   const goalProv = (pick.goalState && owned(state, pick.targetId).find(p => p.state === pick.goalState)) ||
     borderProvs.find(p => myCulture && dominantCulture(p) === myCulture) || borderProvs[0];
-  const goal = goalProv
-    ? { nation: n.id, type: 'annex_state', target: pick.targetId, state: goalProv.state }
-    : { nation: n.id, type: 'humiliate', target: pick.targetId };
+  const goal = pick.goalType === 'independence'
+    ? { nation: n.id, type: 'independence', target: pick.targetId }
+    : goalProv
+      ? { nation: n.id, type: 'annex_state', target: pick.targetId, state: goalProv.state }
+      : { nation: n.id, type: 'humiliate', target: pick.targetId };
   const res = declareWar(state, n.id, pick.targetId, goal);
   if (res.ok) mem.lastWarDay = state.day;
 }
@@ -720,7 +906,13 @@ function formNation(state, fromIds, toId) {
     tradeRoutes: lead.tradeRoutes || [], mobilized: founders.some(f => f.mobilized),
     modifiers: lead.modifiers || [], objectivesDone: [], decisionsTaken: [],
     alive: true, radicals: lead.radicals ?? 5,
+    // Unification inherits a shared suzerain (Romania stays Ottoman).
+    suzerain: (() => {
+      const suzs = [...new Set(founders.map(f => f.suzerain).filter(Boolean))];
+      return suzs.length === 1 && !fromIds.includes(suzs[0]) ? suzs[0] : null;
+    })(),
   });
+  entry.customsUnion = entry.suzerain;
   for (const p of provincesList(state))
     if (fromIds.includes(p.owner)) { p.owner = toId; if (fromIds.includes(p.controller)) p.controller = toId; }
   for (const a of Object.values(state.armies || {})) if (fromIds.includes(a.nation)) a.nation = toId;
@@ -760,16 +952,19 @@ function aiFormation(state) {
   // Germany: Prussia controlling most German lands absorbs the remaining minors.
   if (!aliveWithLand('GER') && aliveWithLand('PRU') && aiControls(state, 'PRU') && year >= 1866) {
     const share = cultureControlShare(state, 'PRU', 'german');
-    if ((share >= 0.55 || (year >= 1871 && share >= 0.45)) && rng(state) < 0.03) {
+    // Southern accession (event flag) or controlling the German core both
+    // suffice; by 1871 the south joins reliably instead of variance 8-46.
+    const accession = state.flags?.south_joined && year >= 1870;
+    if ((share >= 0.5 || (year >= 1871 && share >= 0.4) || accession) && rng(state) < 0.04) {
       const absorb = GERMAN_MINORS.filter(id => aliveWithLand(id) && aiControls(state, id) &&
-        milScore(state, id) < milScore(state, 'PRU'));
+        (accession || year >= 1871 || milScore(state, id) < milScore(state, 'PRU')));
       formNation(state, ['PRU', ...absorb], 'GER');
     }
   }
   // Italy: Sardinia controlling half the peninsula absorbs the remaining states.
-  if (!aliveWithLand('ITA') && aliveWithLand('SAR') && aiControls(state, 'SAR') && year >= 1861) {
+  if (!aliveWithLand('ITA') && aliveWithLand('SAR') && aiControls(state, 'SAR') && year >= 1860) {
     const share = cultureControlShare(state, 'SAR', 'italian');
-    if ((share >= 0.5 || (year >= 1870 && share >= 0.42)) && rng(state) < 0.03) {
+    if ((share >= 0.42 || (year >= 1870 && share >= 0.34)) && rng(state) < 0.04) {
       const absorb = ITALIAN_MINORS.filter(id => aliveWithLand(id) && aiControls(state, id) &&
         milScore(state, id) < milScore(state, 'SAR') * 1.2);
       formNation(state, ['SAR', ...absorb], 'ITA');
@@ -790,6 +985,9 @@ function aiDiplomacyDrift(state) {
   }
   drift('FRA', 'SAR', 0.5, 70); drift('FRA', 'ITA', 0.4, 60);
   drift('GBR', 'OTT', 0.3, 50);   // Britain props up the Porte, a while
+  drift('FRA', 'ROM', 0.5, 70); drift('GBR', 'ROM', 0.4, 60); // Berlin guarantees
+  drift('FRA', 'ETH', 0.5, 65); drift('RUS', 'ETH', 0.5, 65); // arms patrons
+  drift('GBR', 'EGY', 0.3, 45); drift('FRA', 'EGY', 0.3, 45); // canal interest
 }
 
 const COLONIAL_POWERS = ['GBR','FRA','GER','ITA','SPA','POR','NLD','BEL','RUS','USA','JPN'];
@@ -797,22 +995,58 @@ function aiColonization(state, n, mem) {
   if (typeof SIM.queueColonization !== 'function') return;
   if (!COLONIAL_POWERS.includes(n.id)) return;
   const year = yearOf(state);
-  if (year < 1850) return;
-  if ((n.treasury || 0) < 300) return;
-  if (state.day - (mem.lastColonyDay || -99999) < 200) return;
-  // Scramble for Africa after 1880; steadier expansion before.
-  const prob = year >= 1880 ? 0.16 : year >= 1870 ? 0.07 : 0.03;
+  // Berlin-Conference gating: before the 1880s only slow coastal enclaves;
+  // the interior scramble is a post-1885, capacity-limited race that is
+  // still unfinished in 1900 (target ~60-90% of Africa, UNC survives).
+  if (year < 1860) return;
+  if (['GER','ITA','BEL'].includes(n.id) && year < 1884) return; // latecomers
+  if ((n.treasury || 0) < 900) return;
+  if (state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id))) return;
+  if (state.day - (mem.lastColonyDay || -99999) < 900) return;
+  const prob = year >= 1885 ? 0.022 : year >= 1870 ? 0.010 : 0.005;
   if (rng(state) > prob) return;
   const unc = owned(state, 'UNC');
   if (!unc.length) return;
-  const mine = new Set(owned(state, n.id).map(p => p.id));
-  // Prefer coastal UNC provinces adjacent to our territory/colonies, then any coastal.
-  const adjacent = unc.filter(p => neighborsOf(state, p.id).some(id => mine.has(id)));
-  const pool = (adjacent.length ? adjacent : unc).filter(p => p.coastal || p.port);
-  const target = (pool.length ? pool : adjacent)[Math.floor(rng(state) * (pool.length ? pool.length : adjacent.length))];
+  // Sphere discipline keeps multiple colonizers in play and stops the USA/
+  // Russia/Japan vacuuming Africa (their UNC frontiers are elsewhere).
+  const sphere = n.id === 'USA' ? ['americas'] : n.id === 'JPN' ? ['asia']
+    : n.id === 'RUS' ? ['asia','europe'] : ['africa','asia','americas'];
+  let pool = unc.filter(q => sphere.includes(q.region));
+  if (year < 1885) pool = pool.filter(q => q.coastal || q.port); // coastal only-ish
+  if (!pool.length) return;
+  // Anti-blob: a power already holding a large African empire consolidates.
+  if (owned(state, n.id).filter(q => q.region === 'africa').length >= 7) return;
+  const mine = new Set(owned(state, n.id).map(q => q.id));
+  const adjacent = pool.filter(q => neighborsOf(state, q.id).some(id => mine.has(id)));
+  // Interior provinces need a coastal/adjacent foothold first (effective
+  // occupation); coastal claims can be planted from the sea.
+  const reachable = pool.filter(q => q.coastal || q.port || adjacent.includes(q));
+  if (!reachable.length) return;
+  const coastal = reachable.filter(q => q.coastal || q.port);
+  const choices = (year < 1885 || (coastal.length && rng(state) < 0.65)) && coastal.length
+    ? coastal : reachable;
+  // Prefer adjacent, lower-resistance targets; some randomness for variety.
+  const scored = choices.map(q => ({
+    q, score: (adjacent.includes(q) ? 2 : 0) - (q.resistance || 30) / 45 + rng(state) * 1.4,
+  })).sort((a, b) => b.score - a.score);
+  const target = scored[0]?.q;
   if (!target) return;
   mem.lastColonyDay = state.day;
   try { SIM.queueColonization(state, n.id, target.id); } catch { /* API shape guard */ }
+}
+// Suez: the holder (Egypt, or a European occupier) funds the canal once a
+// concession exists - or, failing the event chain, from 1872 as a debt-
+// financed state work. Player refusal before 1872 is respected for EGY.
+function aiMegaproject(state, n) {
+  if (typeof SIM.startMegaproject !== 'function') return;
+  if (state.suezOpen || (state.megaprojects || []).some(m => m.id === 'suez')) return;
+  const year = yearOf(state);
+  if (year < 1859) return;
+  const holds = ['suez','cairo','alexandria'].some(id => state.provinces[id]?.owner === n.id);
+  if (!holds) return;
+  if (!state.flags?.suez_concession && year < 1872) return;
+  if ((n.treasury || 0) < 1100) return; // needs 25% of 4200 to start
+  try { SIM.startMegaproject(state, n.id, 'suez'); } catch { /* API shape guard */ }
 }
 
 // ---------- main entry ----------
@@ -839,9 +1073,11 @@ export function aiTick(state) {
       aiLaws(state, n, mem);
       aiTrade(state, n);
       aiRecruitAndGenerals(state, n);
+      aiGarrison(state, n, mem);
       aiWarConduct(state, n);
       aiDeclareWar(state, n, mem);
       aiColonization(state, n, mem);
+      aiMegaproject(state, n);
     } catch (err) {
       // One nation's bad data must not kill the whole tick; count for debugging.
       state.aiErrorCount = (state.aiErrorCount || 0) + 1;

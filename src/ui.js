@@ -3,6 +3,8 @@
 // missing/renamed function degrades to a toast instead of a hard crash.
 // No DOM access at module top level: importing this file in Node is safe.
 
+import * as MAPGEO from './mapgeo.js';
+
 const SAVE_KEY = 'victoria-ian-save';
 const SPEED_DAYS_PER_SEC = [0, 2, 5, 10, 18, 30]; // index = speed 0..5
 const FEATURED = ['WAL', 'MOL'];
@@ -23,7 +25,7 @@ const UNPLAYABLE_NATIONS = new Set(['UNC', 'CSA', 'TPG', 'MAH', 'ROM', 'GER', 'I
 /* World map space: 1800x900, x=(lon+168)/360*1800, y=(72-lat)/135*900.
    (lon -168..192, lat 72..-63; the Americas sit left, Asia right.) */
 const MAP_W = 1800; const MAP_H = 900;
-const MIN_ZOOM = 0.55; const MAX_ZOOM = 32;
+const MIN_ZOOM = 0.55; const MAX_ZOOM = 36;
 const lonToX = (lon) => (lon + 168) / 360 * MAP_W;
 const latToY = (lat) => (72 - lat) / 135 * MAP_H;
 const xToLon = (x) => x / MAP_W * 360 - 168;
@@ -31,11 +33,11 @@ const yToLat = (y) => 72 - y / MAP_H * 135;
 // Region jump boxes in lon/lat; converted through the projection above.
 const REGION_BOXES = {
   world: { lon: [-168, 192], lat: [-63, 72], label: 'World' },
-  romania: { lon: [19, 31], lat: [42.3, 49.8], label: 'Romania' },
-  europe: { lon: [-13, 46], lat: [34, 71], label: 'Europe' },
-  americas: { lon: [-170, -32], lat: [-42, 68], label: 'Americas' },
-  asia: { lon: [42, 182], lat: [-12, 72], label: 'Asia' },
-  africa: { lon: [-20, 56], lat: [-36, 38], label: 'Africa' },
+  romania: { lon: [19.8, 30.8], lat: [42.6, 49.6], label: 'Romania' },
+  europe: { lon: [-12, 45], lat: [34.5, 70.5], label: 'Europe' },
+  americas: { lon: [-168, -34], lat: [-40, 67], label: 'Americas' },
+  asia: { lon: [44, 180], lat: [-11, 71], label: 'Asia' },
+  africa: { lon: [-19, 55], lat: [-35.5, 37.5], label: 'Africa' },
 };
 const ROMANIAN_OWNERS = new Set(['WAL', 'MOL', 'ROM']);
 const PROFESSION_COLORS = {
@@ -128,6 +130,8 @@ const G = {
   viewAnim: null, lastZoomK: 0, armySig: '', battleSig: '', legendMode: null,
   peaceSelection: {}, outlinerCollapsed: false, lastOutlinerRender: 0, outlinerSig: '',
   provCache: null, provCacheKey: '', defCache: null, defCacheSrc: null,
+  flavorTipIdx: null, flavorQuoteIdx: null, flavorWordIdx: null, flavorTimer: null,
+  eventDefCache: null, eventDefCacheSrc: null, headlineToasted: new Set(),
 };
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
@@ -142,6 +146,189 @@ const nationDef = (id) => getOf(data().NATIONS, id) || {};
 const nationState = (id) => (G.state ? getOf(G.state.nations, id) : undefined) || {};
 const nationName = (id) => nationState(id).name || nationDef(id).name || id || '—';
 const nationColor = (id) => nationState(id).color || nationDef(id).color || '#b8a888';
+
+/* ---------------- flavor (optional module, like diplomacy) ----------------
+   src/flavor.js is pure data; every read goes through these guards so a
+   missing/renamed export degrades to no flavor, never a crash. Picks are
+   deterministic (seeded hash) so re-renders never flicker. */
+const flavor = () => G.api?.flavor || {};
+const flavorArr = (key) => (Array.isArray(flavor()[key]) ? flavor()[key].filter(Boolean) : []);
+const flavorObj = (key) => {
+  const v = flavor()[key];
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+};
+const flavorStr = (key, id) => {
+  const v = flavorObj(key)[id];
+  return typeof v === 'string' && v ? v : '';
+};
+function flavorHash(str) {
+  let h = 2166136261;
+  const s = String(str ?? '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function flavorPick(list, seed) {
+  return list.length ? list[flavorHash(seed) % list.length] : null;
+}
+// Fill {nation}/{other}/{place}/{leader}; callers supply what they know and
+// templates needing an unknown {other} are filtered out before picking.
+function fillFlavor(template, values = {}) {
+  const fallback = { nation: 'the nation', other: 'the other power',
+    place: 'the capital', leader: 'the government' };
+  return String(template).replace(/\{(\w+)\}/g,
+    (m, k) => (values[k] != null && values[k] !== '' ? String(values[k]) : (fallback[k] ?? m)));
+}
+function capitalName(nationId) {
+  const cap = nationState(nationId).capital || nationDef(nationId).capital;
+  return cap ? (provinceDef(cap).name || prov(cap).name || 'the capital') : 'the capital';
+}
+function headlineValues(nationId, otherId, place) {
+  const nation = nationId && nationId !== 'any' ? nationId : (G.state?.player || focusNation());
+  return {
+    nation: nation ? nationName(nation) : 'the nation',
+    other: otherId ? nationName(otherId) : null,
+    place: place || (nation ? capitalName(nation) : 'the capital'),
+    leader: (nation && nationDef(nation).leader) || 'the government',
+  };
+}
+function headlineForCategory(category, { nation = null, other = null, place = null, seed = '' } = {}) {
+  const templates = flavorObj('EVENT_HEADLINES')[category];
+  if (!Array.isArray(templates) || !templates.length) return null;
+  const values = headlineValues(nation, other, place);
+  const usable = templates.filter((t) => typeof t === 'string' &&
+    (values.other || !t.includes('{other}')));
+  const picked = flavorPick(usable, `${category}|${seed}|${nation || ''}|${other || ''}`);
+  return picked ? fillFlavor(picked, values) : null;
+}
+function eventDefById(id) {
+  const src = ev().EVENTS;
+  if (!Array.isArray(src)) return null;
+  if (G.eventDefCacheSrc !== src) {
+    G.eventDefCacheSrc = src;
+    G.eventDefCache = new Map(src.filter((e) => e && e.id).map((e) => [String(e.id), e]));
+  }
+  return G.eventDefCache.get(String(id)) || null;
+}
+// Sim-generated log titles that count as major even without an event def.
+const MAJOR_LOG_TITLES = /^(abolition|bankruptcy|colony founded)$| formed$| opened$/i;
+function isMajorLogEntry(entry) {
+  if (!entry) return false;
+  if (entry.major) return true;
+  const def = entry.eventId ? eventDefById(entry.eventId) : null;
+  if (def) return !!def.major;
+  return MAJOR_LOG_TITLES.test(String(entry.title || ''));
+}
+// Map a major log entry to a newspaper-headline category by id/title.
+// Returns null when no category honestly fits (better no headline than a
+// wrong one, e.g. a battle report dressed as a declaration of war).
+function headlineCategory(entry, def) {
+  const hay = `${entry.eventId || ''} ${def?.id || ''} ${entry.title || ''}`.toLowerCase();
+  if (/jewish_emancipation|plevna|grivita|sectional_crisis|opium_prohibition|perry|memorandum/.test(hay)) return null;
+  if (/famine|blight/.test(hay)) return 'famine';
+  if (/treaty|congress|convention|guadalupe|black_sea|armistice|civil_war_outcome|war decided/.test(hay)) return 'peace';
+  if (/unification|double_election|empire_proclaimed|ngc_formation|confederation|kingdom_1881|unions_1918|south_german|italy is made|german empire|porta_pia|rome_1870|emergence| formed$/.test(hay)) return 'unification';
+  if (/adwa|congo|colon|scramble|protectorate|annexation|occupation_egypt|expedition/.test(hay)) return 'colonial';
+  if (/suez|oil|railway|canal|bankrupt|panic|grain boom|gold|diamonds| opened$/.test(hay)) return 'economy';
+  if (/revolution|revolt|rebellion|secession|commune|coup|1848|chartist|taiping|mahdi|uprising|abdication|metternich falls|empire falls|republic, again|third republic|defeat_republic|resistance/.test(hay)) return 'revolution';
+  if (/\bwars?\b|invasion|intervention|intervene|ultimatum|offensive|hostilities|austro_prussian/.test(hay)) return 'war_declared';
+  if (/reform|emancipat|abolish|abolition|constitution|secular|land_reform|tanzimat|ausgleich|meiji|moderniz|self_strengthening|organic_statutes|repeal|golden law|la_reforma|reconstruction|westernization|bakufu/.test(hay)) return 'reform';
+  return null;
+}
+function headlineForEntry(entry) {
+  if (!entry || !isMajorLogEntry(entry)) return null;
+  const def = entry.eventId ? eventDefById(entry.eventId) : null;
+  const category = headlineCategory(entry, def);
+  if (!category) return null;
+  // Colony/canal entries name the place in their text/title, not the capital.
+  let place = null;
+  const colonized = /colonized (.+?)\.?$/i.exec(String(entry.text || ''));
+  if (colonized) place = colonized[1];
+  else if (/suez/i.test(entry.title || '')) place = 'Suez';
+  else if (/panama/i.test(entry.title || '')) place = 'Panama';
+  return headlineForCategory(category, { nation: entry.nation, place,
+    seed: entry.eventId || entry.title || '' });
+}
+// Toast a headline once per event (observer resolution and the tick loop
+// both see the same log entry; the set keeps it to a single toast).
+function toastHeadline(entry, prefix = '🗞 ') {
+  const headline = headlineForEntry(entry);
+  if (!headline) return false;
+  const key = `${entry.day ?? ''}|${entry.eventId || entry.title || ''}|${entry.nation || ''}`;
+  if (G.headlineToasted.has(key)) return true;
+  if (G.headlineToasted.size > 500) G.headlineToasted.clear();
+  G.headlineToasted.add(key);
+  toast(prefix + headline);
+  return true;
+}
+const normalizeName = (s) => String(s || '').toLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\([^)]*\)/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+// Leader bio for a nation: exact name match with the shown leader first,
+// else the first figure alive and at least ~16 in the current year (file
+// order = prominence; the ~16 lets a young Bălcescu appear for 1836
+// Wallachia), labelled as a notable figure rather than pretending they rule.
+function leaderBioFor(nationId) {
+  const bios = entriesOf(flavorObj('LEADER_BIOS'))
+    .map(([, b]) => b).filter((b) => b && b.nation === nationId && b.bio);
+  if (!bios.length) return null;
+  const leader = normalizeName(nationDef(nationId).leader);
+  if (leader && leader !== '—') {
+    const exact = bios.find((b) => {
+      const name = normalizeName(b.name);
+      return name && (name === leader || name.startsWith(leader + ' ') ||
+        leader.startsWith(name + ' ') || name.includes(' ' + leader));
+    });
+    if (exact) return { bio: exact, isLeader: true };
+  }
+  const year = G.state?.date?.y || 1836;
+  const aliveAdult = bios.find((b) => {
+    const years = String(b.years || '').match(/\d{4}/g);
+    if (!years || years.length < 2) return false;
+    return Number(years[0]) + 16 <= year && year <= Number(years[years.length - 1]);
+  });
+  return aliveAdult ? { bio: aliveAdult, isLeader: false } : null;
+}
+function leaderBioHtml(nationId) {
+  const found = leaderBioFor(nationId);
+  if (!found) return '';
+  const { bio, isLeader } = found;
+  return `<div class="history-note flavor-note leader-bio">
+    <span class="hist-head">${isLeader ? '👤 Leader biography' : '👤 Notable figure of the era'} — ${esc(bio.name)}${bio.years ? ` (${esc(bio.years)})` : ''}</span>
+    ${esc(bio.bio)}</div>`;
+}
+// One flavor line for a battle, chosen by outcome first (a rout is the
+// story), then terrain, then army composition. Deterministic per battle.
+function battleFlavorLine(b, p) {
+  const pools = flavorObj('BATTLE_FLAVOR');
+  if (!b || !Object.keys(pools).length) return '';
+  const mods = (b.modifiers || []).join(' ').toLowerCase();
+  const terrain = String(p?.terrain || '').toLowerCase();
+  const attOrg = isNum(b.attOrg) ? b.attOrg : 100;
+  const defOrg = isNum(b.defOrg) ? b.defOrg : 100;
+  const brigades = [...(b.attackerArmies || []), ...(b.defenderArmies || [])]
+    .map((id) => armiesList().find((a) => String(a.id) === String(id)))
+    .filter(Boolean).flatMap((a) => a.brigades || []);
+  const countType = (re) => brigades.filter((br) => re.test(String(br.type || ''))).length;
+  let category;
+  if (b.naval || /sea|ocean/.test(terrain)) category = 'naval';
+  else if (Math.min(attOrg, defOrg) < 25 && Math.abs(attOrg - defOrg) > 35) category = 'rout';
+  else if (p?.pass || (p?.passes || []).length || terrain === 'mountains' || /pass|mountain/.test(mods)) category = 'mountain_pass';
+  else if (/river/.test(mods) || p?.river || (p?.rivers || []).length) category = 'river_crossing';
+  else if ((p?.fort || 0) >= 2) category = 'siege';
+  else if (attOrg < 45 && defOrg > attOrg + 20) category = 'heroic_defense';
+  else if (countType(/cavalry|hussar|dragoon|cuirassier/) >= 2 && /plains|coast|steppe|farmland/.test(terrain)) category = 'cavalry_charge';
+  else if (countType(/artillery/) >= 2) category = 'artillery_duel';
+  else if ((p?.fort || 0) >= 1) category = 'siege';
+  else if (terrain === 'plains' || terrain === 'coast') category = 'cavalry_charge';
+  else category = 'heroic_defense';
+  const pool = Array.isArray(pools[category]) ? pools[category] : [];
+  const line = flavorPick(pool, `battle|${b.id}|${b.province}|${category}`);
+  return line ? fillFlavor(line, { place: p?.name || 'the field' }) : '';
+}
+function battleFlavorHtml(b, p) {
+  const line = battleFlavorLine(b, p);
+  return line ? `<p class="battle-flavor">🗞 ${esc(line)}</p>` : '';
+}
 function provinceDefs() {
   const src = data().PROVINCES;
   if (G.defCache && G.defCacheSrc === src) return G.defCache;
@@ -935,8 +1122,64 @@ function playableNationIds() {
     return true;
   });
 }
+/* Nation-select flavor: rotating tip + quote footer and the Romanian word
+   of the moment. Advances every ~8s while the select screen is visible,
+   or on click (data-action="flavor-next"). Hidden entirely without flavor. */
+function flavorIndex(key, list) {
+  if (!list.length) return 0;
+  if (!isNum(G[key])) G[key] = Math.floor(Math.random() * list.length);
+  return ((G[key] % list.length) + list.length) % list.length;
+}
+function renderFlavorFooter() {
+  const el = $('#flavorFooter'); if (!el) return;
+  const tips = flavorArr('LOADING_TIPS').filter((t) => typeof t === 'string');
+  const quotes = flavorArr('QUOTES').filter((q) => q && q.text);
+  if (!tips.length && !quotes.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const tip = tips.length ? tips[flavorIndex('flavorTipIdx', tips)] : '';
+  const quote = quotes.length ? quotes[flavorIndex('flavorQuoteIdx', quotes)] : null;
+  el.hidden = false;
+  el.innerHTML = `
+    ${tip ? `<span class="flavor-tip"><span class="flavor-label">🗞 From the dispatch bag</span>${esc(tip)}</span>` : ''}
+    ${quote ? `<span class="flavor-quote">“${esc(quote.text)}”
+      <span class="flavor-attrib">— ${esc(quote.attribution || 'Anonymous')}${quote.year ? `, ${esc(quote.year)}` : ''}${quote.note ? ` · ${esc(quote.note)}` : ''}</span></span>` : ''}
+    <span class="flavor-next-hint">↻ click for another</span>`;
+}
+function renderRomanianWord() {
+  const el = $('#romanianWord'); if (!el) return;
+  const words = flavorArr('ROMANIAN_WORDS').filter((w) => w && w.word);
+  if (!words.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const w = words[flavorIndex('flavorWordIdx', words)];
+  el.hidden = false;
+  el.innerHTML = `<span class="flavor-label">🇷🇴 Romanian word of the moment</span>
+    <b>${esc(w.word)}</b>${w.pronunciation ? ` <span class="word-pron">(${esc(w.pronunciation)})</span>` : ''}
+    — ${esc(w.meaning || '')}
+    ${w.comparison ? `<span class="word-note">${esc(w.comparison)}.</span>` : ''}
+    ${w.note ? `<span class="word-note">${esc(w.note)}</span>` : ''}`;
+}
+function renderSelectFlavor() { renderFlavorFooter(); renderRomanianWord(); }
+function advanceFlavor() {
+  const bump = (key, list) => { if (list.length) G[key] = flavorIndex(key, list) + 1; };
+  bump('flavorTipIdx', flavorArr('LOADING_TIPS'));
+  bump('flavorQuoteIdx', flavorArr('QUOTES'));
+  bump('flavorWordIdx', flavorArr('ROMANIAN_WORDS'));
+  renderSelectFlavor();
+}
+function initFlavorRotation() {
+  renderSelectFlavor();
+  if (G.flavorTimer) return;
+  if (!flavorArr('LOADING_TIPS').length && !flavorArr('QUOTES').length &&
+      !flavorArr('ROMANIAN_WORDS').length) return;
+  G.flavorTimer = setInterval(() => {
+    const select = $('#nationSelect');
+    if (!select || select.hidden || document.hidden) return;
+    advanceFlavor();
+  }, 8000);
+}
 function nationCard(id, featured = false) {
   const d = nationDef(id); const s = fallbackStats(id);
+  // Extra archival paragraph on featured + Great Power cards only.
+  const cardFlavor = (featured || GREAT_POWERS.includes(id))
+    ? flavorStr('NATION_FLAVOR_EXTRA', id) : '';
   const objectives = (Array.isArray(d.objectives) ? d.objectives : []).slice(0, featured ? 4 : 3)
     .map((o) => `<li>${esc(typeof o === 'string' ? o : (o.label || o.id || ''))}</li>`).join('');
   const leader = d.leader ? `${esc(d.leader)}${d.govType ? ' · ' + esc(d.govType) : ''}` : esc(d.govType || '');
@@ -953,6 +1196,7 @@ function nationCard(id, featured = false) {
         <span>Treasury <b>£${fmt(s.treasury)}k</b></span>
       </div>
       ${objectives ? `<ul class="card-objectives">${objectives}</ul>` : ''}
+      ${cardFlavor ? `<p class="card-flavor"><span class="flavor-label">🗞 From the archives</span>${esc(cardFlavor)}</p>` : ''}
     </div></button>`;
 }
 function renderNationSelect() {
@@ -1078,6 +1322,7 @@ function restartToSelect() {
   $('#gameScreen').hidden = true;
   $('#nationSelect').hidden = false;
   renderNationSelect();
+  renderSelectFlavor();
   window.scrollTo(0, 0);
 }
 
@@ -1180,26 +1425,45 @@ function renderWarBanner() {
   }).join('');
 }
 
-/* ---------------- map ---------------- */
-function hexPoints(cx, cy, r) {
-  const pts = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (Math.PI / 3) * i + Math.PI / 6;
-    pts.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+/* ---------------- map ----------------
+   Real-geography atlas map (Ian: "I do not want polygons, I want a real
+   map"). Base: Natural Earth shaded relief (src/relief.webp) over an ocean
+   tint, with vector coastlines, lakes and rivers. Province shapes are
+   real administrative boundaries (Natural Earth 10m admin-1 merged/split
+   to game provinces; geoBoundaries districts for the Romanian theatre)
+   precomputed in src/mapgeo.js by tools/build-mapgeo.mjs. Owner colour is
+   a translucent tint over the relief; nation borders are the shared
+   boundary chains between provinces of different owners. No tiles. */
+const RELIEF_URL = new URL('./relief.webp', import.meta.url).href;
+const NATION_LABEL_ANCHORS = {
+  RUS: [98, 56.5, -4], QIN: [107, 33.8, -4], USA: [-98.5, 39.8, 0], BRA: [-53.5, -11.5, -8],
+  OTT: [31.5, 39.4, 0], AUS: [18.2, 47.7, 0], FRA: [2.6, 47.1, 0], GBR: [-2.6, 54.4, -54],
+  SPA: [-3.7, 40.3, 0], PRU: [14.5, 53.1, 0], GER: [10.6, 51.3, 0], ITA: [12.9, 42.7, -54],
+  ROM: [25.1, 45.95, 0], WAL: [24.85, 44.5, 0], MOL: [27.45, 47.3, 0], JPN: [138.3, 37.9, 54],
+  MEX: [-102.2, 23.6, -16], ARG: [-64.8, -35.5, 64], CHL: [-70.9, -33.5, 79], PER: [-74.8, -9.8, 58],
+  COL: [-73.6, 4.6, 0], VEN: [-66.6, 8.1, 0], CAN: [-103, 56.5, -4], EGY: [30.6, 27.6, 0],
+  ETH: [39.6, 9.6, 0], IRN: [53.6, 32.6, 0], IND: [78.6, 21.6, 0], PRI: [76.5, 27.5, 0],
+  SWE: [15.5, 62.5, 54], NOR: [9.5, 62.5, 54], POL: [19.5, 52.2, 0], UKR: [32, 49.2, 0],
+  BUL: [25.4, 42.75, 0], GRE: [22.6, 39.2, 0], SRB: [20.9, 43.9, 0], POR: [-8.2, 39.7, 72],
+  NLD: [5.4, 52.4, 0], BEL: [4.6, 50.6, 0], SWI: [8.1, 46.85, 0], DEN: [9.6, 56.2, 0],
+  SAR: [8.6, 44.9, 0], SIC: [15.6, 40.2, -48], PAP: [12.7, 42.2, 0], TUS: [10.9, 43.4, 0],
+  BAV: [11.4, 48.9, 0], SAX: [13.4, 51.05, 0], HAN: [9.6, 52.7, 0], WUR: [9.3, 48.65, 0],
+  MNE: [19.3, 42.75, 0], TEX: [-99.2, 31.4, 0], BOL: [-65.2, -17.2, 0], PRY: [-58.2, -23.4, 0],
+  URY: [-55.9, -32.9, 0], ECU: [-78.6, -1.6, 0], CAM: [-88.5, 13.9, -32], HAI: [-72.4, 19.05, 0],
+  CSA: [-84.5, 33.8, 0], KOR: [127.9, 36.6, 0], SIA: [101.2, 15.9, 0], VIE: [106.4, 16.2, 62],
+  BUR: [95.9, 21.9, 0], AFG: [67.7, 33.9, 0], ZUL: [31.6, -28.2, 0], TRV: [26.5, -26.8, 0],
+  MOR: [-6.2, 31.8, 0], SOK: [6.6, 11.6, 0], LBR: [-9.3, 6.6, 0], MAD: [47.2, -19.2, 58],
+  MAH: [30.2, 15.2, 0], TPG: [116.5, 30.5, 0], ALB: [20.1, 41.2, 0],
+};
+function graticulePath() {
+  let d = '';
+  for (let lon = -165; lon <= 180; lon += 15) {
+    const x = lonToX(lon); d += `M${x} 0L${x} ${MAP_H}`;
   }
-  return pts.join(' ');
-}
-function provinceRadius(p, provs) {
-  let nearest = Infinity;
-  for (const q of provs) {
-    if (q.id === p.id) continue;
-    const d = Math.hypot(q.x - p.x, q.y - p.y);
-    if (d < nearest) nearest = d;
+  for (let lat = -60; lat <= 60; lat += 15) {
+    const y = latToY(lat); d += `M0 ${y}L${MAP_W} ${y}`;
   }
-  if (!Number.isFinite(nearest)) nearest = 40;
-  // Dense Romania tiles are a few world units apart; sparse Asia/Africa
-  // tiles must be large. Radius follows nearest-neighbour distance.
-  return clamp(nearest * 0.60, 2.0, 46);
+  return d;
 }
 function buildMap() {
   const svg = $('#map'); if (!svg) return;
@@ -1207,56 +1471,261 @@ function buildMap() {
   const capitals = new Set(entriesOf(data().NATIONS)
     .map(([id]) => nationState(id).capital || nationDef(id).capital).filter(Boolean).map(String));
   G.provEls.clear();
+  G.labelRecords = [];
+  G.iconRecords = [];
+  G.ownerSig = '';
   svg.setAttribute('viewBox', `0 0 ${MAP_W} ${MAP_H}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  let html = `<defs>
-    <pattern id="occupationStripes" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <rect width="7" height="7" fill="rgba(255,246,221,0)"></rect>
-      <rect width="3.2" height="7" fill="rgba(43,33,24,.5)"></rect>
+  const thinBorders = MAPGEO.BORDER_SEGMENTS.map((s) => s[2]).join('');
+  let provHtml = ''; let occHtml = ''; let reliefHtml = '';
+  let labelHtml = ''; let iconHtml = '';
+  for (const p of provs) {
+    const d = MAPGEO.PROVINCE_POLYGONS[p.id] || '';
+    const unc = isUncolonized(p);
+    if (d) {
+      provHtml += `<path class="province${unc ? ' uncolonized' : ''}" data-province="${esc(p.id)}" d="${d}"><title>${esc(p.name)}${unc ? ' — uncolonized' : ''}</title></path>`;
+      occHtml += `<path class="occupied-overlay" data-occupied="${esc(p.id)}" d="${d}" fill="url(#occupationStripes)" hidden></path>`;
+      const terr = String(p.terrain || '').toLowerCase();
+      if (terr === 'mountains' || terr === 'hills') {
+        reliefHtml += `<path class="terrain-relief ${terr}" d="${d}"></path>`;
+      }
+    }
+    const romanian = isRomanianProvince(p);
+    const capital = capitals.has(String(p.id));
+    const major = capital && MAJOR_CAPITAL_NATIONS.has(p.owner);
+    const tier = major ? 'label-major' : capital ? 'label-capital'
+      : romanian ? 'label-romanian' : (p.pop || 0) >= 400 ? 'label-large' : 'label-minor';
+    const off = MAPGEO.LABEL_OFFSETS[p.id] || [0, 0];
+    labelHtml += `<text class="prov-label ${tier}${romanian ? ' romanian' : ''}${capital ? ' capital' : ''}"
+      data-label="${esc(p.id)}" x="${p.x + off[0]}" y="${p.y + off[1]}">${esc(p.name)}</text>`;
+    if (capital) iconHtml += `<text class="capital-star" data-icon="star" data-prov="${esc(p.id)}" x="${p.x}" y="${p.y}">★</text>`;
+    if (p.fort) iconHtml += `<text class="map-icon" data-icon="fort" data-prov="${esc(p.id)}" x="${p.x}" y="${p.y}">♜</text>`;
+    if (p.port || p.coastal) iconHtml += `<text class="map-icon" data-icon="port" data-prov="${esc(p.id)}" x="${p.x}" y="${p.y}">⚓</text>`;
+  }
+  const geoLabelHtml = (rows, cls) => rows.map(([name, x, y, size, angle, minK]) =>
+    `<text class="geo-label ${cls}" data-geo-label="${esc(name)}" data-min-k="${minK}" data-size="${size}"
+      x="${x}" y="${y}" transform="rotate(${angle} ${x} ${y})"
+      style="font-size:calc(${size}px * var(--invk))">${esc(name)}</text>`).join('');
+  svg.innerHTML = `<defs>
+    <linearGradient id="oceanGrad" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#b7ccd2"></stop>
+      <stop offset="0.55" stop-color="#9fbec9"></stop>
+      <stop offset="1" stop-color="#8fb0bf"></stop>
+    </linearGradient>
+    <pattern id="occupationStripes" width="0.62" height="0.62" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="0.62" height="0.62" fill="rgba(255,246,221,0)"></rect>
+      <rect width="0.3" height="0.62" fill="rgba(43,33,24,.45)"></rect>
+    </pattern>
+    <pattern id="reliefHatch" width="0.85" height="0.85" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+      <rect width="0.85" height="0.85" fill="rgba(90,64,38,0)"></rect>
+      <rect width="0.34" height="0.85" fill="rgba(90,64,38,.16)"></rect>
     </pattern>
     <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#7a2e22"></path>
     </marker>
-  </defs><g id="mapWorld">`;
-  // Larger (sparser) tiles first so dense Romanian tiles draw on top.
-  const sized = provs.map((p) => ({ p, r: provinceRadius(p, provs) })).sort((a, b) => b.r - a.r);
-  for (const { p, r } of sized) {
-    const pts = hexPoints(p.x, p.y, r);
-    const romanian = isRomanianProvince(p);
-    const capital = capitals.has(String(p.id));
-    const unc = isUncolonized(p);
-    html += `<polygon class="province${unc ? ' uncolonized' : ''}" data-province="${esc(p.id)}" points="${pts}"><title>${esc(p.name)}${unc ? ' — uncolonized' : ''}</title></polygon>
-      <polygon class="occupied-overlay" data-occupied="${esc(p.id)}" points="${pts}" fill="url(#occupationStripes)" hidden></polygon>`;
-    if (capital) html += `<text class="capital-star" x="${p.x}" y="${p.y - r * 0.42}">★</text>`;
-    if (p.fort) html += `<text class="map-icon" x="${p.x + r * 0.52}" y="${p.y - r * 0.3}">♜</text>`;
-    if (p.port || p.coastal) html += `<text class="map-icon" x="${p.x - r * 0.58}" y="${p.y + r * 0.62}">⚓</text>`;
-    // Label tiers, culled by zoom class in CSS: major capitals at world
-    // zoom, all capitals at region zoom, Romanian + large provinces when
-    // close, everything only at detail zoom. No label soup.
-    const major = capital && MAJOR_CAPITAL_NATIONS.has(p.owner);
-    const tier = major ? 'label-major' : capital ? 'label-capital'
-      : romanian ? 'label-romanian' : r >= 20 ? 'label-large' : 'label-minor';
-    html += `<text class="prov-label ${tier}${romanian ? ' romanian' : ''}${capital ? ' capital' : ''}"
-      data-label="${esc(p.id)}" x="${p.x}" y="${p.y}">${esc(p.name)}</text>`;
-  }
-  html += `<g id="moveArrows"></g><g id="armyLayer"></g><g id="battleLayer"></g></g>`;
-  svg.innerHTML = html;
+    <clipPath id="landClip"><path d="${MAPGEO.LAND_PATH}"></path></clipPath>
+  </defs><g id="mapWorld">
+    <rect class="ocean" x="-500" y="-350" width="2800" height="1600" fill="url(#oceanGrad)"></rect>
+    <path class="graticule" d="${graticulePath()}"></path>
+    <path class="land-base" d="${MAPGEO.LAND_PATH}"></path>
+    <image class="relief" href="${RELIEF_URL}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="none"></image>
+    <g clip-path="url(#landClip)">
+      <g id="provinceLayer">${provHtml}</g>
+      <g id="terrainRelief">${reliefHtml}</g>
+      <g id="occupiedLayer">${occHtml}</g>
+    </g>
+    <path class="lakes" d="${MAPGEO.LAKES_PATH}"></path>
+    <path class="rivers rivers-2" d="${MAPGEO.RIVERS_TIER2}"></path>
+    <path class="rivers rivers-1" d="${MAPGEO.RIVERS_TIER1}"></path>
+    <path class="prov-borders" d="${thinBorders}"></path>
+    <path class="nation-borders-halo" id="nationBordersHalo" d=""></path>
+    <path class="nation-borders" id="nationBorders" d=""></path>
+    <path class="selected-border" id="selectedBorder" d=""></path>
+    <path class="coastline" d="${MAPGEO.LAND_PATH}"></path>
+    <g id="nationLabels"></g>
+    <g id="geoLabels">${geoLabelHtml(MAPGEO.SEA_LABELS, 'sea-label')}${geoLabelHtml(MAPGEO.REGION_LABELS, 'region-label')}${geoLabelHtml(MAPGEO.RANGE_LABELS, 'range-label')}${geoLabelHtml(MAPGEO.RIVER_LABELS, 'river-label')}</g>
+    <g id="provLabels">${labelHtml}</g>
+    <g id="iconLayer">${iconHtml}</g>
+    <g id="moveArrows"></g><g id="armyLayer"></g><g id="battleLayer"></g>
+  </g>`;
   const overlays = new Map($$('[data-occupied]', svg).map((el) => [el.dataset.occupied, el]));
   for (const el of $$('[data-province]', svg)) {
     G.provEls.set(el.dataset.province,
       { poly: el, overlay: overlays.get(el.dataset.province), fill: null, selected: false });
   }
+  // Label records for collision-aware layout.
+  const provById = new Map(provs.map((p) => [String(p.id), p]));
+  for (const el of $$('[data-label]', svg)) {
+    const p = provById.get(el.dataset.label); if (!p) continue;
+    const capital = capitals.has(String(p.id));
+    const major = capital && MAJOR_CAPITAL_NATIONS.has(p.owner);
+    const romanian = isRomanianProvince(p);
+    const off = MAPGEO.LABEL_OFFSETS[p.id] || [0, 0];
+    G.labelRecords.push({
+      el, x: p.x + off[0], y: p.y + off[1], dyPx: capital ? -12 : -10,
+      text: p.name, kind: 'province',
+      fontPx: major ? 13 : capital ? 11.5 : romanian ? 11 : 10.5,
+      minK: major ? 0 : capital ? 1.5 : romanian ? 4.0
+        : (p.pop || 0) >= 700 ? 2.2 : (p.pop || 0) >= 400 ? 3.0 : 6.2,
+      priority: major ? 1000 : capital ? 900 + Math.min(60, (p.pop || 0) / 40)
+        : romanian ? 820 + Math.min(40, (p.pop || 0) / 12)
+        : 420 + Math.min(120, (p.pop || 0) / 14),
+    });
+  }
+  for (const el of $$('[data-geo-label]', svg)) {
+    const size = parseFloat(el.dataset.size) || 11;
+    const cls = el.classList.contains('sea-label') ? 'sea'
+      : el.classList.contains('region-label') ? 'region'
+      : el.classList.contains('range-label') ? 'range' : 'river';
+    G.labelRecords.push({
+      el, x: parseFloat(el.getAttribute('x')), y: parseFloat(el.getAttribute('y')),
+      dyPx: 0, text: el.dataset.geoLabel, kind: cls, fontPx: size,
+      minK: parseFloat(el.dataset.minK) || 0,
+      priority: (cls === 'sea' ? 700 : cls === 'region' ? 640 : cls === 'range' ? 590 : 540) + size,
+      widthFactor: cls === 'sea' || cls === 'region' ? 0.92 : 0.66,
+      angle: parseFloat((el.getAttribute('transform') || '').match(/rotate\((-?[\d.]+)/)?.[1] || 0),
+    });
+  }
+  for (const el of $$('[data-icon]', svg)) {
+    const p = provById.get(el.dataset.prov); if (!p) continue;
+    const kind = el.dataset.icon;
+    G.iconRecords.push({
+      el, x: p.x, y: p.y, kind,
+      dxPx: kind === 'fort' ? 13 : kind === 'port' ? -13 : 0,
+      dyPx: kind === 'port' ? 5 : kind === 'fort' ? -3 : 1,
+      minK: kind === 'star' ? 1.2 : 5,
+    });
+  }
   G.armySig = ''; G.battleSig = ''; G.legendMode = null; G.lastZoomK = 0;
   applyView();
   renderMapDynamic();
+  scheduleLabelLayout(true);
+}
+function rebuildNationLayer(provs) {
+  // Nation borders + nation name labels, rebuilt only when ownership changes.
+  const owner = new Map(provs.map((p) => [String(p.id), p.owner]));
+  let nationD = '';
+  for (const [a, b, d] of MAPGEO.BORDER_SEGMENTS) {
+    if (!b) { if (owner.get(a) && owner.get(a) !== 'UNC') nationD += d; }
+    else if (owner.get(a) !== owner.get(b)) nationD += d;
+  }
+  const nb = $('#nationBorders'); const halo = $('#nationBordersHalo');
+  if (nb) nb.setAttribute('d', nationD);
+  if (halo) halo.setAttribute('d', nationD);
+  const byOwner = new Map();
+  for (const p of provs) {
+    if (!p.owner || p.owner === 'UNC') continue;
+    if (!byOwner.has(p.owner)) byOwner.set(p.owner, []);
+    byOwner.get(p.owner).push(p);
+  }
+  let html = '';
+  const records = [];
+  for (const [id, list] of byOwner) {
+    const area = list.reduce((s, p) => s + (MAPGEO.PROVINCE_AREA[p.id] || 0), 0);
+    if (area < 55) continue;
+    const anchor = NATION_LABEL_ANCHORS[id];
+    let x; let y; let angle = 0;
+    if (anchor) { x = lonToX(anchor[0]); y = latToY(anchor[1]); angle = anchor[2] || 0; }
+    else {
+      let cx = 0; let cy = 0;
+      for (const p of list) {
+        const a = MAPGEO.PROVINCE_AREA[p.id] || 1;
+        const c = MAPGEO.PROVINCE_CENTROID[p.id] || [p.x, p.y];
+        cx += c[0] * a; cy += c[1] * a;
+      }
+      x = cx / area; y = cy / area;
+    }
+    const SHORT_NATION_NAMES = { AUS: 'AUSTRIA', RUS: 'RUSSIA', BRA: 'BRAZIL', ARG: 'ARGENTINA',
+      CAN: 'BRITISH N. AMERICA', TEX: 'TEXAS', JPN: 'JAPAN', SOK: 'SOKOTO', PRI: 'PRINCELY STATES',
+      SAR: 'SARDINIA', GBR: 'UNITED KINGDOM', QIN: 'QING CHINA', OTT: 'OTTOMAN EMPIRE' };
+    const name = SHORT_NATION_NAMES[id] || nationName(id).toUpperCase();
+    const size = clamp(8.5 + Math.sqrt(area) * 0.27, 10.5, 23) * clamp(13 / name.length, 0.6, 1);
+    html += `<text class="nation-label" data-nation-label="${esc(id)}" x="${x}" y="${y}"
+      transform="rotate(${angle} ${x} ${y})"
+      style="font-size:calc(${size.toFixed(1)}px * var(--invk))">${esc(name)}</text>`;
+    records.push({
+      x, y, dyPx: 0, text: name, kind: 'nation', fontPx: size,
+      minK: 0, maxK: area > 9000 ? 2.4 : 4.4,
+      priority: 760 + Math.min(80, Math.sqrt(area) / 2), widthFactor: 1.02, angle,
+    });
+  }
+  const layer = $('#nationLabels');
+  if (layer) layer.innerHTML = html;
+  const els = layer ? $$('[data-nation-label]', layer) : [];
+  records.forEach((r, i) => { r.el = els[i]; });
+  G.nationLabelRecords = records.filter((r) => r.el);
+  scheduleLabelLayout(true);
+}
+function scheduleLabelLayout(force = false) {
+  if (!G.labelRecords) return;
+  if (G.labelLayoutQueued && !force) return;
+  G.labelLayoutQueued = true;
+  requestAnimationFrame(() => { G.labelLayoutQueued = false; layoutLabels(); });
+}
+function layoutLabels() {
+  const svg = $('#map'); if (!svg || !G.labelRecords) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const s = Math.min(rect.width / MAP_W, rect.height / MAP_H) || 1;
+  const { x: vx, y: vy, k } = G.view;
+  const records = [...(G.nationLabelRecords || []), ...G.labelRecords]
+    .sort((a, b) => b.priority - a.priority);
+  const grid = new Map();
+  const CELL = 72;
+  const collides = (box) => {
+    const gx0 = Math.floor(box[0] / CELL); const gx1 = Math.floor(box[2] / CELL);
+    const gy0 = Math.floor(box[1] / CELL); const gy1 = Math.floor(box[3] / CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+      for (const b of grid.get(`${gx},${gy}`) || []) {
+        if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return true;
+      }
+    }
+    return false;
+  };
+  const place = (box) => {
+    const gx0 = Math.floor(box[0] / CELL); const gx1 = Math.floor(box[2] / CELL);
+    const gy0 = Math.floor(box[1] / CELL); const gy1 = Math.floor(box[3] / CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+      const key = `${gx},${gy}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(box);
+    }
+  };
+  for (const r of records) {
+    if (k < r.minK || (r.maxK && k > r.maxK)) { r.el.style.display = 'none'; continue; }
+    const sx = (r.x * k + vx) * s;
+    const sy = (r.y * k + vy) * s + (r.dyPx || 0);
+    if (sx < -160 || sy < -60 || sx > rect.width + 160 || sy > rect.height + 60) {
+      r.el.style.display = 'none'; continue;
+    }
+    const w = r.text.length * r.fontPx * (r.widthFactor || 0.58) + 6;
+    const h = r.fontPx * 1.22;
+    const rad = Math.abs((r.angle || 0) * Math.PI / 180);
+    const bw = w * Math.cos(rad) + h * Math.sin(rad);
+    const bh = w * Math.sin(rad) + h * Math.cos(rad);
+    const box = [sx - bw / 2, sy - bh / 2, sx + bw / 2, sy + bh / 2];
+    if (collides(box)) { r.el.style.display = 'none'; continue; }
+    place(box);
+    r.el.style.display = '';
+    if (r.kind === 'province') {
+      r.el.setAttribute('x', r.x);
+      r.el.setAttribute('y', r.y + (r.dyPx || 0) / (k * s));
+    }
+  }
+  for (const icon of G.iconRecords || []) {
+    if (k < icon.minK) { icon.el.style.display = 'none'; continue; }
+    icon.el.style.display = '';
+    icon.el.setAttribute('x', icon.x + icon.dxPx / (k * s));
+    icon.el.setAttribute('y', icon.y + icon.dyPx / (k * s));
+  }
 }
 function applyView() {
   const world = $('#mapWorld'); const svg = $('#map');
   if (!world || !svg) return;
   const { x, y, k } = G.view;
   world.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
-  // Zoom tiers drive label culling; --invk keeps labels/icons/army counters
-  // a constant screen size however deep the zoom (Romania is ~20x world).
+  // Zoom tiers + --invk keep labels/icons/army counters a constant screen
+  // size however deep the zoom (Romania close-up is ~30x world).
   svg.classList.toggle('zoom-world', k < 1.35);
   svg.classList.toggle('zoom-region', k >= 1.35 && k < 7);
   svg.classList.toggle('zoom-close', k >= 7 && k < 16);
@@ -1267,8 +1736,9 @@ function applyView() {
   if (!G.lastZoomK || Math.abs(k - G.lastZoomK) / G.lastZoomK > 0.01) {
     G.lastZoomK = k;
     svg.style.setProperty('--invk', String(1 / k));
-    svg.style.setProperty('--army-scale', String(clamp(1.35 / k, 0.05, 1.6)));
+    svg.style.setProperty('--army-scale', String(clamp(0.95 / k, 0.04, 1.05)));
   }
+  scheduleLabelLayout();
 }
 function visibleSize() {
   // Size of the letterboxed viewport in viewBox units (meet: one axis is
@@ -1306,12 +1776,6 @@ function animateViewTo(target, region = null) {
 function jumpToRegion(region, animate = true) {
   const box = REGION_BOXES[region] || REGION_BOXES.world;
   const target = region === 'world' ? { x: 0, y: 0, k: 1 } : viewForBox(box);
-  if (region === 'romania' && target.k > 17) {
-    // Cap the close-up so the whole Romanian theatre (and neighbours) fits.
-    const cx = (lonToX(box.lon[0]) + lonToX(box.lon[1])) / 2;
-    const cy = (latToY(box.lat[0]) + latToY(box.lat[1])) / 2;
-    target.k = 17; target.x = MAP_W / 2 - cx * 17; target.y = MAP_H / 2 - cy * 17;
-  }
   if (animate) animateViewTo(target, region);
   else {
     G.activeRegion = region; G.view = target; applyView();
@@ -1329,7 +1793,7 @@ function fitNationView(nationId, animate = true) {
   const box = { lon: [xToLon(Math.min(...xs) - padX), xToLon(Math.max(...xs) + padX)],
     lat: [yToLat(Math.max(...ys) + padY), yToLat(Math.min(...ys) - padY)] };
   const target = viewForBox(box);
-  target.k = clamp(target.k, 0.9, 10); // small minors: close, not microscopic
+  target.k = clamp(target.k, 0.9, 12); // small minors: close, not microscopic
   // Re-centre after clamping k.
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -1374,18 +1838,24 @@ function provinceFill(p, ctx = null) {
       const c = majorityCulture(p);
       return CULTURE_COLORS[c] || '#b8a888';
     }
-    default: { // political: controller tint over owner color
-      if (isUncolonized(p)) return '#d8cdb2'; // pale, unclaimed-looking
+    default: { // political: controller tint over owner colour
+      if (isUncolonized(p)) return '#cfc3a4'; // pale, unclaimed-looking
       const base = nationColor(p.owner);
       return p.controller && p.controller !== p.owner ? shade(nationColor(p.controller), 1.25) : base;
     }
   }
 }
+function provinceFillOpacity(p) {
+  // Translucent tint over the shaded-relief base, per map mode.
+  if (G.mapMode === 'terrain') return 0.34;
+  if (G.mapMode === 'political') return isUncolonized(p) ? 0.28 : 0.46;
+  return 0.62;
+}
 const MAP_LEGENDS = {
-  political: 'Political — owner colour; pale tint + stripes = occupied; pale dashed = uncolonized. ★ capital · ♜ fort · ⚓ port.',
+  political: 'Political — owner tint over shaded relief; heavy line = national frontier, fine line = province border; stripes = occupied; pale = uncolonized. ★ capital · ♜ fort · ⚓ port.',
   culture: () => 'Culture — majority culture: ' + Object.entries(CULTURE_COLORS).slice(0, 12)
     .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
-  terrain: () => 'Terrain: ' + Object.entries(TERRAIN_COLORS)
+  terrain: () => 'Terrain — relief shading with terrain tint: ' + Object.entries(TERRAIN_COLORS)
     .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
   population: 'Population — pale = sparse, dark red = dense (thousands of pops).',
   industry: 'Industry — total building levels; dark navy = industrial heartland.',
@@ -1394,6 +1864,8 @@ const MAP_LEGENDS = {
 function renderMapDynamic() {
   if (!G.state) return;
   G.lastMapRender = performance.now();
+  const svg = $('#map');
+  if (svg && svg.dataset.mode !== G.mapMode) svg.dataset.mode = G.mapMode;
   let ctx = null;
   if (G.mapMode === 'military') {
     const brigadesByProv = new Map();
@@ -1403,16 +1875,38 @@ function renderMapDynamic() {
     }
     ctx = { brigadesByProv };
   }
-  // ~330 provinces: only touch the DOM where fill/selection actually changed.
-  for (const p of allProvinces()) {
+  const provs = allProvinces();
+  // ~325 provinces: only touch the DOM where fill/selection actually changed.
+  for (const p of provs) {
     const els = G.provEls.get(String(p.id));
     if (!els?.poly) continue;
     const fill = provinceFill(p, ctx);
-    if (els.fill !== fill) { els.fill = fill; els.poly.setAttribute('fill', fill); }
+    const opacity = provinceFillOpacity(p);
+    const fillKey = `${fill}|${opacity}`;
+    if (els.fill !== fillKey) {
+      els.fill = fillKey;
+      els.poly.setAttribute('fill', fill);
+      els.poly.setAttribute('fill-opacity', String(opacity));
+    }
     const selected = String(G.selectedProvince) === String(p.id);
     if (els.selected !== selected) { els.selected = selected; els.poly.classList.toggle('selected', selected); }
     const occupied = !!(p.controller && p.controller !== p.owner);
     if (els.overlay && els.overlay.hidden === occupied) els.overlay.hidden = !occupied;
+  }
+  const ownerSig = provs.map((p) => p.owner).join(',');
+  if (ownerSig !== G.ownerSig) {
+    G.ownerSig = ownerSig;
+    rebuildNationLayer(provs);
+  }
+  const selId = G.selectedProvince ? String(G.selectedProvince) : '';
+  if (selId !== G.selectedBorderFor) {
+    G.selectedBorderFor = selId;
+    const el = $('#selectedBorder');
+    if (el) {
+      el.setAttribute('d', selId
+        ? MAPGEO.BORDER_SEGMENTS.filter(([a, b]) => a === selId || b === selId).map((s) => s[2]).join('')
+        : '');
+    }
   }
   if (G.legendMode !== G.mapMode) {
     G.legendMode = G.mapMode;
@@ -1553,7 +2047,9 @@ function wireMap() {
     const wasDrag = G.drag?.moved;
     G.drag = null; svg.classList.remove('dragging');
     if (wasDrag || e.button !== 0) return;
-    const battleEl = e.target.closest?.('[data-battle]');
+    // Pointer capture retargets events to the <svg>; hit-test explicitly.
+    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    const battleEl = hit.closest?.('[data-battle]');
     if (battleEl) {
       G.selectedBattle = battleEl.dataset.battle;
       const b = battlesList().find((x) => String(x.id) === String(G.selectedBattle));
@@ -1561,9 +2057,9 @@ function wireMap() {
       renderMapDynamic(); renderBattleCard(); G.panelDirty = true; renderPanel(true);
       return;
     }
-    const armyEl = e.target.closest?.('[data-army]');
+    const armyEl = hit.closest?.('[data-army]');
     if (armyEl) { selectArmy(armyEl.dataset.army); return; }
-    const provEl = e.target.closest?.('[data-province]');
+    const provEl = hit.closest?.('[data-province]');
     if (provEl) {
       if (G.moveMode && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
       else selectProvince(provEl.dataset.province);
@@ -1571,7 +2067,8 @@ function wireMap() {
   });
   svg.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const provEl = e.target.closest?.('[data-province]');
+    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    const provEl = hit.closest?.('[data-province]');
     if (provEl && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
     else if (provEl) selectProvince(provEl.dataset.province);
   });
@@ -1581,7 +2078,8 @@ function wireMap() {
     zoomBy(e.deltaY < 0 ? 1.18 : 1 / 1.18, pt.x, pt.y); // cursor point stays fixed
   }, { passive: false });
   svg.addEventListener('dblclick', (e) => {
-    const provEl = e.target.closest?.('[data-province]');
+    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    const provEl = hit.closest?.('[data-province]');
     if (provEl) centerOnProvince(provEl.dataset.province, clamp(G.view.k * 1.7, 1, MAX_ZOOM));
   });
 }
@@ -1600,6 +2098,7 @@ function renderBattleCard() {
     <div><b>Attackers:</b> ${esc(names(att))} — ${brig(att)} brigades, org ${fmt(b.attOrg)}, casualties ${fmt(b.attCasualties)}</div>
     <div><b>Defenders:</b> ${esc(names(def))} — ${brig(def)} brigades, org ${fmt(b.defOrg)}, casualties ${fmt(b.defCasualties)}</div>
     ${(b.modifiers || []).length ? `<div class="muted">Modifiers: ${b.modifiers.map(esc).join(' · ')}</div>` : ''}
+    ${battleFlavorHtml(b, p)}
     <div class="btn-row">
       <button type="button" class="btn btn-small btn-gold" data-action="battle-report" data-battle="${esc(b.id)}">Battle report</button>
       <button type="button" class="btn btn-small" data-action="close-battle">Close</button></div>`;
@@ -1646,6 +2145,7 @@ function battleReportHtml(b) {
     p.pass ? `pass: ${p.pass}` : '', p.river ? `river: ${p.river}` : ''].filter(Boolean).join(' · ');
   return `<div class="card selected-card"><h4>⚔ Battle report — ${esc(p.name)}</h4>
     ${geo ? `<div class="muted">${esc(geo)}${isNum(width) ? ` · combat width ${fmt(width)} brigades in the front line, the rest wait in reserve` : ''}</div>` : ''}
+    ${battleFlavorHtml(b, p)}
     <div class="play-sides">
       ${sideHtml('Attackers', att, b.attOrg, b.attCasualties)}
       ${sideHtml('Defenders', def, b.defOrg, b.defCasualties)}
@@ -1839,8 +2339,12 @@ function provincePanel() {
     ${megaprojectCard}
     ${battle ? `<div class="card selected-card"><h4>⚔ Battle in progress</h4>
       <div class="muted">Attacker casualties ${fmt(battle.attCasualties)} · defender ${fmt(battle.defCasualties)}
-      ${(battle.modifiers || []).length ? `<br>Modifiers: ${battle.modifiers.map(esc).join(' · ')}` : ''}</div></div>` : ''}
+      ${(battle.modifiers || []).length ? `<br>Modifiers: ${battle.modifiers.map(esc).join(' · ')}` : ''}</div>
+      ${battleFlavorHtml(battle, p)}</div>` : ''}
     ${p.history ? `<div class="history-note"><span class="hist-head">${romanian ? '📜 History & geography' : '📜 Note'}</span>${esc(p.history)}</div>` : ''}
+    ${(() => { const extra = flavorStr('PROVINCE_FLAVOR_EXTRA', id);
+      return extra && !(p.history && p.history.includes(extra.slice(0, 60)))
+        ? `<div class="history-note flavor-note"><span class="hist-head">🗞 From the archives</span>${esc(extra)}</div>` : ''; })()}
     ${geoBits ? `<p class="muted">${geoBits}</p>` : ''}
     <dl class="kv">
       <dt>Population</dt><dd>${fmt(p.pop)}k</dd>
@@ -2169,6 +2673,7 @@ function politicsPanel() {
   }).join('');
   return panelShell('Politics', `${esc(nationDef(player).leader || '')}${nationDef(player).govType ? ' · ' + esc(nationDef(player).govType) : ''}`,
     `
+    ${leaderBioHtml(player)}
     <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
     ${worldSystemsSection(player)}
     ${movementsElectionsSection(player)}
@@ -2467,6 +2972,7 @@ function diplomacyPanel() {
         <dt>Status</dt><dd>${atWarWith(player, target) ? '⚔ At war' : 'At peace'}</dd>
       </dl>
       ${nationDef(target).briefing ? `<p class="muted">${esc(nationDef(target).briefing)}</p>` : ''}
+      ${leaderBioHtml(target)}
       <div class="btn-row">
         <button type="button" class="btn btn-small" data-action="improve-relations" data-nation="${esc(target)}"${obsAttr()}>Send gift &amp; improve relations (£20k)</button>
         <button type="button" class="btn btn-small" data-action="goto-capital" data-nation="${esc(target)}">View capital</button>
@@ -2517,6 +3023,15 @@ function ledgerPanel() {
       <th class="num">Industry</th><th class="num">Military</th><th class="num">GDP</th><th class="num">Pop</th><th class="num">Total</th>${isObserver() ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table>`);
 }
+function logDateText(e) {
+  const d = e?.date;
+  if (typeof d === 'string' && d) return d;
+  if (d && isNum(d.y)) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${fmt(d.d)} ${months[clamp((d.m || 1) - 1, 0, 11)]} ${fmt(d.y)}`;
+  }
+  return `Day ${fmt(e?.day)}`;
+}
 function logPanel() {
   const log = Array.isArray(G.state.eventLog) ? [...G.state.eventLog].reverse() : [];
   const notes = Array.isArray(G.state.notifications) ? [...G.state.notifications].reverse() : [];
@@ -2526,14 +3041,39 @@ function logPanel() {
     ${notes.length ? `<div class="panel-section"><h3>Notifications</h3>
       ${notes.slice(0, 30).map((n) => `<div class="log-entry"><div class="log-date">Day ${fmt(n.day)}</div>${esc(n.text)}</div>`).join('')}</div>` : ''}
     <div class="panel-section"><h3>Timeline</h3>
-      ${log.length ? log.slice(0, 80).map((e) => `<div class="log-entry">
-        <div class="log-date">${esc(e.date || `Day ${fmt(e.day)}`)}${e.nation ? ' · ' + esc(nationName(e.nation)) : ''}</div>
-        <h4>${esc(e.title || 'Event')}</h4><div class="muted">${esc(e.text || '')}</div></div>`).join('')
+      ${log.length ? log.slice(0, 80).map((e) => { const headline = headlineForEntry(e); return `<div class="log-entry">
+        <div class="log-date">${esc(logDateText(e))}${e.nation ? ' · ' + esc(nationName(e.nation)) : ''}</div>
+        ${headline ? `<div class="log-headline">🗞 ${esc(headline)}</div>` : ''}
+        <h4>${esc(e.title || 'Event')}</h4><div class="muted">${esc(e.text || '')}</div></div>`; }).join('')
         : '<p class="empty-note">Nothing has happened yet. Unpause, and make history — or diverge from it.</p>'}
     </div>`);
 }
 
 /* ---------------- help / events / game over ---------------- */
+// Romanian mini-glossary + flavor credit for the help overlay ('' without
+// the flavor module, so help never shows an empty section).
+function flavorHelpHtml() {
+  const words = flavorArr('ROMANIAN_WORDS').filter((w) => w && w.word);
+  const hasFlavor = words.length || flavorArr('LOADING_TIPS').length ||
+    Object.keys(flavorObj('LEADER_BIOS')).length;
+  if (!hasFlavor) return '';
+  return `
+    ${words.length ? `<h3>Romanian words — a mini-glossary</h3>
+    <p>Romanian is a Romance language between empires: Latin bones, Slavic and
+    Turkish layers. Spanish and German comparisons included, since the
+    definite article sticks to the end of the noun (<i>om</i> = man,
+    <i>omul</i> = the man) where Spanish and German keep theirs in front.</p>
+    <dl class="glossary">${words.map((w) => `
+      <div class="glossary-entry"><dt>${esc(w.word)}${w.pronunciation ? ` <span class="word-pron">(${esc(w.pronunciation)})</span>` : ''}</dt>
+      <dd>${esc(w.meaning || '')}${w.comparison ? ` <span class="word-note">${esc(w.comparison)}.</span>` : ''}${w.note ? ` <span class="word-note">${esc(w.note)}</span>` : ''}</dd></div>`).join('')}
+    </dl>` : ''}
+    <p class="flavor-credit"><b>Flavor &amp; sources:</b> the historical notes,
+    loading tips, leader biographies, province and nation sketches, newspaper
+    headlines and Romanian vocabulary are original writing for Pax Industria.
+    Short public-domain quotations are attributed where they appear; reported
+    or disputed wording is flagged in its note, and legend is labelled as
+    legend. The full source list is <i>docs/SOURCES.md</i> in the repository.</p>`;
+}
 function showHelp() {
   openModal(`
     <h2>How to play Pax Industria</h2>
@@ -2625,6 +3165,7 @@ function showHelp() {
     <p>Queue construction in a populous province, set a research goal, check your budget sliders,
     open a trade route for what you lack, and recruit before you need the brigades. Radical pops
     are a warning, not a statistic.</p>
+    ${flavorHelpHtml()}
     <div class="btn-row"><button type="button" class="btn btn-gold" data-action="close-modal">Close</button></div>`);
 }
 function pendingEventDef() {
@@ -2649,7 +3190,12 @@ function resolveObserverEvent() {
       catch { G.state.pendingEvent = null; }
     } else G.state.pendingEvent = null;
     const snippet = String(result).length > 170 ? String(result).slice(0, 167) + '…' : String(result);
-    toast(`👁 ${title}${nation ? ` (${nationName(nation)})` : ''}${snippet ? ` — ${snippet}` : ''}`);
+    // Major events get the newspaper headline (deduped against the tick
+    // loop's log toast); the outcome snippet still follows.
+    const headlined = toastHeadline({ eventId: def?.id, title, nation, day: G.state.day });
+    if (!headlined || snippet) {
+      toast(`👁 ${title}${nation ? ` (${nationName(nation)})` : ''}${snippet ? ` — ${snippet}` : ''}`);
+    }
   }
   G.panelDirty = true;
   return true;
@@ -2664,8 +3210,11 @@ function checkPendingEvent() {
   try { text = typeof def?.text === 'function' ? def.text(G.state, nation) : (def?.text || ''); }
   catch { text = ''; }
   const choices = Array.isArray(def?.choices) && def.choices.length ? def.choices : [{ label: 'Continue' }];
+  const headline = headlineForEntry({ eventId: def?.id, title: def?.title, nation,
+    day: G.state.day, major: def?.major });
   openModal(`
     <div class="event-date">${esc(dateText())} · ${esc(nationName(nation))}${def?.historical ? ' · historical event' : ''}</div>
+    ${headline ? `<div class="event-headline">🗞 ${esc(headline)}</div>` : ''}
     <h2>${esc(def?.title || 'An event demands attention')}</h2>
     <p>${esc(text)}</p>
     ${choices.map((c, i) => `<button type="button" class="choice-btn" data-action="event-choice" data-index="${i}">
@@ -2770,24 +3319,37 @@ function tickDays(n) {
     G.gdpHistory.push(gdp);
     if (G.gdpHistory.length > 220) G.gdpHistory.shift();
   }
-  // Auto-pause: new war involving the player.
+  // Auto-pause: new war involving the player. Newspaper headline when the
+  // flavor module is present, plain sides-list otherwise.
   for (const w of warsList()) {
     if (!G.knownWarIds.has(w.id)) {
       G.knownWarIds.add(w.id);
+      const headline = headlineForCategory('war_declared', {
+        nation: (w.attackers || [])[0], other: (w.defenders || [])[0],
+        place: (w.defenders || [])[0] ? capitalName(w.defenders[0]) : null,
+        seed: `war|${w.id}` });
       if (isObserver()) {
-        toast(`⚔ War: ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`);
+        toast(headline ? `🗞 ${headline}`
+          : `⚔ War: ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`);
       } else if (w.attackers?.includes(G.state.player) || w.defenders?.includes(G.state.player)) {
         G.paused = true;
-        toast(`⚔ War! ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`, true);
+        toast(headline ? `⚔ 🗞 ${headline}`
+          : `⚔ War! ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`, true);
       }
     }
   }
-  // Major log entries surface as toasts in observer mode (AI events never
-  // reach pendingEvent, so the log is where history announces itself).
+  // Major log entries surface as newspaper-headline toasts (AI events never
+  // reach pendingEvent, so the log is where history announces itself). In
+  // player mode only other nations' majors toast; your own arrive by modal.
   const log = Array.isArray(G.state.eventLog) ? G.state.eventLog : [];
-  if (isObserver() && log.length > G.lastLogCount) {
-    for (const e of log.slice(G.lastLogCount).filter((x) => x && x.major).slice(0, 2)) {
-      toast(`👁 ${e.title || 'Event'}${e.nation ? ` (${nationName(e.nation)})` : ''}`);
+  if (log.length > G.lastLogCount) {
+    const fresh = log.slice(G.lastLogCount)
+      .filter((x) => x && isMajorLogEntry(x) &&
+        (isObserver() || x.nation !== G.state.player)).slice(0, 2);
+    for (const e of fresh) {
+      if (!toastHeadline(e) && isObserver()) {
+        toast(`👁 ${e.title || 'Event'}${e.nation ? ` (${nationName(e.nation)})` : ''}`);
+      }
     }
   }
   G.lastLogCount = log.length;
@@ -2851,6 +3413,7 @@ function handleAction(action, el) {
     case 'history-toggle':
       G.historyCollapsed = !G.historyCollapsed; renderHistoryWatch(true); break;
     case 'help': showHelp(); break;
+    case 'flavor-next': advanceFlavor(); break;
     case 'close-modal': closeModal(); break;
     case 'continue-sandbox':
       if (G.state) { G.state.sandboxMode = true; G.state.gameOver = false; }
@@ -2983,8 +3546,10 @@ function handleAction(action, el) {
       const target = el.dataset.nation;
       const goal = { nation: player, type: G.warGoalType, target,
         state: G.warGoalType === 'annex_state' ? G.warGoalState : undefined };
+      const warHeadline = headlineForCategory('war_declared', { nation: player,
+        other: target, place: capitalName(target), seed: `declare|${player}|${target}|${G.state.day}` });
       const r = callApi(mil().declareWar, [G.state, player, target, goal],
-        `War declared on ${nationName(target)}!`);
+        warHeadline ? `🗞 ${warHeadline}` : `War declared on ${nationName(target)}!`);
       if (r.ok) { G.paused = true; refresh(); }
       break;
     }
@@ -2996,6 +3561,14 @@ function handleAction(action, el) {
       const war = warsList().find((w) => String(w.id) === String(el.dataset.war));
       if (!war) { toast('That war is over.', true); break; }
       const white = action === 'white-peace';
+      const peaceOther = [...(war.attackers || []), ...(war.defenders || [])]
+        .find((id) => id !== player);
+      const peaceMsg = (() => {
+        const h = headlineForCategory('peace', { nation: player, other: peaceOther,
+          seed: `peace|${war.id}` });
+        return h ? `🗞 ${h}` : (white
+          ? 'White peace concluded — status quo ante bellum.' : 'Peace concluded.');
+      })();
       const selected = white ? new Set() : peaceSelectionFor(war);
       const terms = (war.goals || []).filter((g, i) => selected.has(i));
       if (typeof diplo().enforcePeace === 'function') {
@@ -3014,7 +3587,7 @@ function handleAction(action, el) {
           break;
         }
         const r = callApi(diplo().enforcePeace, [G.state, war.id, [...selected]],
-          white ? 'White peace concluded — status quo ante bellum.' : 'Peace concluded.');
+          peaceMsg);
         if (r.ok) { delete G.peaceSelection[war.id]; refresh(); }
         break;
       }
@@ -3043,7 +3616,7 @@ function handleAction(action, el) {
       }
       const r = callApi(mil().makePeace, [G.state, war.id,
         white ? { from: player, whitePeace: true } : { from: player, terms }],
-        white ? 'White peace concluded — status quo ante bellum.' : 'Peace concluded.');
+        peaceMsg);
       if (r.ok) { delete G.peaceSelection[war.id]; refresh(); }
       break;
     }
@@ -3149,6 +3722,7 @@ function handleBind(el) {
 export function initUI(api) {
   G.api = api || {};
   renderNationSelect();
+  initFlavorRotation();
   wireMap();
   document.addEventListener('click', (e) => {
     const el = e.target.closest?.('[data-action]');

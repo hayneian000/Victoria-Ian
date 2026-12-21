@@ -76,6 +76,6 @@ Legend: ✅ implemented · 🟡 approximated/simplified · ❌ missing/deferred
 - ❌ Post-1900 flavor gated sandbox-only (13 events)
 
 ## QA
-- Unit/soak tests: `npm test` (77 tests at last full run)
+- Unit/soak tests: `npm test` (93 tests at last full run)
 - Observer dry runs 1836–1900, seeded: docs/QA_OBSERVER_RUNS.md
 - Browser QA: Playwright click-through, screenshots in docs/qa/

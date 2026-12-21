@@ -169,6 +169,10 @@ export function createGame(playerId, seed = 1836) {
     if (def.formable) continue;
     state.nations[id] = makeNation(state, id, def);
   }
+  // Abolished before 1836 (Haiti 1804, Chile 1823, Mexico 1829): preset
+  // slavery_allowed in data.js is wrong for these three.
+  for (const id of ['MEX', 'HAI', 'CHL'])
+    if (state.nations[id]) state.nations[id].laws.slavery = 'abolition';
   for (const def of PROVINCES) {
     const nationDef = NATIONS[def.owner1836];
     const buildings = {};
@@ -195,8 +199,8 @@ export function createGame(playerId, seed = 1836) {
       islandGroup: def.islandGroup || null, modifiers: [], marketAccess: 0.7,
       // Soft carrying capacity: huge Asian provinces must not shrink toward a
       // European-sized cap. Capacity grows slowly with development (settleMonth).
-      capacity: Math.max(2600 + Object.values(def.resources || {}).reduce((x, y) => x + y, 0) * 14
-        + Object.values(def.buildings || {}).reduce((x, y) => x + y, 0) * 260, def.pop * 1.55),
+      capacity: Math.max(850 + Object.values(def.resources || {}).reduce((x, y) => x + y, 0) * 11
+        + Object.values(def.buildings || {}).reduce((x, y) => x + y, 0) * 320, def.pop * 1.4),
       // Native resistance to colonization (UNC provinces): pop + terrain.
       resistance: def.owner1836 === 'UNC'
         ? clamp(18 + def.pop / 28 + (def.terrain === 'mountains' || def.terrain === 'forest' ? 22 : def.terrain === 'desert' ? 8 : 0), 10, 95)
@@ -209,8 +213,9 @@ export function createGame(playerId, seed = 1836) {
   // Suzerainty relations + a few starting trade routes.
   for (const n of Object.values(state.nations)) {
     if (n.suzerain && state.nations[n.suzerain]) {
-      state.relations[`${n.id}|${n.suzerain}`] = 25;
-      state.relations[`${n.suzerain}|${n.id}`] = 10;
+      // Relations are symmetric everywhere (one value per pair).
+      state.relations[`${n.id}|${n.suzerain}`] = 20;
+      state.relations[`${n.suzerain}|${n.id}`] = 20;
     }
   }
   const seedRoutes = [
@@ -271,12 +276,28 @@ export function settleWeek(state) {
   const EFF = {}; for (const n of Object.values(state.nations)) EFF[n.id] = allEffects(state, n);
   const owners = ownerMap(state);
   const upkeepBy = {};
+  const brigadesBy = {};
   for (const army of Object.values(state.armies || {})) {
     let u = 0;
-    for (const br of army.brigades || []) u += (UNIT_TYPES[br.type]?.upkeep || 0.6) * clamp((br.strength || 0) / 3000, 0, 1);
+    for (const br of army.brigades || []) {
+      u += (UNIT_TYPES[br.type]?.upkeep || 0.6) * clamp((br.strength || 0) / 3000, 0, 1);
+      brigadesBy[army.nation] = (brigadesBy[army.nation] || 0) + 1;
+    }
     upkeepBy[army.nation] = (upkeepBy[army.nation] || 0) + u;
   }
-  for (const fleet of Object.values(state.fleets || {})) upkeepBy[fleet.nation] = (upkeepBy[fleet.nation] || 0) + 0.8 * (fleet.ships || 1);
+  // Military upkeep scales with era/tech (rifles, artillery, staffs, pensions)
+  // and mobilization; very large armies get modest economies of scale so a
+  // great-power establishment is expensive but not instantly bankrupting.
+  for (const [id, u] of Object.entries(upkeepBy)) {
+    const n = state.nations[id];
+    const milTechs = (n?.techs || []).filter((t) => TECHS[t]?.category === 'military').length;
+    const scale = clamp(16 / Math.max(16, brigadesBy[id] || 0), 0.62, 1);
+    upkeepBy[id] = u * (1.15 + milTechs * 0.045) * scale * (n?.mobilized ? 1.7 : 1)
+      + (brigadesBy[id] || 0) * 0.12; // officer corps / pensions per brigade
+  }
+  for (const fleet of Object.values(state.fleets || {})) {
+    upkeepBy[fleet.nation] = (upkeepBy[fleet.nation] || 0) + 0.22 * (fleet.ships || 1);
+  }
 
   for (const prov of Object.values(state.provinces)) {
     const nation = state.nations[prov.owner];
@@ -348,7 +369,10 @@ export function settleWeek(state) {
       // Profitability feedback: loss-makers shed labour, profitable ones hire.
       const profitSignal = b.profit > 0.2 ? 1 : b.profit < -0.5 ? 0.55 : 0.85;
       b.employment = clamp(b.employment + (clamp(empTarget * profitSignal, 0.05, 1) - b.employment) * 0.25, 0.03, 1);
-      const scale = BUILDING_SCALE * b.level * b.employment * prod * infra * occupied;
+      // Diminishing returns: each added level in a province yields less
+      // (congestion, marginal sites, managerial span) - no infinite stacking.
+      const scale = BUILDING_SCALE * b.level * b.employment * prod * infra * occupied
+        / (1 + Math.max(0, b.level - 1) * 0.09);
       let inputCost = 0, outputValue = 0;
       for (const [gid, qty] of Object.entries(pm.inputs)) {
         demand[gid] += qty * scale;
@@ -378,7 +402,7 @@ export function settleWeek(state) {
         }
       }
       const va = revenue - inputCost;
-      const wages = Math.max(0, va) * 0.55 + (SERVICE.has(bid) ? jobsTotal * b.employment * 0.012 : 0);
+      const wages = Math.max(0, va) * 0.64 + (SERVICE.has(bid) ? jobsTotal * b.employment * 0.012 : 0);
       b.profit = b.level > 0 ? (va - wages) / b.level : 0;
       wageIncome += wages;
       employedJobs += jobsTotal * b.employment;
@@ -482,18 +506,39 @@ export function settleWeek(state) {
     const own = ownershipShares(state, nation);
     nation.dividends = a.profit * own.state;
     a.incomeBase += a.profit * own.coop * 0.5;
-    const taxEff = clamp(0.45 + (EFF[nation.id].bureaucracy || 0) + (EFF[nation.id].taxEfficiency || 0) + nation.literacy / 220, 0.25, 1.05);
-    const taxIncome = nation.taxRate * taxEff * (a.incomeBase + a.rgoTaxable);
+    // Corruption/waste: when the bureaucracy cannot cover the state's
+    // provinces and laws (admin.bureaucracy < 0), revenue leaks before it
+    // reaches the treasury. Building administration is a real investment.
+    const adminBal = nation.admin?.bureaucracy || 0;
+    const corruption = adminBal < 0 ? clamp(-adminBal / 130, 0, 0.32) : 0;
+    const taxEff = clamp(0.45 + (EFF[nation.id].bureaucracy || 0) + (EFF[nation.id].taxEfficiency || 0) + nation.literacy / 220, 0.25, 1.05)
+      * (1 - corruption);
+    // Tax evasion rises at punitive rates: doubling the rate never doubles yield.
+    const effTaxRate = nation.taxRate * (1 - 0.3 * Math.max(0, nation.taxRate - 0.28));
+    const taxIncome = effTaxRate * taxEff * (a.incomeBase + a.rgoTaxable);
     let tribute = 0;
     if (nation.suzerain && state.nations[nation.suzerain]?.alive) {
-      tribute = Math.max(0.3, taxIncome * 0.12);
+      // Suzerainty is a real fiscal burden until independence is won.
+      tribute = Math.max(0.3, taxIncome * 0.18);
       state.nations[nation.suzerain].treasury += tribute;
     }
     const upkeep = upkeepBy[nation.id] || 0;
     // Per-capita state costs soften at huge population (Qing/India): the
-    // bureaucracy does not scale linearly to 400 million subjects.
-    const effectivePop = pop <= 20000 ? pop : 20000 + (pop - 20000) * 0.32;
-    const govCost = nation.govSpending * (effectivePop * 0.00205 * (0.55 + nation.literacy / 55) + a.govService * 1.6) + upkeep;
+    // bureaucracy does not scale linearly to 400 million subjects. Costs
+    // scale with development (literacy): a modern state pays modern salaries
+    // everywhere, which is the sink that stops rich minors snowballing.
+    const effectivePop = pop <= 12000 ? pop : 12000 + (pop - 12000) * 0.24;
+    const devFactor = 0.45 + nation.literacy / 60;
+    const provs = owners[nation.id] || [];
+    const buildingLevels = provs.reduce((sum, p) => sum + Object.values(p.buildings).reduce((x, b) => x + b.level, 0), 0);
+    // Administration: per-province + per-capita, development-scaled.
+    const adminCost = (provs.length * 0.085 + effectivePop * 0.00034) * devFactor
+      * (0.55 + nation.govSpending * 0.7);
+    // Infrastructure/building maintenance: the built stock must be maintained.
+    const maintenance = buildingLevels * 0.042 * (0.65 + nation.literacy / 85);
+    const waste = adminBal < 0 ? -adminBal * 0.045 : 0;
+    const govCost = nation.govSpending * (effectivePop * 0.0015 * (0.5 + nation.literacy / 52) + a.govService * 1.05)
+      + upkeep + adminCost + maintenance + waste;
     let interest = 0;
     if (nation.treasury < 0) interest = -nation.treasury * 0.0022; // ~12%/yr on debt
     // Customs union / subject market: a quarter of member tariffs pool to
@@ -505,12 +550,17 @@ export function settleWeek(state) {
       tariffKept -= pooled;
       unionLeader.treasury += pooled;
     }
-    const balance = taxIncome + tariffKept + a.tradeNet + (nation.dividends || 0) * 0.65
-      + (canalTolls[nation.id] || 0) - govCost - tribute - interest;
+    // Idle-balance fiscal drag: patronage, court, debt service and waste
+    // scale with a hoarded treasury above £5M, so colonial/population
+    // giants cannot bank hundreds of millions untouched.
+    const idleDrag = Math.max(0, nation.treasury - 5000) * 0.0025;
+    const balance = taxIncome + tariffKept + a.tradeNet + (nation.dividends || 0) * 0.5
+      + (canalTolls[nation.id] || 0) - govCost - tribute - interest - idleDrag;
     nation.treasury += balance;
     nation.weeklyBalance = balance;
     nation.gdp = Math.max(0, a.va * 52);
     nation._taxIncome = taxIncome; nation._tribute = tribute; nation._govCost = govCost;
+    nation._adminCost = adminCost; nation._maintenance = maintenance; nation._upkeep = upkeep;
     // Bankruptcy: debt restructuring instead of unbounded negative treasury.
     nation._bankruptCooldown = Math.max(0, (nation._bankruptCooldown || 0) - 1);
     const debtLimit = Math.max(900, nation.gdp * 0.6);
@@ -549,9 +599,14 @@ export function settleMonth(state) {
     const solTarget = clamp(9 + 5.5 * Math.log2(ratio + 0.6), 4, 38);
     prov.sol += (solTarget - prov.sol) * 0.2;
     // Radicals / loyalists.
-    const taxPressure = Math.max(0, nation.taxRate - 0.28) * 60;
+    const taxPressure = Math.max(0, nation.taxRate - 0.24) * 60;
     const solPressure = Math.max(0, 13 - prov.sol) * 0.55;
-    const radicalTarget = clamp(4 + taxPressure + solPressure + (EFF[nation.id].radicals || 0) * 120 + nation.warExhaustion * 0.4, 0, 85);
+    // Rising expectations: literate, urban, later-century pops expect more.
+    // A stagnant SoL that delighted 1836 radicalizes 1880.
+    const expectedSol = 11.5 + prov.literacy * 0.085 + Math.max(0, (state.date?.y ?? 1836) - 1850) * 0.035
+      + urbanShare * 2.2;
+    const expectationGap = Math.max(0, expectedSol - prov.sol) * 1.15;
+    const radicalTarget = clamp(4 + taxPressure + solPressure + expectationGap + (EFF[nation.id].radicals || 0) * 120 + nation.warExhaustion * 0.4, 0, 85);
     prov.radicals += (radicalTarget - prov.radicals) * 0.12 + (rng(state) - 0.5) * 0.3;
     prov.radicals = clamp(prov.radicals, 0, 90);
     const loyalTarget = clamp(6 + Math.max(0, prov.sol - 14) * 0.9 - prov.radicals * 0.25, 0, 70);
@@ -566,12 +621,16 @@ export function settleMonth(state) {
     const growthEff = 1 + (EFF[nation.id].growth || 0);
     const famine = (prov.modifiers || []).some((m) => m.id === 'famine' && (m.untilDay == null || m.untilDay >= state.day));
     prov.modifiers = (prov.modifiers || []).filter((m) => m.untilDay == null || m.untilDay >= state.day);
-    const devCapacity = 2600 + Object.values(prov.resources).reduce((x, y) => x + y, 0) * 14
-      + Object.values(prov.buildings).reduce((s2, b) => s2 + b.level, 0) * 260;
-    prov.capacity = Math.max(prov.capacity || 0, devCapacity, prov.pop * 1.02);
-    prov.capacity *= 1.0004;
-    const frontier = prov.region === 'americas' && prov.pop < (prov.capacity || 0) * 0.55 ? 1.45 : 1;
-    const base = 0.00078 * growthEff * clamp(prov.sol / 15, 0.35, 1.5) * (famine ? 0.25 : 1) * frontier;
+    // Carrying capacity follows development (building stock, literacy,
+    // resources), not a flat per-province allowance: dense small provinces
+    // (the Romanian core) no longer have 9x headroom to triple into, while
+    // industrial provinces can support real urban growth.
+    const devCapacity = (850 + Object.values(prov.resources).reduce((x, y) => x + y, 0) * 11
+      + Object.values(prov.buildings).reduce((s2, b) => s2 + b.level, 0) * 320)
+      * (0.82 + prov.literacy / 190) * (prov.region === 'americas' ? 1.65 : 1);
+    prov.capacity = Math.max(devCapacity, prov.pop * 1.03);
+    const frontier = prov.region === 'americas' && prov.pop < (prov.capacity || 0) * 0.6 ? 1.55 : 1;
+    const base = 0.00066 * growthEff * clamp(prov.sol / 15, 0.35, 1.5) * (famine ? 0.25 : 1) * frontier;
     const rate = clamp(base * (1 - prov.pop / Math.max(prov.pop + 1, prov.capacity * 1.15)), famine ? -0.004 : -0.002, 0.0035);
     const oldPop = prov.pop;
     prov.pop = clamp(prov.pop * (1 + rate), 15, 150000);
@@ -616,7 +675,7 @@ export function settleMonth(state) {
     if (!nation.alive) continue;
     const { provs, pop } = refreshNationCache(state, nation, owners[nation.id] || []);
     // Slow productivity diffusion (innovation even without new techs), capped.
-    nation.productivity = clamp((nation.productivity || 1) * (1 + 0.0007 + nation.literacy * 0.000004), 0.5, 3.2);
+    nation.productivity = clamp((nation.productivity || 1) * (1 + 0.00035 + nation.literacy * 0.0000022), 0.5, 2.6);
     // IG clout drifts toward profession-based strength; approval toward law fit.
     const profTotals = {};
     for (const p of provs) for (const prof of PROFESSIONS) profTotals[prof] = (profTotals[prof] || 0) + (p.professions[prof] || 0);
@@ -648,7 +707,11 @@ export function settleMonth(state) {
       const support = lawSupport(state, nation, en.group, en.lawId);
       en.support = support;
       const adminFactor = clamp(0.7 + (nation.admin?.authority || 0) / 220 + (nation.admin?.bureaucracy || 0) / 260, 0.6, 1.5);
-      en.progress += (support > 0 ? 5 + support * 0.55 : support * 0.4 - 1) * adminFactor;
+      // Debate momentum: a mildly-opposed law (-8..0) can grind through over
+      // years of argument instead of failing identically forever.
+      en.debate = (en.debate || 0) + 1;
+      const momentum = support > -8 && support <= 0 ? clamp(en.debate / 16, 0, 1.7) : 0;
+      en.progress += ((support > 0 ? 5 + support * 0.55 : support * 0.4 - 1) + momentum) * adminFactor;
       if (en.progress >= 100) {
         nation.laws[en.group] = en.lawId;
         if (en.group === 'slavery' && en.lawId === 'abolition') convertSlaves(state, nation.id, {});
@@ -658,13 +721,21 @@ export function settleMonth(state) {
         nation.lawEnactment = null;
       } else if (en.progress <= -30) {
         if (state.player === nation.id) addNotification(state, 'Law enactment failed: opposition was too strong.', 'law');
+        // Failure cooldown: the same law cannot be re-tabled immediately
+        // (kills the protectionism-x12 failure loop).
+        nation.lawCooldowns = nation.lawCooldowns || {};
+        nation.lawCooldowns[en.lawId] = state.day + 5 * 365;
         nation.lawEnactment = null;
       }
     }
     // Research.
     if (nation.research && TECHS[nation.research.id]) {
       const univLevels = provs.reduce((s, p) => s + (p.buildings.university ? p.buildings.university.level * p.buildings.university.employment : 0), 0);
-      const points = (9 + nation.literacy * 0.34 + univLevels * 3.2)
+      // Research capacity scales with educated population (Japan's 28M at
+      // Edo literacy can catch up once it chooses to; Qing's mass counts
+      // too but its literacy drags). Soft cap keeps minors in the race.
+      const popFactor = clamp(0.72 + pop / 45000, 0.72, 1.55);
+      const points = (9 + nation.literacy * 0.34 + univLevels * 3.2) * popFactor
         * (1 + (EFF[nation.id].research || 0)) * (1 + diffusionBonus(state, nation.id, nation.research.id));
       nation.research.progress += points;
       if (nation.research.progress >= TECHS[nation.research.id].cost) {
@@ -677,10 +748,17 @@ export function settleMonth(state) {
     // Prestige drifts toward economic/military weight.
     let industryScore = 0;
     for (const p of provs) for (const [bid, b] of Object.entries(p.buildings)) industryScore += b.level * (SERVICE.has(bid) ? 0.7 : 1.4);
-    let prestigeTarget = clamp(14 + industryScore * 0.72 + Math.min(nation.gdp || 0, 24000) / 650 + (EFF[nation.id].prestige || 0) * 30, 2, 125);
+    let brigades = 0;
+    for (const army of Object.values(state.armies || {})) if (army.nation === nation.id) brigades += (army.brigades || []).length;
+    // Prestige follows GDP/industry/military weight with soft caps, so a
+    // dense minor cannot out-prestige France on province count alone.
+    let prestigeTarget = clamp(9 + industryScore * 0.62
+      + 38 * (1 - Math.exp(-Math.max(0, nation.gdp || 0) / 10000))
+      + Math.min(nation.techs.length, 24) * 0.6 + Math.min(brigades, 30) * 0.38
+      + (EFF[nation.id].prestige || 0) * 30, 2, 125);
     // Unrecognized/traditional powers cap out below industrial great powers.
     if (nation.techs.length <= 2 && (nation.region === 'asia' || nation.region === 'africa')) prestigeTarget = Math.min(prestigeTarget, 38);
-    if (nation.suzerain) prestigeTarget *= 0.75; // subjects are not independent powers
+    if (nation.suzerain) prestigeTarget *= 0.68; // subjects are not independent powers
     nation.prestige = clamp(nation.prestige + (prestigeTarget - nation.prestige) * 0.03, 0, 150);
     nation.infamy = clamp((nation.infamy || 0) * 0.995, 0, 100);
     nation.warExhaustion = clamp((nation.warExhaustion || 0) * 0.99, 0, 100);
@@ -793,7 +871,7 @@ function settleMigration(state) {
   for (const src of Object.values(info)) {
     // Emigration rate: ~0.02%/month baseline for a middling-push nation,
     // scaled by push; famine provinces add a surge below.
-    let emigrants = src.pop * 0.00011 * src.push;
+    let emigrants = src.pop * 0.000085 * src.push;
     const famineProvs = src.provs.filter((p) => (p.modifiers || []).some((m) => m.id === 'famine'));
     for (const p of famineProvs) emigrants += p.pop * 0.004;
     emigrants = Math.min(emigrants, src.pop * 0.006);
@@ -806,7 +884,7 @@ function settleMigration(state) {
     if (!wSum) continue;
     for (const [dest, w] of weights) {
       // Absorption cap: a small destination cannot receive a flood.
-      const flow = Math.min(emigrants * (w / wSum), dest.pop * 0.0035 + 1.2);
+      const flow = Math.min(emigrants * (w / wSum), dest.pop * 0.0025 + 0.8);
       if (flow < 0.25) continue;
       moveMigrants(state, src, dest, flow);
     }
@@ -864,12 +942,12 @@ function moveMigrants(state, src, dest, flow) {
 export function colonialCapacity(state, nationId) {
   const nation = state.nations[nationId];
   if (!nation?.alive) return 0;
+  // Deliberately tight: effective occupation was administratively dear.
+  // One expedition at a time, two with Colonial Administration, three for
+  // a prestige great power with both. (Was up to ~7, which erased UNC.)
   let cap = 1;
-  if (nation.techs.includes('naval_steam')) cap += 1;
-  if (nation.techs.includes('colonial_administration')) cap += 2;
-  if (nation.techs.includes('telegraph')) cap += 1;
-  cap += Math.floor(clamp(nation.prestige, 0, 100) / 34);
-  cap += Math.min(2, Object.values(state.fleets || {}).filter((f) => f.nation === nationId).length);
+  if (nation.techs.includes('colonial_administration')) cap += 1;
+  if (nation.prestige >= 75 && nation.techs.includes('naval_steam')) cap += 1;
   return cap;
 }
 export function queueColonization(state, nationId, provinceId) {
@@ -878,16 +956,38 @@ export function queueColonization(state, nationId, provinceId) {
   if (!nation?.alive || nation.playable === false) return { ok: false, msg: 'Nation cannot colonize.' };
   if (!prov) return { ok: false, msg: 'Unknown province.' };
   if (prov.owner !== 'UNC') return { ok: false, msg: `${prov.name} is not uncolonized (owned by ${prov.owner}).` };
+  // Frontier gating: an American-interior/Pacific claim in 1836 needs a
+  // land frontier to expand from. No British Seattle by sea in 1836; the
+  // settler frontier (adjacent owned province) or the post-1850 era opens it.
+  {
+    const yearNow = state.date?.y ?? 1836;
+    const adjacentOwned = dataNeighbors(provinceId).some((id) => state.provinces[id]?.owner === nationId);
+    if (prov.region === 'americas' && yearNow < 1850 && !adjacentOwned) {
+      return { ok: false, msg: `${prov.name} is beyond any settler frontier in ${yearNow}: colonize from an adjacent province, or wait for the steamship era (1850+).` };
+    }
+    if (!prov.coastal && !prov.port && yearNow < 1860 && !adjacentOwned && prov.region !== 'africa') {
+      return { ok: false, msg: `${prov.name} is an interior claim with no adjacent foothold; effective occupation needs a coastal or border base first.` };
+    }
+  }
   state.colonization = state.colonization || [];
   if (state.colonization.some((c) => c.province === provinceId)) return { ok: false, msg: 'Colonization already under way there.' };
   const active = state.colonization.filter((c) => c.nation === nationId).length;
-  if (active >= colonialCapacity(state, nationId)) return { ok: false, msg: 'Colonial capacity exhausted (research Colonial Administration, build fleets, gain prestige).' };
+  if (active >= colonialCapacity(state, nationId)) return { ok: false, msg: 'Colonial capacity exhausted (research Colonial Administration and gain great-power prestige to run more expeditions).' };
   const costMult = clamp(1 - effectOf(state, nation, 'colonization') * 0.4, 0.45, 1.6);
-  const cost = Math.round((160 + prov.pop * 0.09 + (prov.resistance || 30) * 3.2) * costMult);
+  // Interior + pre-Berlin-Conference occupation is slow and dear: no
+  // quinine/steam/logistics web yet, and organized native resistance
+  // (Congo Basin, Buganda, Sokoto hinterland) prices itself in.
+  const interior = !(prov.coastal || prov.port);
+  const year = state.date?.y ?? 1836;
+  const eraMult = interior ? (year < 1885 ? 2.1 : 1.45) : (year < 1870 ? 1.35 : 1);
+  const resistance = prov.resistance || 30;
+  const cost = Math.round((220 + prov.pop * 0.14 + resistance * 4.2 + resistance * resistance * 0.045)
+    * costMult * eraMult);
   if (nation.treasury < cost) return { ok: false, msg: `Colonizing ${prov.name} costs £${cost}k; treasury too low.` };
   nation.treasury -= cost;
-  const months = Math.round(clamp(14 + (prov.resistance || 30) * 0.55 + prov.pop / 90, 12, 84) * costMult);
-  state.colonization.push({ nation: nationId, province: provinceId, progress: 0, months, cost });
+  const months = Math.round(clamp(26 + resistance * 0.85 + prov.pop / 65, 22, 125)
+    * costMult * (interior ? (year < 1885 ? 1.5 : 1.25) : 1));
+  state.colonization.push({ nation: nationId, province: provinceId, progress: 0, months, cost, interior });
   addNotification(state, `${nation.name} begins colonizing ${prov.name} (native resistance ${Math.round(prov.resistance || 30)}).`, 'colonization');
   return { ok: true, msg: `Colonization of ${prov.name} begun (£${cost}k, ~${months} months).`, cost, months };
 }
@@ -899,14 +999,27 @@ function settleColonization(state) {
     const prov = state.provinces[c.province];
     if (!nation?.alive || !prov || prov.owner !== 'UNC') { state.colonization.splice(i, 1); continue; }
     // Resistance attrition: upkeep drain + occasional violent resistance.
-    const drain = 0.6 + (prov.resistance || 30) / 38;
+    const resistance = prov.resistance || 30;
+    const drain = 0.9 + resistance / 30;
     nation.treasury -= drain;
-    if (rng(state) < (prov.resistance || 30) / 900) {
+    if (rng(state) < resistance / 900) {
       prov.radicals = clamp(prov.radicals + 7, 0, 90);
       nation.treasury -= 18;
       if (state.player === c.nation) addNotification(state, `Native resistance in ${prov.name} costs men and money.`, 'colonization');
     }
-    c.progress += 1;
+    // Organized resistance can break a high-resistance interior expedition
+    // outright (Isandlwana/Adwa logic at province scale): the claim lapses,
+    // the province stays uncolonized, the money is gone.
+    const year = state.date?.y ?? 1836;
+    if (c.interior && resistance >= 55 && c.progress < c.months * 0.8 && rng(state) < (resistance - 50) / 6000) {
+      state.colonization.splice(i, 1);
+      prov.radicals = clamp(prov.radicals + 12, 0, 90);
+      addNotification(state, `Native resistance breaks the ${nation.name} expedition in ${prov.name}; the claim lapses.`, 'colonization');
+      state.eventLog.push({ day: state.day, date: dateString(state), title: 'Colonial expedition repelled', text: `Resistance in ${prov.name} destroyed the ${nation.name} colonization effort.`, nation: c.nation });
+      continue;
+    }
+    // Effective occupation crawls inland before the Berlin era.
+    c.progress += c.interior ? (year < 1885 ? 0.55 : 0.8) : 1;
     if (c.progress >= c.months) {
       prov.owner = c.nation;
       prov.controller = c.nation;
@@ -973,8 +1086,8 @@ function settleMegaprojects(state) {
 // ---------------- Ownership / companies / admin / customs ----------------
 export function ownershipShares(state, nation) {
   switch (nation.laws.economy) {
-    case 'traditionalism': return { state: 0.32, capitalist: 0.2, aristocrat: 0.48, coop: 0 };
-    case 'interventionism': return { state: 0.3, capitalist: 0.58, aristocrat: 0.12, coop: 0 };
+    case 'traditionalism': return { state: 0.25, capitalist: 0.22, aristocrat: 0.53, coop: 0 };
+    case 'interventionism': return { state: 0.22, capitalist: 0.64, aristocrat: 0.14, coop: 0 };
     case 'laissez_faire': return { state: 0.05, capitalist: 0.88, aristocrat: 0.07, coop: 0 };
     case 'cooperative_ownership': return { state: 0.1, capitalist: 0.08, aristocrat: 0.02, coop: 0.8 };
     default: return { state: 0.25, capitalist: 0.55, aristocrat: 0.2, coop: 0 };
@@ -1026,9 +1139,20 @@ export function diffusionBonus(state, nationId, techId) {
   for (const route of nation.tradeRoutes || []) if (route.partner !== 'WORLD') partners.add(route.partner);
   if (nation.suzerain) partners.add(nation.suzerain);
   if (!partners.size) return 0;
-  let holders = 0;
-  for (const id of partners) if (state.nations[id]?.techs.includes(techId)) holders++;
-  return clamp((holders / partners.size) * 0.85, 0, 0.85);
+  let holders = 0, partnerTechs = 0;
+  for (const id of partners) {
+    if (state.nations[id]?.techs.includes(techId)) holders++;
+    partnerTechs += state.nations[id]?.techs.length || 0;
+  }
+  let bonus = (holders / partners.size) * 0.85;
+  // Catch-up diffusion: a state far behind its neighbours/partners imports
+  // mature technology faster (Meiji Japan, Menelik's Ethiopia, Romania).
+  // Only for techs at least two partners already hold - no free frontier.
+  if (holders >= 2) {
+    const gap = partnerTechs / partners.size - (nation.techs.length || 0);
+    bonus += clamp(gap / 36, 0, 0.55);
+  }
+  return clamp(bonus, 0, 1.25);
 }
 
 // ---------------- Movements / parties / elections / admin ----------------
@@ -1051,7 +1175,7 @@ function settlePolitics(state, owners) {
     // authority already feed law-enactment speed above.
     const bureaucrats = share('bureaucrats') * pop;
     nation.admin = {
-      bureaucracy: clamp(Math.round(bureaucrats * 0.09 * (0.5 + nation.govSpending) - provs.length * 2.2), -60, 220),
+      bureaucracy: clamp(Math.round(bureaucrats * 0.15 * (0.5 + nation.govSpending) - provs.length * 1.15 - Object.keys(nation.laws || {}).length * 0.4), -60, 220),
       influence: clamp(Math.round(nation.prestige * 0.9 + nation.tradeRoutes.length * 6 + (nation.companies?.length || 0) * 8), 0, 220),
       authority: clamp(Math.round((nation.laws.governance === 'absolute_monarchy' ? 95
         : nation.laws.governance === 'constitutional_monarchy' ? 55 : 32)
@@ -1128,9 +1252,11 @@ function settlePolitics(state, owners) {
   }
 }
 
-export function lawSupport(state, nation, group, lawId) {
+export function lawSupport(state, nationOrId, group, lawId) {
+  // Accepts a nation object or a nationId, like every sibling API.
+  const nation = typeof nationOrId === 'string' ? state?.nations?.[nationOrId] : nationOrId;
   const law = (LAW_GROUPS[group]?.laws || []).find((l) => l.id === lawId);
-  if (!law) return -100;
+  if (!law || !nation) return -100;
   const current = (LAW_GROUPS[group].laws || []).find((l) => l.id === nation.laws[group]);
   let support = 0, totalClout = 0;
   for (const [ig, entry] of Object.entries(nation.igs)) {
@@ -1151,7 +1277,15 @@ export function queueConstruction(state, nationId, provinceId, buildingId) {
   if (!def) return { ok: false, msg: 'Unknown building.' };
   if (def.tech && !nation.techs.includes(def.tech)) return { ok: false, msg: `Requires ${TECHS[def.tech]?.name || def.tech}.` };
   if ((buildingId === 'port' || buildingId === 'shipyard') && !prov.coastal) return { ok: false, msg: 'Requires a coastal province.' };
-  const cost = def.constructionCost;
+  // Construction costs inflate with the existing level in the province, the
+  // nation's built stock, and the era (wages/materials): late-game building
+  // is a real budget decision, not a rounding error.
+  const existingLevel = prov.buildings[buildingId]?.level || 0;
+  const nationLevels = provincesOf(state, nationId)
+    .reduce((sum, p) => sum + Object.values(p.buildings).reduce((x, b) => x + b.level, 0), 0);
+  const eraInflation = Math.max(0, (state.date?.y ?? 1836) - 1855) * 0.005;
+  const cost = Math.round(def.constructionCost
+    * (1 + existingLevel * 0.24 + nationLevels / 340 + eraInflation));
   if (nation.treasury < cost * 0.3) return { ok: false, msg: 'Treasury too low to start construction.' };
   nation.treasury -= cost;
   nation.constructionQueue.push({ province: provinceId, building: buildingId, progress: 0, cost });
@@ -1185,6 +1319,10 @@ export function startLawEnactment(state, nationId, group, lawId) {
   if (!nation?.alive) return { ok: false, msg: 'Nation does not exist.' };
   if (!LAW_GROUPS[group]?.laws.some((l) => l.id === lawId)) return { ok: false, msg: 'Unknown law.' };
   if (nation.laws[group] === lawId) return { ok: false, msg: 'That law is already in force.' };
+  const cooldownUntil = nation.lawCooldowns?.[lawId] || 0;
+  if (cooldownUntil > state.day) {
+    return { ok: false, msg: `That law failed recently and cannot be re-tabled for ${Math.ceil((cooldownUntil - state.day) / 365)} more year(s).` };
+  }
   const support = lawSupport(state, nation, group, lawId);
   nation.lawEnactment = { group, lawId, progress: 0, support };
   return { ok: true, msg: support >= 0 ? 'Enactment begun with interest-group support.' : 'Enactment begun against strong opposition; it may fail.' };
@@ -1234,41 +1372,67 @@ export function deleteTradeRoute(state, nationId, index) {
 }
 
 // ---------------- Stats / rankings ----------------
+// One pass over provinces/armies/fleets scoring every nation. The score
+// weights GDP, industry and military strength over raw prestige/population:
+// province pops are compressed unevenly on this map (France 9.55M vs
+// Wallachia 3.12M at start), so pop/prestige-led ranking inflated minors
+// and demoted France. Subjects and unrecognized traditional powers are
+// discounted: they are not independent great powers however rich.
+function scoreAll(state) {
+  const owners = ownerMap(state);
+  const milBy = {}, fleetBy = {};
+  for (const army of Object.values(state.armies || {})) {
+    let v = 0;
+    for (const br of army.brigades || []) v += clamp((br.strength || 0) / 3000, 0, 1) * 1.9;
+    milBy[army.nation] = (milBy[army.nation] || 0) + v;
+  }
+  for (const fleet of Object.values(state.fleets || {})) {
+    fleetBy[fleet.nation] = (fleetBy[fleet.nation] || 0) + (fleet.ships || 1) * 0.7;
+  }
+  const gdpScore = (g) => 50 * (1 - Math.exp(-Math.max(0, g || 0) / 14000));
+  const scores = {};
+  for (const nation of Object.values(state.nations)) {
+    const provs = owners[nation.id] || [];
+    const pop = provs.reduce((a, p) => a + p.pop, 0);
+    let industryScore = 0;
+    for (const p of provs) {
+      for (const [bid, b] of Object.entries(p.buildings)) {
+        industryScore += b.level * (SERVICE.has(bid) ? 0.7 : 1.4) * (0.4 + 0.6 * b.employment);
+      }
+    }
+    let militaryScore = (milBy[nation.id] || 0) + (fleetBy[nation.id] || 0);
+    // Barracks/forts count a little even before military module runs.
+    militaryScore += provs.reduce((sum, p) => sum + (p.buildings.barracks?.level || 0) * 0.25 + (p.fort || 0) * 0.15, 0);
+    // Diminishing industry/military terms: province-count empires and
+    // mega-population states do not swamp industrial great powers.
+    let totalScore = nation.prestige * 0.85 + Math.pow(industryScore, 0.8) * 1.6
+      + Math.sqrt(Math.max(0, militaryScore)) * 6.5 + gdpScore(nation.gdp);
+    if (nation.suzerain) totalScore *= 0.8;
+    // Unrecognized powers: judged on modernization (literacy), not raw
+    // population/military mass. Japan modernizes out of the discount;
+    // a low-literacy mega-empire does not become a GP on headcount alone.
+    if ((nation.region === 'asia' || nation.region === 'africa')
+      && (nation.techs.length <= 2 || (nation.literacy || 0) < 58)) totalScore *= 0.78;
+    scores[nation.id] = { pop, provs, industryScore, militaryScore, totalScore };
+  }
+  return scores;
+}
+
 export function nationStats(state, nationId) {
   const nation = state.nations[nationId];
   if (!nation) return null;
-  const provs = provincesOf(state, nationId);
-  const pop = provs.reduce((a, p) => a + p.pop, 0);
-  let industryScore = 0;
-  for (const p of provs) {
-    for (const [bid, b] of Object.entries(p.buildings)) {
-      industryScore += b.level * (SERVICE.has(bid) ? 0.7 : 1.4) * (0.4 + 0.6 * b.employment);
-    }
-  }
-  let militaryScore = 0;
-  for (const army of Object.values(state.armies || {})) {
-    if (army.nation !== nationId) continue;
-    for (const br of army.brigades || []) militaryScore += clamp((br.strength || 0) / 3000, 0, 1) * 2.2;
-  }
-  for (const fleet of Object.values(state.fleets || {})) {
-    if (fleet.nation === nationId) militaryScore += (fleet.ships || 1) * 1.5;
-  }
-  // Barracks/forts count a little even before military module runs.
-  militaryScore += provs.reduce((s, p) => s + (p.buildings.barracks?.level || 0) * 0.8 + (p.fort || 0) * 0.4, 0);
-  // GDP contribution soft-caps so Qing/India's huge agrarian economies do not
-  // swamp industrial great powers in the rankings.
-  const gdpScore = (g) => 72 * (1 - Math.exp(-Math.max(0, g || 0) / 11000));
-  const totalScore = nation.prestige + industryScore * 1.9 + militaryScore * 1.35 + gdpScore(nation.gdp);
-  const ranked = Object.values(state.nations)
+  const scores = scoreAll(state);
+  const mine = scores[nationId];
+  const rank = 1 + Object.values(state.nations)
     .filter((n) => n.alive && n.playable !== false && n.id !== nationId)
-    .map((n) => n.prestige + gdpScore(n.gdp));
-  const rank = 1 + ranked.filter((s) => s > nation.prestige + gdpScore(nation.gdp)).length;
+    .filter((n) => scores[n.id].totalScore > mine.totalScore).length;
   return {
-    id: nationId, name: nation.name, pop, gdp: nation.gdp || 0,
+    id: nationId, name: nation.name, pop: mine.pop, gdp: nation.gdp || 0,
     treasury: nation.treasury, weeklyBalance: nation.weeklyBalance || 0,
-    prestige: nation.prestige, militaryScore, industryScore, totalScore, rank,
+    prestige: nation.prestige, militaryScore: mine.militaryScore,
+    industryScore: mine.industryScore, totalScore: mine.totalScore, rank,
     sol: nation.solAvg, radicals: nation.radicals, literacy: nation.literacy,
-    provinces: provs.length, alive: nation.alive, playable: nation.playable !== false,
+    provinces: mine.provs.length, alive: nation.alive, playable: nation.playable !== false,
     debtLimit: nation.debtLimit || Math.max(900, (nation.gdp || 0) * 0.6),
     admin: { ...(nation.admin || {}) }, companies: [...(nation.companies || [])],
     movements: (nation.movements || []).map((m) => ({ ...m })),
@@ -1277,23 +1441,37 @@ export function nationStats(state, nationId) {
 
 export function rankings(state) {
   // UNC (uncolonized aggregate) is never ranked / a great power.
+  const scores = scoreAll(state);
   return Object.values(state.nations).filter((n) => n.alive && n.playable !== false)
-    .map((n) => nationStats(state, n.id))
+    .map((n) => {
+      const sc = scores[n.id];
+      return {
+        id: n.id, name: n.name, pop: sc.pop, gdp: n.gdp || 0, treasury: n.treasury,
+        weeklyBalance: n.weeklyBalance || 0, prestige: n.prestige,
+        militaryScore: sc.militaryScore, industryScore: sc.industryScore,
+        totalScore: sc.totalScore, sol: n.solAvg, radicals: n.radicals,
+        literacy: n.literacy, provinces: sc.provs.length, alive: n.alive,
+        playable: n.playable !== false,
+        debtLimit: n.debtLimit || Math.max(900, (n.gdp || 0) * 0.6),
+        admin: { ...(n.admin || {}) }, companies: [...(n.companies || [])],
+        movements: (n.movements || []).map((m) => ({ ...m })),
+      };
+    })
     .sort((a, b) => b.totalScore - a.totalScore)
-    .map((s, i) => ({ ...s, rank: i + 1 }));
+    .map((entry, i) => ({ ...entry, rank: i + 1 }));
 }
 
 export function isGreatPower(state, nationId) {
   // Great Powers are independent, recognized powers: subjects (IND, CAN,
   // PRI, WAL...) and unrecognized traditional states (Qing, princely India)
   // can top the raw ledger without holding GP status in the concert system.
-  const eligible = rankings(state).filter((s) => {
-    const n = state.nations[s.id];
+  const eligible = rankings(state).filter((entry) => {
+    const n = state.nations[entry.id];
     if (!n || n.suzerain) return false;
     if (n.techs.length <= 2 && (n.region === 'asia' || n.region === 'africa')) return false;
     return true;
   });
-  return eligible.slice(0, 8).some((s) => s.id === nationId);
+  return eligible.slice(0, 8).some((entry) => entry.id === nationId);
 }
 
 // ---------------- Formable nations ----------------
@@ -1324,14 +1502,22 @@ export function formNation(state, fromIds, toId, provinceIds) {
   nation.igs = JSON.parse(JSON.stringify(primary.igs));
   nation.techs = [...new Set(from.flatMap((id) => state.nations[id].techs))];
   nation.treasury = from.reduce((s, id) => s + state.nations[id].treasury, 0);
-  nation.prestige = clamp(Math.max(...from.map((id) => state.nations[id].prestige)) + 10, 0, 150);
+  nation.prestige = clamp(Math.max(...from.map((id) => state.nations[id].prestige)) + 6, 0, 150);
   nation.taxRate = primary.taxRate; nation.tariffRate = primary.tariffRate; nation.govSpending = primary.govSpending;
   nation.productivity = Math.max(...from.map((id) => state.nations[id].productivity || 1));
   nation.literacy = primary.literacy; nation.solAvg = primary.solAvg;
   nation.constructionQueue = from.flatMap((id) => state.nations[id].constructionQueue);
   nation.tradeRoutes = from.flatMap((id) => state.nations[id].tradeRoutes)
     .filter((r) => !from.includes(r.partner));
-  nation.suzerain = null;
+  // Suzerainty is inherited, not abolished by unification: Romania formed
+  // from two Ottoman tributaries remains an Ottoman tributary (tribute,
+  // customs union and all) until independence is won by war, congress or
+  // proclamation. Only a merger whose predecessors share no suzerain - or
+  // whose suzerain is itself absorbed - starts independent.
+  const suzerains = [...new Set(from.map((id) => state.nations[id].suzerain).filter(Boolean))];
+  nation.suzerain = suzerains.length === 1 && !from.includes(suzerains[0])
+    && state.nations[suzerains[0]]?.alive ? suzerains[0] : null;
+  nation.customsUnion = nation.suzerain;
   state.nations[toId] = nation;
   const remap = (id) => (from.includes(id) ? toId : id);
   for (const prov of Object.values(state.provinces)) {
@@ -1354,11 +1540,20 @@ export function formNation(state, fromIds, toId, provinceIds) {
       war.score = score;
     }
   }
-  const relations = {};
+  const relAcc = {};
   for (const [key, v] of Object.entries(state.relations || {})) {
     const [a, b] = key.split('|');
     const na = remap(a), nb = remap(b);
-    if (na !== nb) relations[`${na}|${nb}`] = v;
+    if (na === nb) continue;
+    const pair = [na, nb].sort().join('|');
+    (relAcc[pair] ||= []).push(v);
+  }
+  const relations = {};
+  for (const [pair, values] of Object.entries(relAcc)) {
+    const [a, b] = pair.split('|');
+    const v = values.reduce((x, y) => x + y, 0) / values.length;
+    relations[`${a}|${b}`] = v;
+    relations[`${b}|${a}`] = v; // symmetric
   }
   state.relations = relations;
   for (const id of from) {
@@ -1393,8 +1588,11 @@ function formSecession(state, from, toId, def, provinceIds) {
   nation.taxRate = primary.taxRate; nation.tariffRate = primary.tariffRate; nation.govSpending = primary.govSpending;
   nation.productivity = primary.productivity || 1;
   nation.literacy = primary.literacy; nation.solAvg = primary.solAvg;
-  nation.suzerain = null;
-  nation.customsUnion = null;
+  // A successor carved out by congress keeps nominal suzerainty (Bulgaria
+  // 1878: an Ottoman tributary principality in law). Revolutions and
+  // secessions (CSA, Taiping, Mahdists) start independent by definition.
+  nation.suzerain = toId === 'BUL' && state.nations.OTT?.alive && from.includes('OTT') ? 'OTT' : null;
+  nation.customsUnion = nation.suzerain;
   state.nations[toId] = nation;
   const idSet = new Set(provs.map((p) => p.id));
   for (const prov of provs) { prov.owner = toId; prov.controller = toId; prov.occupation = 0; }

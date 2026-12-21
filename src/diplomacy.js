@@ -83,8 +83,11 @@ export function getRelation(state, a, b) {
 export function addRelation(state, a, b, delta) {
   if (!a || !b || a === b) return 0;
   state.relations ||= {};
+  // Relations are symmetric: one value per pair, written both ways, so no
+  // reader ever sees a stale one-directional attitude.
   const v = clamp(getRelation(state, a, b) + delta, -200, 200);
   state.relations[`${a}|${b}`] = v;
+  state.relations[`${b}|${a}`] = v;
   return v;
 }
 
@@ -98,6 +101,14 @@ export function initDiplomacy(state) {
   state.generalPopularity ||= {};
   if (!isNum(state.day)) state.day = 0;
   if (!isNum(state.nextId)) state.nextId = 1;
+  // Suzerainty cleared by an event/decision/peace (n.suzerain = null) must
+  // also dissolve the protectorate pact, or overlordOf() resurrects it.
+  state.pacts = state.pacts.filter((pact) => {
+    if (!SUBJECT_PACTS.includes(pact.type)) return true;
+    const subject = nation(state, pact.b);
+    if (!subject || subject.alive === false) return false;
+    return subject.suzerain === pact.a || subject.overlord === pact.a;
+  });
   for (const n of Object.values(state.nations || {})) {
     if (n.warSupport == null) n.warSupport = 100;
     const suz = n.suzerain || n.overlord || null;
@@ -409,7 +420,11 @@ export function applyGoal(state, goal, loserIds = null) {
       const overlord = overlordOf(state, winner) || goal.target;
       if (overlord) breakPact(state, overlord, winner);
       const n = nation(state, winner);
-      if (n) { n.suzerain = null; n.prestige = (n.prestige || 0) + 10; }
+      if (n) {
+        n.suzerain = null;
+        if (n.customsUnion === overlord) n.customsUnion = null;
+        n.prestige = (n.prestige || 0) + 10;
+      }
       return `${nationName(state, winner)} wins independence${overlord ? ` from ${nationName(state, overlord)}` : ''}.`;
     }
     case 'law_change': {
@@ -516,6 +531,7 @@ export function startPlay(state, initiator, target, goal) {
     backers: {}, phase: 'escalation', escalation: 0,
     startDay: state.day, mobilized: {},
   };
+  play.infamyCharged = 2;
   state.plays.push(play);
   addRelation(state, initiator, target, -25);
   nation(state, initiator).infamy = clamp((nation(state, initiator).infamy || 0) + 2, 0, 60);
@@ -577,6 +593,11 @@ export function backDown(state, playId, nationId) {
   }
   if (nationId === play.initiator) {
     const n = nation(state, play.initiator);
+    // Infamy choice (documented): an initiator who abandons its own play
+    // gained nothing, so the +2 play infamy is refunded in full - the cost
+    // is prestige/face. A target who backs down concedes the goal, so the
+    // initiator keeps (and adds to) its infamy: conquest by threat counts.
+    n.infamy = Math.max(0, (n.infamy || 0) - (play.infamyCharged ?? 2));
     n.prestige = Math.max(0, (n.prestige || 0) - 8);
     nation(state, play.target).prestige = (nation(state, play.target).prestige || 0) + 5;
     addRelation(state, play.initiator, play.target, 10);

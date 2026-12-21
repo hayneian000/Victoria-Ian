@@ -160,7 +160,9 @@ test('1918 unions transfer the Romanian lands', () => {
 });
 
 test('decisions: canTake guards, takeDecision applies and marks taken', () => {
-  const s = fakeState({ y: 1850, player: 'WAL' });
+  const s = fakeState({ y: 1859, player: 'WAL' });
+  s.nations.WAL.laws = { labor: 'free_labor' }; // post-1848 reform
+  s.nations.WAL.suzerain = 'OTT'; s.nations.MOL.suzerain = 'OTT';
   const list = availableDecisions(s, 'WAL');
   assert.ok(list.length >= 8);
   const unify = list.find(d => d.id === 'unify_principalities');
@@ -168,13 +170,14 @@ test('decisions: canTake guards, takeDecision applies and marks taken', () => {
   const result = takeDecision(s, 'WAL', 'unify_principalities');
   assert.match(result, /Rom/);
   assert.ok(s.nations.ROM.alive);
+  assert.equal(s.nations.ROM.suzerain, 'OTT', 'ROM formed under Ottoman suzerainty');
   // Guards: unknown nation / unknown decision / already taken.
   assert.deepEqual(availableDecisions(s, 'XXX'), []);
   assert.match(takeDecision(s, 'ROM', 'no_such_decision'), /Unknown/);
-  const s2 = fakeState({ y: 1840, player: 'WAL' });
+  const s2 = fakeState({ y: 1848, player: 'WAL' });
   const early = availableDecisions(s2, 'WAL').find(d => d.id === 'unify_principalities');
-  assert.equal(early.ok, false);
-  assert.match(early.reason, /1848/);
+  assert.equal(early.ok, false, 'no one-click 1848 union');
+  assert.match(early.reason, /1856/);
   const ports = takeDecision(s2, 'WAL', 'build_danube_ports');
   assert.ok(ports.length > 0);
   assert.match(takeDecision(s2, 'WAL', 'build_danube_ports'), /Already taken/);
@@ -625,4 +628,22 @@ test('observer world: auto-resolves, never blocks, historical outcomes majority'
   assert.ok(tpg > runs / 2, `Taiping ${tpg}/${runs}`);
   assert.ok(braAbolished > runs / 2, `Brazil abolition ${braAbolished}/${runs}`);
   assert.ok(ethAlive > runs / 2, `Ethiopia survives ${ethAlive}/${runs}`);
+});
+
+test('QA fixes: declare_independence clears suzerainty; timeline gating', () => {
+  const s = fakeState({ y: 1878, player: 'ROM' });
+  s.nations.ROM = fakeNation('ROM', { suzerain: 'OTT', customsUnion: 'OTT', treasury: 900, prestige: 60 });
+  s.nations.WAL.alive = false; s.nations.MOL.alive = false;
+  s.provinces.bucharest.owner = 'ROM';
+  const dec = availableDecisions(s, 'ROM').find(d => d.id === 'declare_independence');
+  assert.ok(dec && dec.ok, dec && dec.reason);
+  takeDecision(s, 'ROM', 'declare_independence');
+  assert.equal(s.nations.ROM.suzerain, null);
+  assert.equal(s.nations.ROM.customsUnion, null);
+  // Independence-war event does not fire for an already-independent Romania.
+  assert.equal(eventById('independence_war_1877').trigger(s, 'ROM'), false);
+  // Kingdom event does not fire for a tributary.
+  const s2 = fakeState({ y: 1881, player: 'ROM' });
+  s2.nations.ROM = fakeNation('ROM', { suzerain: 'OTT' });
+  assert.equal(eventById('kingdom_1881').trigger(s2, 'ROM'), false);
 });

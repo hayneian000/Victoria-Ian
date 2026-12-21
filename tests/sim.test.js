@@ -10,7 +10,7 @@ import {
   setProductionMethod, startLawEnactment, setResearch, setTax, setTariff,
   setGovSpending, createTradeRoute, deleteTradeRoute, nationStats, rankings,
   serialize, deserialize, addNotification, dateString, provincesOf,
-  isGreatPower, formNation, queueColonization, colonialCapacity,
+  isGreatPower, formNation, queueColonization, colonialCapacity, lawSupport,
   startMegaproject, convertSlaves, charterCompany, ownershipShares,
   adminResources, movementsOf, partiesOf, diffusionBonus, joinCustomsUnion,
 } from '../src/sim.js';
@@ -235,7 +235,9 @@ test('formNation unites Wallachia and Moldavia into Romania', () => {
   assert.equal(s.provinces.bucharest.owner, 'ROM');
   assert.equal(s.provinces.iasi.owner, 'ROM');
   assert.equal(s.armies.a1.nation, 'ROM');
-  assert.equal(s.nations.ROM.suzerain, null);
+  // Unification does not abolish suzerainty: ROM remains an Ottoman tributary.
+  assert.equal(s.nations.ROM.suzerain, 'OTT');
+  assert.equal(s.nations.ROM.customsUnion, 'OTT');
   assert.equal(s.nations.ROM.capital, 'bucharest');
   runWeeks(s, 20); // formed nation settles without crashing
   assert.ok(Number.isFinite(s.nations.ROM.treasury));
@@ -360,7 +362,16 @@ test('world nations and provinces exist with exact event IDs', () => {
   assert.ok(!TECHS.tanks && !TECHS.dreadnoughts && !TECHS.military_aviation);
   assert.ok(TECHS.battleships && TECHS.quick_firing_artillery && TECHS.automobiles);
   assert.equal(NATIONS.USA.startingLaws.slavery, 'slavery_allowed');
+  assert.equal(NATIONS.BRA.startingLaws.slavery, 'slavery_allowed'); // slave empire until 1888
   assert.equal(NATIONS.GBR.startingLaws.slavery, 'abolition');
+  // 1836 fact-check: Hanover in personal union under William IV (Ernest
+  // Augustus only from June 1837); Texas/Canada capitals are map stand-ins
+  // for seats that were not Houston/Toronto in 1836; Albania's capital is
+  // Shkoder, represented by the nearest province (Cetinje), never Skopje.
+  assert.equal(NATIONS.HAN.leader, 'William IV');
+  assert.equal(NATIONS.TEX.capital, 'austin');
+  assert.equal(NATIONS.CAN.capital, 'montreal');
+  assert.equal(NATIONS.ALB.capital, 'cetinje');
   assert.equal(NATIONS.QIN.startingLaws.migration, 'closed_borders');
   assert.equal(NATIONS.USA.startingLaws.migration, 'open_borders');
 });
@@ -409,14 +420,22 @@ test('colonization completes with resistance cost; capacity enforced', () => {
   const s = createGame('FRA', 5);
   s.nations.FRA.treasury = 20000;
   assert.equal(queueColonization(s, 'FRA', 'paris').ok, false, 'not UNC');
-  const res = queueColonization(s, 'FRA', 'kinshasa');
-  assert.ok(res.ok, res.msg);
-  assert.ok(res.cost > 0 && res.months >= 12);
+  // Interior (Congo Basin) pre-Berlin: slow, dear, resistance-priced.
+  const interior = queueColonization(s, 'FRA', 'kinshasa');
+  assert.ok(interior.ok, interior.msg);
   assert.equal(queueColonization(s, 'FRA', 'kinshasa').ok, false, 'duplicate');
-  const treasAfterQueue = s.nations.FRA.treasury;
-  for (let m = 0; m < 120 && s.provinces.kinshasa.owner === 'UNC'; m++) settleMonth(s);
-  assert.equal(s.provinces.kinshasa.owner, 'FRA');
-  assert.ok(s.provinces.kinshasa.pop > 0, 'native pops remain');
+  const sCoast = createGame('FRA', 5);
+  sCoast.nations.FRA.treasury = 20000;
+  const coastal = queueColonization(sCoast, 'FRA', 'lagos');
+  assert.ok(coastal.ok, coastal.msg);
+  assert.ok(interior.cost > coastal.cost && interior.months > coastal.months,
+    `interior ${interior.cost}/${interior.months} vs coastal ${coastal.cost}/${coastal.months}`);
+  const res = coastal;
+  assert.ok(res.cost > 0 && res.months >= 12);
+  const treasAfterQueue = sCoast.nations.FRA.treasury;
+  for (let m = 0; m < 160 && sCoast.provinces.lagos.owner === 'UNC'; m++) settleMonth(sCoast);
+  assert.equal(sCoast.provinces.lagos.owner, 'FRA');
+  assert.ok(sCoast.provinces.lagos.pop > 0, 'native pops remain');
   assert.ok(colonialCapacity(s, 'FRA') >= 1);
   assert.ok(Number.isFinite(treasAfterQueue));
 });
@@ -503,4 +522,22 @@ test('observer createGame(null) and UNC handling', () => {
   for (const n of Object.values(s.nations)) {
     if (n.alive) assert.ok(Number.isFinite(n.treasury), n.id);
   }
+});
+
+test('QA fixes: lawSupport by id, Seattle frontier gate, rankings consistency', () => {
+  const s = createGame('WAL', 5);
+  assert.ok(Number.isFinite(lawSupport(s, 'WAL', 'trade', 'protectionism')));
+  assert.equal(lawSupport(s, 'WAL', 'trade', 'protectionism'),
+    lawSupport(s, s.nations.WAL, 'trade', 'protectionism'));
+  // Seattle is not colonizable by sea in 1836 without a settler frontier.
+  const g = createGame('GBR', 5);
+  g.nations.GBR.treasury = 20000;
+  assert.equal(queueColonization(g, 'GBR', 'seattle').ok, false);
+  // nationStats.rank agrees with rankings() order; France starts a GP,
+  // Wallachia starts a minor.
+  const r = rankings(s);
+  assert.equal(nationStats(s, 'FRA').rank, r.find((x) => x.id === 'FRA').rank);
+  assert.ok(r.find((x) => x.id === 'FRA').rank <= 8, 'France GP at start');
+  const walRank = r.find((x) => x.id === 'WAL').rank;
+  assert.ok(walRank >= 35 && walRank <= 60, `WAL rank ${walRank}`);
 });

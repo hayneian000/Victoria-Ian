@@ -41,6 +41,7 @@ Pure simulation modules run in Node for tests:
 | `src/ai.js` | AI nations |
 | `src/engine.js` | Day-tick orchestration |
 | `src/main.js`, `src/ui.js` | Map rendering + UI |
+| `src/mapgeo.js`, `src/relief.webp` | Generated real-geography map geometry + relief base (see `tools/build-mapgeo.mjs`) |
 | `docs/SPEC.md` | Architecture/interface contract |
 | `docs/FEATURE_PARITY.md` | Honest feature-parity checklist |
 
@@ -51,4 +52,16 @@ node --test tests/
 Unit tests plus headless soak runs (AI-only multi-year simulations with invariant
 checks). Browser QA is done with Playwright against the real page.
 
-Original code, map, data, and event text. Not affiliated with Paradox Interactive.
+## Map data credits
+
+Real-geography atlas map (no tiles): Natural Earth coastlines, lakes,
+rivers, admin-1 boundaries and HYP_50M_SR shaded relief (public domain,
+naturalearthdata.com); Romanian-theatre province building blocks from
+geoBoundaries gbOpen (Romania counties CC BY 4.0 / World Bank; Moldova
+districts CC BY 3.0 IGO / UNHCR-OCHA; Ukraine raions and Bulgaria
+municipalities public domain as reported; Serbia municipalities
+© OpenStreetMap contributors, ODbL 1.0). Full citations, licences and
+the 1836 frontier check are in `docs/SOURCES.md`; geometry is generated
+by `tools/build-mapgeo.mjs` into `src/mapgeo.js` + `src/relief.webp`.
+
+Original code, data, and event text. Not affiliated with Paradox Interactive.
