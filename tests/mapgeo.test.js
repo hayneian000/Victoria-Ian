@@ -164,9 +164,9 @@ test('Carpathian passes and Danube/Prut crossings exist in adjacency', () => {
   assert.ok(linked('iasi', 'chisinau') && linked('husi', 'chisinau'), 'Prut crossings');
   assert.ok(linked('suceava', 'bistrita'), 'Bukovina-Transylvania pass');
   assert.ok(linked('brasov', 'buzau'), 'Buzau pass');
-  // Known gap (reported to coordinator, data.js is not map-owned):
-  // bacau-targu_mures (Ghimes/Oituz to the Szeklerland) is not a direct link.
-  assert.equal(linked('bacau', 'targu_mures'), false);
+  // Ghimes pass to the Szeklerland: drawn shared border + flagged pass
+  // (adjacency is geometry-derived now; see tests/adjacency.test.js).
+  assert.ok(linked('bacau', 'targu_mures'), 'Ghimes pass');
 });
 
 test('manual straits are the only cross-group land links', () => {

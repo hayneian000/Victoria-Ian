@@ -121,9 +121,26 @@ export function initDiplomacy(state) {
     }
   }
   state._diplomacyInit = true;
+  state._diplomacySyncDay = state.day;
   return state;
 }
-function ensure(state) { return initDiplomacy(state); }
+function ensure(state) {
+  // Perf: initDiplomacy rescans every nation/pact; after first init the
+  // suzerainty-pact sync only needs to run when a caller explicitly calls
+  // initDiplomacy (observer/UI start, tests). ensure() is called daily
+  // (tickPlays) and per query, so keep it to cheap defaults.
+  if (state && state._diplomacyInit && Array.isArray(state.plays) && Array.isArray(state.pacts)
+      && !(state.day % 7 === 0 && state._diplomacySyncDay !== state.day)) {
+    // (weekly fall-through to full init keeps suzerainty-pact sync fresh)
+    state.wars ||= []; state.armies ||= {}; state.fleets ||= {}; state.battles ||= {};
+    state.relations ||= {}; state.notifications ||= []; state.truces ||= [];
+    state.generalPopularity ||= {};
+    if (!isNum(state.day)) state.day = 0;
+    if (!isNum(state.nextId)) state.nextId = 1;
+    return state;
+  }
+  return initDiplomacy(state);
+}
 
 // ---------- power ranking & attitude (SPEC §6) ----------
 function fallbackScore(state, id) {
@@ -1163,20 +1180,27 @@ export function tickFrontOrders(state) {
 // ---------- integration hooks (SPEC §10) ----------
 // Combat multiplier from military-goods shortage: 1 = fully equipped,
 // 0.5 = rifles are a rumor. Military tick should multiply attack/defense
-// (or org recovery) by this. Price/supply come from the shared market;
-// domestic arms industry, import routes, trade pacts and a solvent treasury
-// all cushion the shortage.
+// (or org recovery) by this. Price/supply come from the nation's LOCAL
+// market area (state.markets via sim.marketPrice; diplomacy already
+// imports sim, so no new cycle), not the world aggregate: a blockaded
+// or arms-poor market feels its own shortage. Domestic arms industry,
+// import routes, trade pacts and a solvent treasury cushion it.
 export function equipmentShortageDetail(state, nationId) {
   ensure(state);
   const detail = { factor: 1, shortage: 0, goods: {} };
   if (!alive(state, nationId)) return detail;
   let shortage = 0, counted = 0;
+  const leaderId = state.nations[nationId]?.marketId;
+  const localMarket = (leaderId && state.markets?.[leaderId]) || null;
   for (const goodId of ['arms', 'artillery']) {
-    const m = state.market?.[goodId];
+    const local = localMarket?.goods?.[goodId];
+    const m = local || state.market?.[goodId];
     const base = m?.basePrice || DATA.GOODS?.[goodId]?.basePrice;
     if (!m || !base) continue;
     counted++;
-    const priceRatio = (m.price || base) / base;
+    const localPrice = typeof SIM.marketPrice === 'function'
+      ? SIM.marketPrice(state, nationId, goodId) : (m.price || base);
+    const priceRatio = (localPrice || base) / base;
     const supplyRatio = (m.demand || 0) > 0 ? (m.supply || 0) / m.demand : 1;
     const goodShortage = clamp(0.35 * Math.max(0, priceRatio - 1)
       + 0.4 * Math.max(0, 1 - supplyRatio), 0, 0.5);

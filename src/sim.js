@@ -7,6 +7,11 @@
 // dividends, chartered companies, administrative resources (bureaucracy/
 // influence/authority), market access, customs unions/subject markets, debt
 // limits/default, political movements, parties/elections, tech diffusion.
+// Round 2: separate market areas (state.markets per leader; subjects and
+// customs-union members pool into the leader's market; trade routes move
+// goods between markets against transport+tariff wedges; blockade cuts
+// market access and trade) and 45 goods. state.market is the world
+// aggregate. Save version 2 (v1 saves migrate in deserialize).
 //
 // NOTE: createGame leaves state.armies = {} and state.fleets = {}. Starting
 // armies/fleets are added by military.js via initArmies(state) (called by
@@ -18,27 +23,62 @@
 import {
   GOODS, BUILDINGS, TECHS, LAW_GROUPS, INTEREST_GROUPS, UNIT_TYPES,
   NATIONS, PROVINCES, PROVINCE_BY_ID, COMPANIES, neighborsOf as dataNeighbors,
+  SHIP_CLASSES, defaultFleetComposition,
 } from './data.js';
+// Workstream 3 hooks: movements/parties/companies live in politics.js.
+import {
+  settlePoliticsMonthly, partyLawSupport, companyThroughputBonus,
+  initCompanyState, ensurePoliticsState,
+} from './politics.js';
+export {
+  respondToMovement, expandCompany, companiesOf, holdElection,
+  movementStage, STAGE_LABELS,
+} from './politics.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const finite = (v, d = 0) => (Number.isFinite(v) ? v : d);
 const SERVICE = new Set(['railway', 'port', 'university', 'barracks', 'construction_sector']);
 const RGO_BOOST = { logging_camp: ['timber'], mine: ['coal', 'iron', 'sulphur', 'oil', 'nitrate'], plantation: ['cotton', 'tea_coffee', 'opium', 'rubber'] };
 // RGO output (units/week) per resource point, calibrated vs 1836 demand.
-const RGO_YIELD = { grain: 0.007, timber: 0.010, coal: 0.010, iron: 0.006, wine: 0.0032, cotton: 0.009, sulphur: 0.010, oil: 0.010, tea_coffee: 0.0045, opium: 0.006, rubber: 0.006, nitrate: 0.008 };
+// Grain/cotton/tea yields were trimmed in round 2 because derived RGO goods
+// (meat/wool/sugar/... below) now count output that used to hide inside them.
+const RGO_YIELD = { grain: 0.0066, timber: 0.010, coal: 0.010, iron: 0.006, wine: 0.0032, cotton: 0.0082, sulphur: 0.010, oil: 0.010, tea_coffee: 0.0040, opium: 0.006, rubber: 0.006, nitrate: 0.008 };
+const GOOD_IDS = Object.keys(GOODS);
 const BUILDING_SCALE = 0.25; // throughput scale so building IO matches RGO/pop scale
 // Weekly consumption per thousand pops.
 const CONSUMPTION = {
-  grain: 0.00022, food: 0.000032, clothes: 0.00002, furniture: 0.0000018,
-  wine: 0.00002, tea_coffee: 0.000015, luxury_clothes: 0.000002,
+  grain: 0.00020, food: 0.000030, clothes: 0.000019, furniture: 0.0000018,
+  wine: 0.000018, tea_coffee: 0.000014, luxury_clothes: 0.000002,
   luxury_furniture: 0.0000018, paper: 0.0000025, glass: 0.0000025,
   timber: 0.00004, coal: 0.00003, tools: 0.000002, fabric: 0.00001,
   opium: 0.000004, rubber: 0.0000025, nitrate: 0.000003,
+  // Round-2 goods: pop-need tiers (staples meat/fish, middling sugar/
+  // liquor/tobacco, luxuries silk/spices/precious metals, late goods).
+  meat: 0.000026, fish: 0.000013, sugar: 0.000011, liquor: 0.000009,
+  tobacco: 0.0000055, wool: 0.000004, silk: 0.0000012, leather: 0.000003,
+  copper: 0.0000012, precious_metals: 0.0000007, spices: 0.0000022,
+  chemicals: 0.000001, cement: 0.0000016, dyes: 0.0000008,
+  canned_food: 0.000004, bicycles: 0.0000014, electrical_goods: 0.0000016,
+  automobiles: 0.00000035, oil: 0.0000015,
 };
+const CONSUMPTION_ENTRIES = Object.entries(CONSUMPTION);
+// Era ramp for late goods: [firstYear, fullYear, preEraFloor]. Before the
+// ramp only an artisanal trickle is demanded, so 1836 is not distorted but
+// the good is never literally dead.
+const ERA_RAMP = {
+  canned_food: [1845, 1875, 0.05], bicycles: [1865, 1892, 0.03],
+  electrical_goods: [1855, 1890, 0.02], automobiles: [1882, 1900, 0.002],
+  rubber: [1845, 1890, 0.18], oil: [1855, 1890, 0.03],
+};
+function eraFactor(gid, year) {
+  const r = ERA_RAMP[gid];
+  if (!r) return 1;
+  return r[2] + (1 - r[2]) * clamp((year - r[0]) / (r[1] - r[0]), 0, 1);
+}
 // Residual off-map supply/demand (the world is on-map now; this is smuggling,
 // minor ports and unmodelled regions only).
-const OFFMAP_SUPPLY = { tea_coffee: 0.4, cotton: 0.9, grain: 0.6, timber: 0.4, sulphur: 0.2, oil: 0.1, opium: 0.15 };
-const OFFMAP_DEMAND = { ships: 0.8, arms: 0.5, artillery: 0.2, clothes: 0.4, wine: 0.3, luxury_clothes: 0.12, tools: 0.25, rubber: 0.2, nitrate: 0.2 };
+const OFFMAP_SUPPLY = { tea_coffee: 0.4, cotton: 0.9, grain: 0.6, timber: 0.4, sulphur: 0.2, oil: 0.1, opium: 0.15, spices: 0.12, silk: 0.08, sugar: 0.25, tobacco: 0.1, precious_metals: 0.03 };
+const OFFMAP_DEMAND = { ships: 0.8, arms: 0.5, artillery: 0.2, clothes: 0.4, wine: 0.3, luxury_clothes: 0.12, tools: 0.25, rubber: 0.2, nitrate: 0.2, ammunition: 0.08, explosives: 0.05, canned_food: 0.06, electrical_goods: 0.04, automobiles: 0.02, bicycles: 0.04 };
 // Vic3 profession set. Existing saves/modules using the old ten still work:
 // new professions start small and grow through profession migration.
 const PROFESSIONS = ['farmers', 'peasants', 'laborers', 'craftsmen', 'machinists', 'clerks',
@@ -64,6 +104,143 @@ export function dateString(state) {
 
 export function provincesOf(state, nationId) {
   return Object.values(state.provinces).filter((p) => p.owner === nationId);
+}
+
+// ---------------- State layer (round 2, wave B) ----------------
+// The map is a single province layer (325 provinces) grouped into 242 named
+// states (193 of them single-province outside the dense Romania/Europe
+// core) - far from the spec north star of ~700 states / ~3,500 provinces,
+// and honestly documented as such in docs/FEATURE_PARITY.md. States are
+// mechanically real in four ways: (1) stateStats aggregates, (2) qualified
+// professions fill from a state-level pool (commuting/qualifications) in
+// settleWeek, (3) annex_state war goals take whole states (diplomacy.js),
+// (4) incorporation: distant, overseas or recently annexed provinces are
+// only partly incorporated, which cuts market access and fiscal reach and
+// adds administration cost until administration catches up (auto drift in
+// settleMonth, or the incorporateState decision API).
+const QUALIFIED_PROFS = new Set(['clerks', 'engineers', 'machinists', 'officers', 'bureaucrats', 'capitalists']);
+const MACRO_REGION = { europe: 'europe', germany: 'europe', italy: 'europe', balkans: 'europe', romania: 'europe' };
+const macroRegion = (r) => MACRO_REGION[r] || r || 'europe';
+
+export function incorporationOf(prov) {
+  return clamp(finite(prov?.incorporation, 1), 0, 1);
+}
+// Passive incorporation ceiling: distance from the capital and overseas
+// rule cap how fully a province can be administered; railways, telegraph
+// and a modern bureaucracy raise the ceiling. Colonial India never fully
+// incorporates passively - that is the point.
+export function incorporationCap(state, prov) {
+  const nation = state.nations[prov.owner];
+  if (!nation) return 0.3;
+  const capital = state.provinces[nation.capital];
+  if (capital && capital.id === prov.id) return 1;
+  const dist = capital ? Math.hypot(prov.x - capital.x, prov.y - capital.y) : 600;
+  let cap = 1.12 - dist / 1500;
+  if (macroRegion(prov.region) !== macroRegion(nation.region)) cap -= 0.25;
+  if (prov.buildings?.railway) cap += 0.12;
+  if ((nation.techs || []).includes('telegraph')) cap += 0.08;
+  if ((nation.techs || []).includes('bureaucracy')) cap += 0.06;
+  return clamp(cap, 0.45, 1);
+}
+function initialIncorporation(provDef, nationDef) {
+  if (provDef.owner1836 === 'UNC') return 0.2;
+  const capital = PROVINCE_BY_ID[nationDef.capital];
+  if (!capital || capital.id === provDef.id) return 1;
+  const dist = Math.hypot(provDef.x - capital.x, provDef.y - capital.y);
+  let v = 1.12 - dist / 1500;
+  if (macroRegion(provDef.region) !== macroRegion(nationDef.region)) v -= 0.25;
+  return clamp(v, 0.35, 1);
+}
+
+export function stateProvinces(state, stateName, ownerId = null) {
+  return Object.values(state.provinces)
+    .filter((p) => p.state === stateName && (!ownerId || p.owner === ownerId));
+}
+// Aggregates for one named state. Without ownerId the whole state is
+// aggregated even when split between owners (Serbia/Armenia in 1836);
+// `owners` breaks the split down. gdp is annualized value added from the
+// last settleWeek (0 before the first week settles).
+export function stateStats(state, stateName, ownerId = null) {
+  const provs = stateProvinces(state, stateName, ownerId);
+  if (!provs.length) return null;
+  const pop = provs.reduce((a, p) => a + p.pop, 0);
+  const wavg = (f) => (pop > 0 ? provs.reduce((a, p) => a + f(p) * p.pop, 0) / pop : 0);
+  let industry = 0, buildingLevels = 0, empWeighted = 0;
+  const professions = {};
+  for (const p of provs) {
+    for (const [bid, b] of Object.entries(p.buildings || {})) {
+      industry += b.level * (SERVICE.has(bid) ? 0.7 : 1.4) * (0.4 + 0.6 * b.employment);
+      buildingLevels += b.level;
+      empWeighted += b.level * b.employment;
+    }
+    for (const prof of PROFESSIONS) professions[prof] = (professions[prof] || 0) + (p.professions[prof] || 0);
+  }
+  const owners = {};
+  for (const p of provs) owners[p.owner] = (owners[p.owner] || 0) + 1;
+  return {
+    name: stateName, owner: ownerId, owners,
+    provinces: provs.map((p) => p.id), provinceCount: provs.length,
+    pop, gdp: provs.reduce((a, p) => a + finite(p._valueAdded) * 52, 0),
+    industry, buildingLevels,
+    employment: buildingLevels > 0 ? empWeighted / buildingLevels : 0,
+    sol: wavg((p) => p.sol), radicals: wavg((p) => p.radicals),
+    loyalists: wavg((p) => p.loyalists), literacy: wavg((p) => p.literacy),
+    marketAccess: wavg((p) => finite(p.marketAccess, 0.7)),
+    incorporation: wavg((p) => incorporationOf(p)),
+    incorporationMin: Math.min(...provs.map((p) => incorporationOf(p))),
+    professions,
+  };
+}
+// Every state a nation holds (its slice of split states), largest first.
+export function statesOf(state, nationId) {
+  const names = [...new Set(provincesOf(state, nationId).map((p) => p.state))];
+  return names.map((name) => stateStats(state, name, nationId))
+    .filter(Boolean).sort((a, b) => b.pop - a.pop);
+}
+// Decision: fund an incorporation drive in one state (surveyors, courts,
+// tax rolls, a governor who actually governs). Raises incorporation
+// toward/above the passive cap at a treasury cost; centralization
+// friction nudges radicals up. AI nations rely on passive drift.
+export function incorporateState(state, nationId, stateName) {
+  const nation = state.nations[nationId];
+  const provs = stateProvinces(state, stateName, nationId);
+  if (!nation?.alive || !provs.length) return { ok: false, msg: 'No such state under your rule.' };
+  const stats = stateStats(state, stateName, nationId);
+  if (stats.incorporation >= 0.98) return { ok: false, msg: `${stateName} is already fully incorporated.` };
+  const cost = Math.round(40 + stats.pop / 25);
+  if (nation.treasury < cost) return { ok: false, msg: `Incorporating ${stateName} needs £${cost}k; treasury holds £${Math.round(nation.treasury)}k.` };
+  nation.treasury -= cost;
+  for (const p of provs) {
+    const ceiling = clamp(incorporationCap(state, p) + 0.15, 0, 1);
+    p.incorporation = clamp(Math.max(incorporationOf(p), Math.min(ceiling, incorporationOf(p) + 0.3)), 0, 1);
+    p.radicals = clamp(p.radicals + 1.5, 0, 90);
+  }
+  const after = stateStats(state, stateName, nationId);
+  if (state.player === nationId) addNotification(state, `${stateName} incorporation drive funded (£${cost}k): now ${Math.round(after.incorporation * 100)}% incorporated.`, 'admin');
+  return { ok: true, msg: `${stateName} incorporation raised to ${Math.round(after.incorporation * 100)}%.`, cost, incorporation: after.incorporation };
+}
+// Monthly: annexation/colonization resets incorporation (detected via
+// owner change, so every transfer path - war goals, events, colonization -
+// is covered without hooks in those modules), then administration drifts
+// toward the passive cap. Bureaucracy effect speeds the drift.
+function settleIncorporation(state) {
+  const bureauByNation = {};
+  for (const prov of Object.values(state.provinces)) {
+    if (prov._ownerSeen == null) prov._ownerSeen = prov.owner;
+    else if (prov._ownerSeen !== prov.owner) {
+      prov._ownerSeen = prov.owner;
+      prov.incorporation = Math.min(incorporationOf(prov), 0.35);
+    }
+    const nation = state.nations[prov.owner];
+    if (!nation?.alive || prov.owner === 'UNC') continue;
+    const cap = incorporationCap(state, prov);
+    const cur = incorporationOf(prov);
+    if (cur >= cap) continue;
+    if (bureauByNation[nation.id] === undefined) {
+      bureauByNation[nation.id] = clamp(0.7 + effectOf(state, nation, 'bureaucracy'), 0.4, 1.8);
+    }
+    prov.incorporation = clamp(cur + 0.006 * bureauByNation[nation.id] * (0.5 + (nation.govSpending || 0.5)), 0, cap);
+  }
 }
 
 // Sum of an effect key from laws + techs + active modifiers.
@@ -145,10 +322,11 @@ function makeNation(state, id, def) {
     mobilized: false, modifiers: [], objectivesDone: [], decisionsTaken: [],
     alive: true, suzerain: def.suzerain || null,
     playable: def.playable !== false, region: def.region || 'europe',
-    companies: [], movements: [], parties: [], customsUnion: def.suzerain || null,
+    companies: [], companyState: {}, movements: [], parties: [], government: null, governmentParty: null, legitimacy: 60, customsUnion: def.suzerain || null,
     admin: { bureaucracy: 0, influence: 0, authority: 0 },
     dividends: 0, debtLimit: 900, lastElectionDay: -1460,
     gdp: 0, weeklyBalance: 0, literacy: 20, radicals: 5, loyalists: 10, solAvg: 14,
+    marketId: null, // leader id of this nation's market area (ensureMarkets)
     productivity: 1, bankrupt: false, _bankruptCooldown: 0,
   };
 }
@@ -156,9 +334,9 @@ function makeNation(state, id, def) {
 export function createGame(playerId, seed = 1836) {
   const player = (playerId && NATIONS[playerId] && !NATIONS[playerId].formable && NATIONS[playerId].playable !== false) ? playerId : null;
   const state = {
-    version: 1, seed, rngState: (seed >>> 0) || 1836, day: 0, week: 0,
+    version: 2, seed, rngState: (seed >>> 0) || 1836, day: 0, week: 0,
     date: { y: 1836, m: 1, d: 1 }, player,
-    nations: {}, provinces: {}, market: {},
+    nations: {}, provinces: {}, market: {}, markets: {},
     armies: {}, fleets: {}, wars: [], battles: {},
     relations: {}, eventLog: [], firedEvents: [], pendingEvent: null,
     notifications: [], nextId: 1, gameOver: false,
@@ -197,6 +375,11 @@ export function createGame(playerId, seed = 1836) {
       resources: { ...def.resources }, buildings, occupation: 0,
       history: def.history || null, romanianRegion: !!def.romanianRegion,
       islandGroup: def.islandGroup || null, modifiers: [], marketAccess: 0.7,
+      // State layer: how fully the owner's administration actually runs
+      // here (see incorporationCap/settleIncorporation). _ownerSeen lets
+      // settleMonth detect annexation/colonization transfers.
+      incorporation: initialIncorporation(def, nationDef), _ownerSeen: def.owner1836,
+      _valueAdded: 0,
       // Soft carrying capacity: huge Asian provinces must not shrink toward a
       // European-sized cap. Capacity grows slowly with development (settleMonth).
       capacity: Math.max(850 + Object.values(def.resources || {}).reduce((x, y) => x + y, 0) * 11
@@ -210,6 +393,7 @@ export function createGame(playerId, seed = 1836) {
   for (const [gid, g] of Object.entries(GOODS)) {
     state.market[gid] = { price: g.basePrice, supply: 0, demand: 0, basePrice: g.basePrice };
   }
+  ensureMarkets(state);
   // Suzerainty relations + a few starting trade routes.
   for (const n of Object.values(state.nations)) {
     if (n.suzerain && state.nations[n.suzerain]) {
@@ -231,6 +415,9 @@ export function createGame(playerId, seed = 1836) {
     ['USA', 'tea_coffee', 'BRA', true, 1], ['ARG', 'grain', 'GBR', false, 1],
     ['NLD', 'tea_coffee', 'GBR', false, 2], ['JPN', 'tea_coffee', 'USA', false, 1],
     ['CAN', 'timber', 'GBR', false, 2], ['SPA', 'tea_coffee', 'USA', false, 1],
+    ['GBR', 'sugar', 'BRA', true, 1], ['FRA', 'silk', 'QIN', true, 1],
+    ['GBR', 'wool', 'ARG', true, 1], ['USA', 'tobacco', 'GBR', false, 1],
+    ['GBR', 'spices', 'IND', true, 1], ['FRA', 'copper', 'SPA', true, 1],
   ];
   for (const [nation, good, partner, importing, level] of seedRoutes) {
     if (state.nations[nation]) state.nations[nation].tradeRoutes.push({ good, partner, level, importing });
@@ -245,6 +432,16 @@ export function createGame(playerId, seed = 1836) {
 
 function refreshNationCache(state, nation, provs = provincesOf(state, nation.id)) {
   const pop = provs.reduce((a, p) => a + p.pop, 0);
+  if (pop > 0 && !(nation.gdp > 0)) {
+    // Prime GDP so day one does not read £0k (createGame / formNation):
+    // calibrated against first settleWeek value-added (pop, built stock
+    // per head, tech depth); settleWeek overwrites it within a week.
+    const levels = provs.reduce((a, p) =>
+      a + Object.values(p.buildings || {}).reduce((x, b) => x + (b.level || 0), 0), 0);
+    nation.gdp = Math.round(pop * (0.34 + Math.min(0.55, levels / pop * 85)
+      + Math.min(0.3, (nation.techs?.length || 0) * 0.014)));
+    nation.debtLimit = Math.max(900, nation.gdp * 0.6);
+  }
   if (pop > 0) {
     nation.literacy = provs.reduce((a, p) => a + p.literacy * p.pop, 0) / pop;
     nation.solAvg = provs.reduce((a, p) => a + p.sol * p.pop, 0) / pop;
@@ -258,21 +455,189 @@ function pmOf(buildingId, pmId) {
   const b = BUILDINGS[buildingId];
   return b.pms.find((p) => p.id === pmId) || b.pms[0];
 }
+// Static PM entry lists, cached once (settleWeek iterates them per building).
+const PM_CACHE = new Map();
+function pmEntries(pm) {
+  let e = PM_CACHE.get(pm);
+  if (!e) {
+    e = {
+      inputs: Object.entries(pm.inputs), outputs: Object.entries(pm.outputs),
+      jobs: Object.entries(pm.jobs),
+      jobsTotal: Object.values(pm.jobs).reduce((x, y) => x + y, 0),
+    };
+    PM_CACHE.set(pm, e);
+  }
+  return e;
+}
+const RGO_BOOST_BY_GOOD = {};
+for (const [bid, goods] of Object.entries(RGO_BOOST)) {
+  for (const gid of goods) (RGO_BOOST_BY_GOOD[gid] ||= []).push(bid);
+}
+
+
+// ---------------- Market areas ----------------
+// Round 2: the single global market is replaced by per-market prices.
+// state.markets[leaderId] = { leader, members:[nationId], goods:{gid:
+// {price,supply,demand,basePrice,imports,exports}} }. A nation's market
+// leader is found by following, in order: suzerain/overlord (subjects join
+// the overlord's market), a subject pact (protectorate/dominion/puppet/
+// colony in state.pacts), customsUnion (customs-union members pool into
+// the leader's market), then a customs_union pact (initiator leads).
+// state.market[gid] is kept as the world aggregate (supply/demand sums and
+// a trade-weighted average price) so military/diplomacy/AI/UI code that
+// reads the world price keeps working unchanged.
+const SUBJECT_PACT_TYPES = new Set(['protectorate', 'dominion', 'puppet', 'colony']);
+function marketLinkOf(state, nation) {
+  const aliveId = (id) => id && id !== nation.id && state.nations[id]?.alive ? id : null;
+  let link = aliveId(nation.suzerain) || aliveId(nation.overlord);
+  if (link) return link;
+  for (const pact of state.pacts || []) {
+    if (SUBJECT_PACT_TYPES.has(pact.type) && pact.b === nation.id) {
+      link = aliveId(pact.a); if (link) return link;
+    }
+  }
+  link = aliveId(nation.customsUnion);
+  if (link) return link;
+  for (const pact of state.pacts || []) {
+    if (pact.type === 'customs_union' && pact.b === nation.id) {
+      link = aliveId(pact.a); if (link) return link;
+    }
+  }
+  return null;
+}
+export function marketLeaderOf(state, nationId) {
+  let cur = nationId;
+  const seen = new Set();
+  while (cur && state.nations[cur]?.alive && !seen.has(cur)) {
+    seen.add(cur);
+    const next = marketLinkOf(state, state.nations[cur]);
+    if (!next) return cur;
+    cur = next;
+  }
+  return state.nations[nationId]?.alive ? nationId : null;
+}
+export function marketOf(state, nationId) {
+  const leader = marketLeaderOf(state, nationId);
+  return leader ? (state.markets?.[leader] || null) : null;
+}
+export function marketMembers(state, leaderId) {
+  return state.markets?.[leaderId]?.members ? [...state.markets[leaderId].members] : [];
+}
+export function marketPrice(state, nationId, gid) {
+  const m = marketOf(state, nationId)?.goods?.[gid];
+  if (m && Number.isFinite(m.price)) return m.price;
+  return state.market?.[gid]?.price ?? GOODS[gid]?.basePrice ?? 0;
+}
+// Rebuild market membership from current suzerainty/customs state, keeping
+// existing prices per leader. A newly-formed market (independence, leaving
+// a union) inherits the prices of the market its members just left, so
+// prices do not snap back to base. Cheap: ~69 nations, called weekly and
+// after formNation/customs changes.
+export function ensureMarkets(state) {
+  state.markets = state.markets || {};
+  state.market = state.market || {};
+  // Fast path: membership unchanged since last rebuild (the common weekly
+  // case) - avoid reallocating 54 markets x 45 goods every tick.
+  if (Object.keys(state.markets).length && state.market[GOOD_IDS[0]]) {
+    let unchanged = true;
+    for (const nation of Object.values(state.nations)) {
+      if (!nation.alive) continue;
+      if (nation.marketId !== marketLeaderOf(state, nation.id)
+        || !state.markets[nation.marketId]?.goods?.[GOOD_IDS[GOOD_IDS.length - 1]]
+        // A newly formed nation can carry a preset marketId without being
+        // in the market's member list; settleWeek then crashes on it.
+        || !state.markets[nation.marketId].members?.includes(nation.id)) {
+        unchanged = false; break;
+      }
+    }
+    if (unchanged) return state.markets;
+  }
+  for (const gid of GOOD_IDS) {
+    if (!state.market[gid]) state.market[gid] = { price: GOODS[gid].basePrice, supply: 0, demand: 0, basePrice: GOODS[gid].basePrice };
+  }
+  const membersByLeader = {};
+  for (const nation of Object.values(state.nations)) {
+    if (!nation.alive) { nation.marketId = null; continue; }
+    const leader = marketLeaderOf(state, nation.id) || nation.id;
+    (membersByLeader[leader] ||= []).push(nation.id);
+  }
+  const next = {};
+  for (const [leader, members] of Object.entries(membersByLeader)) {
+    let market = state.markets[leader];
+    if (!market) {
+      // Seed from a member's previous market if there was one.
+      const donorId = members.map((id) => state.nations[id].marketId)
+        .find((id) => id && state.markets[id]);
+      const donor = donorId ? state.markets[donorId] : null;
+      market = { leader, members: [], goods: {} };
+      for (const gid of GOOD_IDS) {
+        const seedPrice = donor?.goods?.[gid]?.price ?? state.market[gid].price ?? GOODS[gid].basePrice;
+        market.goods[gid] = { price: clamp(finite(seedPrice, GOODS[gid].basePrice), GOODS[gid].basePrice * 0.25, GOODS[gid].basePrice * 4),
+          supply: 0, demand: 0, basePrice: GOODS[gid].basePrice, imports: 0, exports: 0 };
+      }
+    }
+    market.leader = leader;
+    market.members = members;
+    for (const gid of GOOD_IDS) {
+      if (!market.goods[gid]) market.goods[gid] = { price: state.market[gid].price ?? GOODS[gid].basePrice,
+        supply: 0, demand: 0, basePrice: GOODS[gid].basePrice, imports: 0, exports: 0 };
+    }
+    next[leader] = market;
+    for (const id of members) state.nations[id].marketId = leader;
+  }
+  state.markets = next;
+  return state.markets;
+}
+// Freight/insurance wedge between two markets, as a fraction of price:
+// capital distance, discounted once a canal reroutes world trade.
+export function transportRate(state, aId, bId) {
+  if (!aId || !bId || aId === bId || bId === 'WORLD') return 0.04;
+  const ca = state.provinces[state.nations[aId]?.capital];
+  const cb = state.provinces[state.nations[bId]?.capital];
+  if (!ca || !cb) return 0.12;
+  let rate = clamp(Math.hypot(ca.x - cb.x, ca.y - cb.y) / 6500, 0.02, 0.32);
+  const ra = state.nations[aId]?.region, rb = state.nations[bId]?.region;
+  if (ra !== rb && (state.suezOpen || state.panamaOpen)) rate *= 0.78;
+  return rate;
+}
+function atWarPair(state, a, b) {
+  return (state.wars || []).some((w) =>
+    (w.attackers.includes(a) && w.defenders.includes(b))
+    || (w.attackers.includes(b) && w.defenders.includes(a)));
+}
 
 // ---------------- Weekly settlement: market, production, budget ----------------
 export function settleWeek(state) {
   state.week = (state.week || 0) + 1;
-  const supply = {}, demand = {};
-  for (const gid of Object.keys(GOODS)) {
-    supply[gid] = OFFMAP_SUPPLY[gid] || 0;
-    demand[gid] = OFFMAP_DEMAND[gid] || 0;
+  ensureMarkets(state);
+  const year = state.date?.y ?? 1836;
+  const consumptionWeekly = CONSUMPTION_ENTRIES.map(([gid, coeff]) => {
+    const staple = gid === 'grain' || gid === 'timber' || gid === 'coal'
+      || gid === 'meat' || gid === 'fish' || gid === 'food';
+    const luxury = gid.startsWith('luxury') || gid === 'tea_coffee' || gid === 'opium'
+      || gid === 'silk' || gid === 'spices' || gid === 'precious_metals'
+      || gid === 'tobacco' || gid === 'automobiles';
+    return [gid, coeff * eraFactor(gid, year), staple ? 0 : luxury ? 2 : 1];
+  });
+  // Per-market weekly supply/demand. Prices used for valuation during the
+  // week are last week's settled local prices (priceOf below).
+  const mSupply = {}, mDemand = {}, marketByNation = {};
+  const marketEntries = Object.entries(state.markets);
+  for (const [leader, market] of marketEntries) {
+    mSupply[leader] = {}; mDemand[leader] = {};
+    for (const gid of GOOD_IDS) {
+      mSupply[leader][gid] = 0; mDemand[leader][gid] = 0;
+      market.goods[gid].imports = 0; market.goods[gid].exports = 0;
+    }
+    for (const id of market.members) marketByNation[id] = market;
   }
   // Per-nation weekly accounts.
   const acct = {};
   for (const n of Object.values(state.nations)) {
     acct[n.id] = { incomeBase: 0, rgoTaxable: 0, wageBill: 0, profit: 0, govService: 0, tradeNet: 0, tariff: 0, va: 0, constructionGoods: 0 };
   }
-  const price = (gid) => state.market[gid].price;
+  const priceOf = (nationId, gid) => marketByNation[nationId]?.goods[gid]?.price
+    ?? state.market[gid]?.price ?? GOODS[gid].basePrice;
   const EFF = {}; for (const n of Object.values(state.nations)) EFF[n.id] = allEffects(state, n);
   const owners = ownerMap(state);
   const upkeepBy = {};
@@ -296,7 +661,31 @@ export function settleWeek(state) {
       + (brigadesBy[id] || 0) * 0.12; // officer corps / pensions per brigade
   }
   for (const fleet of Object.values(state.fleets || {})) {
-    upkeepBy[fleet.nation] = (upkeepBy[fleet.nation] || 0) + 0.22 * (fleet.ships || 1);
+    upkeepBy[fleet.nation] = (upkeepBy[fleet.nation] || 0) + (fleet.classes ? Object.entries(fleet.classes).reduce((sum, [cid, n]) => sum + n * (SHIP_CLASSES[cid]?.upkeep ?? 0.22), 0) : 0.22 * (fleet.ships || 1)); // class upkeep (WS3)
+  }
+
+  // State-level qualification pools: qualified professions (clerks,
+  // engineers, machinists, officers, bureaucrats, capitalists) are hired
+  // from the whole state, not just the province - a mill town next to a
+  // literate capital fills its clerk posts; an isolated one does not.
+  const jobDemandByProv = new Map();
+  const statePools = new Map();
+  for (const prov of Object.values(state.provinces)) {
+    const jobDemand = {};
+    for (const [bid, b] of Object.entries(prov.buildings)) {
+      const pm = pmOf(bid, b.pm);
+      for (const [prof, jobs] of pmEntries(pm).jobs) jobDemand[prof] = (jobDemand[prof] || 0) + jobs * b.level;
+    }
+    jobDemandByProv.set(prov.id, jobDemand);
+    const key = `${prov.owner}|${prov.state}`;
+    let pool = statePools.get(key);
+    if (!pool) { pool = { profs: {}, demand: {}, pop: 0, litWeighted: 0 }; statePools.set(key, pool); }
+    pool.pop += prov.pop;
+    pool.litWeighted += prov.literacy * prov.pop;
+    for (const prof of QUALIFIED_PROFS) {
+      pool.profs[prof] = (pool.profs[prof] || 0) + (prov.professions[prof] || 0);
+      pool.demand[prof] = (pool.demand[prof] || 0) + (jobDemand[prof] || 0);
+    }
   }
 
   for (const prov of Object.values(state.provinces)) {
@@ -318,18 +707,40 @@ export function settleWeek(state) {
       + (prov.buildings.railway ? 0.16 * prov.buildings.railway.level * prov.buildings.railway.employment : 0)
       + (prov.buildings.port ? 0.1 * prov.buildings.port.level * prov.buildings.port.employment : 0)
       + (prov.buildings.construction_sector ? 0.05 : 0), 0.3, 1);
+    // Blockade (military.js sets prov.blockaded daily): the port is closed,
+    // so the province reaches its market only overland at a steep discount.
+    if (prov.blockaded) prov.marketAccess *= 1 - 0.64 * clamp(prov.blockadeStrength ?? 1, 0, 1); // WS3: by fleet composition
+    // Incorporation: a province the administration barely reaches trades
+    // at a discount however good its harbour is.
+    const incorp = incorporationOf(prov);
+    prov.marketAccess *= 0.55 + 0.45 * incorp;
     infra *= 0.72 + 0.28 * prov.marketAccess;
+    // Market access scales how much of a province's output/demand actually
+    // reaches its market area (the rest is subsistence/local barter).
+    const leader = nation.marketId;
+    const supplyW = 0.45 + 0.55 * prov.marketAccess;
+    const demandW = 0.82 + 0.18 * prov.marketAccess;
+    const localGoods = marketByNation[nation.id].goods;
+    const price = (gid) => localGoods[gid].price;
     const occupied = prov.controller !== prov.owner ? 0.35 : 1;
 
-    // Employment fill ratios per profession.
-    const jobDemand = {};
-    for (const [bid, b] of Object.entries(prov.buildings)) {
-      const pm = pmOf(bid, b.pm);
-      for (const [prof, jobs] of Object.entries(pm.jobs)) jobDemand[prof] = (jobDemand[prof] || 0) + jobs * b.level;
-    }
+    // Employment fill ratios per profession. Qualified professions draw
+    // on the state pool (see statePools above): fill blends local supply
+    // with the state-wide ratio, scaled by state literacy as the
+    // qualification check.
+    const jobDemand = jobDemandByProv.get(prov.id) || {};
+    const pool = statePools.get(`${prov.owner}|${prov.state}`);
+    const stateLiteracy = pool && pool.pop > 0 ? pool.litWeighted / pool.pop : prov.literacy;
+    const qualFactor = clamp(0.82 + stateLiteracy / 220, 0.82, 1.12);
     const fill = {};
     for (const prof of PROFESSIONS) {
-      fill[prof] = jobDemand[prof] ? clamp((prov.professions[prof] || 0) / jobDemand[prof], 0, 1) : 1;
+      const local = jobDemand[prof] ? clamp((prov.professions[prof] || 0) / jobDemand[prof], 0, 1) : 1;
+      if (QUALIFIED_PROFS.has(prof) && pool && pool.demand[prof] > 0) {
+        const stateFill = clamp(pool.profs[prof] / pool.demand[prof], 0, 1);
+        fill[prof] = clamp((0.45 * local + 0.55 * stateFill) * qualFactor, 0, 1);
+      } else {
+        fill[prof] = local;
+      }
     }
 
     // --- RGO production ---
@@ -341,30 +752,70 @@ export function settleWeek(state) {
     const totalRes = Object.values(prov.resources).reduce((x, y) => x + y, 0);
     const laborFactor = totalRes > 0 ? clamp(rgoLabor / (totalRes * 7), 0.15, 1) : 0;
     let rgoValue = 0;
+    const rgoOut = {};
     for (const [gid, amount] of Object.entries(prov.resources)) {
       if (gid === 'oil' && !nation.techs.includes('oil_drilling')) continue; // seeps only, pre-drilling
       let boost = 1;
-      for (const [bid, goods] of Object.entries(RGO_BOOST)) {
-        if (goods.includes(gid) && prov.buildings[bid]) boost += 0.35 * prov.buildings[bid].level * prov.buildings[bid].employment;
+      for (const bid of RGO_BOOST_BY_GOOD[gid] || []) {
+        if (prov.buildings[bid]) boost += 0.35 * prov.buildings[bid].level * prov.buildings[bid].employment;
       }
       const eff = ['grain', 'wine', 'cotton', 'tea_coffee', 'opium', 'rubber'].includes(gid) ? agriEff : miningEff;
       const out = amount * (RGO_YIELD[gid] || 0.005) * laborFactor * boost * eff * prod * infra * occupied * slaveBonus;
-      supply[gid] += out;
+      rgoOut[gid] = out;
+      mSupply[leader][gid] += out * supplyW;
       rgoValue += out * price(gid);
+    }
+    // Derived RGO goods: province resource data only carries the original
+    // 12 resource types, so the round-2 raw goods are produced as joint
+    // output of the same land/mines/coast (livestock & wool off farmland,
+    // sugar/tobacco/silk/spices off the plantation belt, copper & precious
+    // metals off mining districts, fish off the coast). This keeps every
+    // good supplied without rewriting 325 province definitions.
+    {
+      const g = rgoOut.grain || 0, c = rgoOut.cotton || 0, t = rgoOut.tea_coffee || 0;
+      const iron = rgoOut.iron || 0, sulphur = rgoOut.sulphur || 0;
+      const asiaAfrica = prov.region === 'asia' || prov.region === 'africa';
+      const derived = {
+        meat: g * 0.09,
+        wool: g * (prov.terrain === 'hills' || prov.terrain === 'steppe' ? 0.05 : 0.032),
+        leather: g * 0.012,
+        liquor: g * 0.008 + (rgoOut.wine || 0) * 0.05,
+        sugar: t * 0.22 + c * 0.05,
+        tobacco: c * 0.045 + t * 0.03,
+        silk: asiaAfrica ? t * 0.05 + c * 0.02 : t * 0.008,
+        spices: asiaAfrica ? t * 0.07 : t * 0.01,
+        dyes: c * 0.012 + t * 0.01,
+        copper: iron * 0.2,
+        precious_metals: iron * 0.035 + (rgoOut.nitrate || 0) * 0.08 + sulphur * 0.02,
+        explosives: sulphur * 0.12,
+        chemicals: sulphur * 0.18,
+        fish: prov.coastal
+          ? clamp(prov.pop / 9000, 0.008, 0.085) * (0.55 + 0.45 * prov.marketAccess)
+            * prod * occupied * clamp(rgoLabor / Math.max(1, prov.pop * 0.4), 0.2, 1)
+          : 0,
+      };
+      for (const [gid, out] of Object.entries(derived)) {
+        if (out <= 0) continue;
+        mSupply[leader][gid] += out * supplyW;
+        rgoValue += out * price(gid);
+      }
     }
     prov._rgoIncomePerFarmer = rgoLabor > 0 ? rgoValue / rgoLabor : 0;
     a.va += rgoValue;
     const taxableShare = nation.laws.labor === 'serfdom' ? 0.4 : nation.laws.labor === 'tenant_farming' ? 0.55 : 0.8;
-    a.rgoTaxable += rgoValue * taxableShare;
+    // Fiscal reach follows incorporation: unincorporated provinces pay
+    // tribute and fees, not assessed taxes.
+    a.rgoTaxable += rgoValue * taxableShare * (0.55 + 0.45 * incorp);
     a.incomeBase += rgoValue * 0.35; // non-taxable portion still counts a little via fees/dues
 
     // --- Buildings ---
-    let wageIncome = 0, employedJobs = 0;
+    let wageIncome = 0, employedJobs = 0, buildingVa = 0;
     for (const [bid, b] of Object.entries(prov.buildings)) {
       const pm = pmOf(bid, b.pm);
-      const jobsTotal = Object.values(pm.jobs).reduce((x, y) => x + y, 0) * b.level;
+      const pme = pmEntries(pm);
+      const jobsTotal = pme.jobsTotal * b.level;
       const empTarget = jobsTotal > 0
-        ? Object.entries(pm.jobs).reduce((s, [prof, j]) => s + fill[prof] * j, 0) / (jobsTotal / b.level)
+        ? pme.jobs.reduce((s, [prof, j]) => s + fill[prof] * j, 0) / (jobsTotal / b.level)
         : 1;
       // Profitability feedback: loss-makers shed labour, profitable ones hire.
       const profitSignal = b.profit > 0.2 ? 1 : b.profit < -0.5 ? 0.55 : 0.85;
@@ -374,19 +825,15 @@ export function settleWeek(state) {
       const scale = BUILDING_SCALE * b.level * b.employment * prod * infra * occupied
         / (1 + Math.max(0, b.level - 1) * 0.09);
       let inputCost = 0, outputValue = 0;
-      for (const [gid, qty] of Object.entries(pm.inputs)) {
-        demand[gid] += qty * scale;
+      for (const [gid, qty] of pme.inputs) {
+        mDemand[leader][gid] += qty * scale * demandW;
         inputCost += qty * scale * price(gid);
       }
       if (!SERVICE.has(bid) && !RGO_BOOST[bid]) {
-        let companyBonus = 1;
-        for (const cid of nation.companies || []) {
-          const comp = COMPANIES[cid];
-          if (comp && comp.buildings.includes(bid)) companyBonus += comp.bonus;
-        }
-        for (const [gid, qty] of Object.entries(pm.outputs)) {
+        const companyBonus = 1 + companyThroughputBonus(state, nation, bid); // WS3 prosperity/level
+        for (const [gid, qty] of pme.outputs) {
           const out = qty * scale * industryEff * companyBonus;
-          supply[gid] += out;
+          mSupply[leader][gid] += out * supplyW;
           outputValue += out * price(gid);
         }
       }
@@ -395,9 +842,9 @@ export function settleWeek(state) {
       if (RGO_BOOST[bid]) revenue = rgoValue * 0.12 * b.level * b.employment; // share of boosted RGO
       if (bid === 'plantation') {
         // Plantations also ship their PM output directly (cotton/sugar/opium).
-        for (const [gid, qty] of Object.entries(pm.outputs)) {
+        for (const [gid, qty] of pme.outputs) {
           const out = qty * scale * agriEff * slaveBonus;
-          supply[gid] += out;
+          mSupply[leader][gid] += out * supplyW;
           revenue += out * price(gid);
         }
       }
@@ -410,43 +857,113 @@ export function settleWeek(state) {
       a.profit += Math.max(0, va - wages);
       a.incomeBase += wages + Math.max(0, va - wages) * 0.8;
       a.va += Math.max(0, va);
+      buildingVa += Math.max(0, va);
       if (bid === 'university' || bid === 'barracks') a.govService += wages + inputCost;
       if (bid === 'construction_sector') a.govService += (wages + inputCost) * 0.5;
     }
     prov._wagePerWorker = employedJobs > 0 ? wageIncome / employedJobs : 0;
     prov._employedJobs = employedJobs;
+    prov._valueAdded = rgoValue + buildingVa; // weekly; stateStats annualizes
 
     // --- Pop consumption demand ---
     const solFactor = clamp(prov.sol / 15, 0.5, 1.8);
     // Manufactured-goods demand scales with development: a Qing peasant
     // province does not buy paper, glass and tools like a Lancashire town.
     const devFactor = clamp(0.3 + prov.literacy / 55, 0.35, 1.25);
-    for (const [gid, coeff] of Object.entries(CONSUMPTION)) {
-      const staple = gid === 'grain' || gid === 'timber' || gid === 'coal';
-      const factor = staple ? solFactor * Math.sqrt(devFactor)
-        : gid.startsWith('luxury') || gid === 'tea_coffee' || gid === 'opium'
-          ? solFactor * solFactor * devFactor
-          : solFactor * devFactor;
-      demand[gid] += prov.pop * coeff * factor;
+    const stapleF = solFactor * Math.sqrt(devFactor);
+    const midF = solFactor * devFactor;
+    const luxuryF = solFactor * solFactor * devFactor;
+    for (const [gid, coeff, tier] of consumptionWeekly) {
+      mDemand[leader][gid] += prov.pop * coeff
+        * (tier === 0 ? stapleF : tier === 2 ? luxuryF : midF) * demandW;
     }
   }
 
-  // --- Trade routes ---
+  // --- Trade routes: goods physically move between market areas ---
+  // Importing adds supply at home and demand in the partner's market (and
+  // vice versa for exports), so routes pull prices together. The flow is
+  // scaled by the arbitrage margin after transport + tariff, throttled by
+  // blockade of either side's ports, and nearly stopped by war (smuggling
+  // only). Routes inside one market area are internal trade: no price
+  // effect, no tariff. WORLD routes trade with the off-map residual.
+  const blockadeFactor = {};
+  for (const nation of Object.values(state.nations)) {
+    const provs = owners[nation.id] || [];
+    const coastal = provs.filter((q) => q.coastal || q.port);
+    const blocked = coastal.filter((q) => q.blockaded).length;
+    blockadeFactor[nation.id] = coastal.length
+      ? 1 - 0.78 * (blocked / coastal.length) : 1;
+    nation._blockadeFactor = blockadeFactor[nation.id];
+  }
+  const routeFlows = []; // for the convergence pull after prices settle
   for (const nation of Object.values(state.nations)) {
     if (!nation.alive) continue;
     const a = acct[nation.id];
+    const ownLeader = nation.marketId;
     for (const route of nation.tradeRoutes) {
       if (!GOODS[route.good]) continue;
-      const qty = 0.35 * clamp(route.level, 0.2, 5);
-      const value = qty * price(route.good);
+      const partner = route.partner !== 'WORLD' ? state.nations[route.partner] : null;
+      if (route.partner !== 'WORLD' && !partner?.alive) continue;
+      const partnerLeader = partner ? partner.marketId : null;
+      const localPrice = priceOf(nation.id, route.good);
+      const partnerPrice = partner ? priceOf(partner.id, route.good) : state.market[route.good].price;
+      const transport = transportRate(state, nation.id, route.partner);
+      const tariff = route.importing ? nation.tariffRate
+        : (partner ? partner.tariffRate : nation.tariffRate * 0.4);
+      // Landed cost of the good in the destination market vs its price there.
+      const margin = route.importing
+        ? (localPrice - partnerPrice * (1 + transport + tariff)) / Math.max(1, localPrice)
+        : (partnerPrice - localPrice * (1 + transport + tariff)) / Math.max(1, partnerPrice);
+      let flowScale = clamp(0.55 + margin * 1.7, 0.12, 1.7);
+      flowScale *= blockadeFactor[nation.id];
+      if (partner) flowScale *= 0.35 + 0.65 * blockadeFactor[partner.id];
+      if (partner && atWarPair(state, nation.id, partner.id)) flowScale *= 0.05;
+      const qty = 0.5 * clamp(route.level, 0.2, 5) * flowScale;
+      route._qty = qty; route._margin = margin; route._transport = transport;
+      if (partnerLeader && partnerLeader === ownLeader) {
+        a.tradeNet += qty * localPrice * 0.02; // internal merchants' margin
+        continue;
+      }
+      const value = qty * (route.importing ? partnerPrice : localPrice);
+      const marginBonus = qty * Math.max(0, margin) * (route.importing ? localPrice : partnerPrice) * 0.35;
       if (route.importing) {
-        supply[route.good] += qty;
-        a.tradeNet -= value * 0.18; // freight/insurance share borne by state-backed merchants
+        mSupply[ownLeader][route.good] += qty;
+        if (partnerLeader) mDemand[partnerLeader][route.good] += qty;
+        state.markets[ownLeader].goods[route.good].imports += qty;
+        if (partnerLeader) state.markets[partnerLeader].goods[route.good].exports += qty;
+        a.tradeNet += marginBonus - value * (0.08 + transport * 0.45);
         a.tariff += value * nation.tariffRate * (1 + (EFF[nation.id].tariffEfficiency || 0));
       } else {
-        demand[route.good] += qty;
-        a.tradeNet += value * 0.18;
+        mDemand[ownLeader][route.good] += qty;
+        if (partnerLeader) mSupply[partnerLeader][route.good] += qty;
+        state.markets[ownLeader].goods[route.good].exports += qty;
+        if (partnerLeader) state.markets[partnerLeader].goods[route.good].imports += qty;
+        a.tradeNet += marginBonus + value * 0.1;
         a.tariff += value * nation.tariffRate * 0.4;
+      }
+      if (partnerLeader) routeFlows.push({ route, ownLeader, partnerLeader, transport, tariff, qty });
+    }
+  }
+
+  // --- Off-map residual, spread over markets by population share ---
+  const marketPop = {};
+  let totalMarketPop = 0;
+  {
+    let totalPop = 0;
+    for (const [leader, market] of marketEntries) {
+      let pop = 0;
+      for (const id of market.members) for (const prov of owners[id] || []) pop += prov.pop;
+      marketPop[leader] = pop; totalPop += pop;
+    }
+    totalMarketPop = totalPop;
+    if (totalPop > 0) {
+      for (const [leader] of marketEntries) {
+        const share = marketPop[leader] / totalPop;
+        if (!share) continue;
+        for (const gid of GOOD_IDS) {
+          if (OFFMAP_SUPPLY[gid]) mSupply[leader][gid] += OFFMAP_SUPPLY[gid] * share;
+          if (OFFMAP_DEMAND[gid]) mDemand[leader][gid] += OFFMAP_DEMAND[gid] * share;
+        }
       }
     }
   }
@@ -468,7 +985,8 @@ export function settleWeek(state) {
       const points = capacity * weights[i] / wSum;
       item.progress += points;
       const frac = points / Math.max(1, item.cost);
-      demand.timber += frac * 2.2; demand.steel += frac * 1.1; demand.tools += frac * 0.7;
+      const md = mDemand[nation.marketId];
+      if (md) { md.timber += frac * 2.2; md.steel += frac * 1.1; md.tools += frac * 0.7; md.cement += frac * 1.3; }
       if (item.progress >= item.cost) {
         const prov = state.provinces[item.province];
         if (prov && prov.owner === nation.id && BUILDINGS[item.building]) {
@@ -482,13 +1000,150 @@ export function settleWeek(state) {
     }
   }
 
-  // --- Prices: move toward demand/supply equilibrium, bounded 0.25x..4x base ---
-  for (const [gid, m] of Object.entries(state.market)) {
-    m.supply = supply[gid]; m.demand = demand[gid];
-    const ratio = clamp((demand[gid] + 0.05) / (supply[gid] + 0.05), 0.15, 6);
-    const target = clamp(m.basePrice * Math.pow(ratio, 0.55), m.basePrice * 0.25, m.basePrice * 4);
-    m.price = clamp(m.price + (target - m.price) * 0.18, m.basePrice * 0.25, m.basePrice * 4);
-    if (!Number.isFinite(m.price)) m.price = m.basePrice;
+  // --- Implicit merchant trade between market areas ---
+  // Explicit trade routes are state-backed flows on top of ordinary
+  // merchant arbitrage: surplus goods in a cheap market are bought up for
+  // dear deficit markets, scaled by each market's openness (coastal
+  // population, trade law, tariffs, blockade). Without this, a medium
+  // autarkic market gluts its own wine/food/clothes to the price floor
+  // while starving for inputs - the opposite of 19th-century merchant
+  // behaviour. A closed, high-tariff, blockaded market stays isolated,
+  // which is what makes local shortages (and blockades) bite.
+  {
+    const openness = {};
+    const memberPopsByLeader = {};
+    for (const [leader, market] of marketEntries) {
+      let pop = 0, coastalPop = 0, tariffW = 0, tradeW = 0, blockadeW = 0;
+      const memberPops = [];
+      for (const id of market.members) {
+        const n = state.nations[id];
+        let memberPop = 0;
+        for (const prov of owners[id] || []) {
+          memberPop += prov.pop;
+          if (prov.coastal || prov.port) coastalPop += prov.pop;
+        }
+        memberPops.push(memberPop);
+        pop += memberPop;
+        tariffW += (n.tariffRate || 0) * memberPop;
+        tradeW += (EFF[id].trade || 0) * memberPop;
+        blockadeW += (blockadeFactor[id] ?? 1) * memberPop;
+      }
+      memberPopsByLeader[leader] = memberPops;
+      // Leader's trade stance counts double: London's free trade opens the
+      // whole imperial market even though India's coast/population dilutes
+      // the population-weighted average.
+      const lead = state.nations[leader];
+      const tariffAvg = pop > 0 ? 0.5 * (tariffW / pop) + 0.5 * (lead?.tariffRate || 0) : 0.2;
+      const tradeAvg = pop > 0 ? 0.5 * (tradeW / pop) + 0.5 * (EFF[leader]?.trade || 0) : 0;
+      const blockadeAvg = pop > 0 ? blockadeW / pop : 1;
+      openness[leader] = pop > 0
+        ? clamp((0.3 + 0.42 * (coastalPop / pop) + 0.85 * tradeAvg
+            - 0.8 * tariffAvg) * (0.2 + 0.8 * blockadeAvg), 0.02, 0.92)
+        : 0.02;
+      market.openness = openness[leader];
+      // Arbitrage band half-width vs the world price (used in price
+      // formation below): transport + tariff + blockade. An open market
+      // cannot price cotton at six times Liverpool; a closed or blockaded
+      // one can price bread at famine levels.
+      market.wedge = clamp(0.24 + tariffAvg * 1.05 - openness[leader] * 0.32
+        + (1 - blockadeAvg) * 0.85, 0.14, 1.7);
+    }
+    for (const gid of GOOD_IDS) {
+      const worldPrice = state.market[gid].price;
+      const offers = [], needs = [];
+      let totalOffer = 0, totalNeed = 0;
+      for (const [leader, market] of marketEntries) {
+        const local = market.goods[gid].price;
+        const surplus = mSupply[leader][gid] - mDemand[leader][gid];
+        if (surplus > 0.01 && local < worldPrice * 0.99) {
+          const qty = surplus * openness[leader] * 0.75;
+          offers.push([leader, qty]); totalOffer += qty;
+        } else if (surplus < -0.01 && local > worldPrice * 1.01) {
+          const qty = -surplus * openness[leader] * 0.75;
+          needs.push([leader, qty]); totalNeed += qty;
+        }
+      }
+      const moved = Math.min(totalOffer, totalNeed);
+      if (moved <= 0.001) continue;
+      for (const [leader, qty] of offers) {
+        const q = qty * (moved / totalOffer);
+        mDemand[leader][gid] += q;
+        state.markets[leader].goods[gid].exports += q;
+      }
+      for (const [leader, qty] of needs) {
+        const q = qty * (moved / totalNeed);
+        mSupply[leader][gid] += q;
+        state.markets[leader].goods[gid].imports += q;
+        // Customs revenue on merchant imports, shared by market members
+        // in proportion to population (the leader's customs house collects,
+        // members keep their share; union pooling applies later as usual).
+        const market = state.markets[leader];
+        const memberPops = memberPopsByLeader[leader];
+        const popSum = memberPops.reduce((x, y) => x + y, 0) || 1;
+        market.members.forEach((id, i) => {
+          acct[id].tariff += q * worldPrice * (state.nations[id].tariffRate || 0)
+            * 0.55 * (memberPops[i] / popSum)
+            * (1 + (EFF[id].tariffEfficiency || 0));
+        });
+      }
+    }
+  }
+
+  // --- Prices per market: move toward local demand/supply equilibrium,
+  // bounded 0.25x..4x base. A pseudo-count scaled to the good's world
+  // volume and the market's population share keeps tiny markets (a
+  // one-province minor with no silk demand) near base instead of
+  // whipsawing, without flattening real shortages in large markets or
+  // low-volume luxury goods.
+  for (const [leader, market] of marketEntries) {
+    const popShare = totalMarketPop > 0 ? (marketPop[leader] || 0) / totalMarketPop : 0;
+    for (const gid of GOOD_IDS) {
+      const m = market.goods[gid];
+      m.supply = mSupply[leader][gid]; m.demand = mDemand[leader][gid];
+      const pseudo = clamp(state.market[gid].demand * popShare * 0.18, 0.002, 0.35);
+      const ratio = clamp((m.demand + pseudo) / (m.supply + pseudo), 0.15, 6);
+      let target = m.basePrice * Math.pow(ratio, 0.55);
+      // Arbitrage band around last week's world price: merchant trade
+      // (above) enforces it unless tariffs/blockade widen the wedge.
+      const worldPrice = state.market[gid].price;
+      const wedge = market.wedge ?? 0.5;
+      target = clamp(target, worldPrice * Math.max(0.1, 1 - wedge * 0.85),
+        worldPrice * (1 + wedge));
+      target = clamp(target, m.basePrice * 0.25, m.basePrice * 4);
+      m.price = clamp(m.price + (target - m.price) * 0.18, m.basePrice * 0.25, m.basePrice * 4);
+      if (!Number.isFinite(m.price)) m.price = m.basePrice;
+    }
+  }
+  // Arbitrage convergence: where a route's price gap exceeds the transport
+  // + tariff wedge, merchants bid the two markets toward each other.
+  for (const f of routeFlows) {
+    const gid = f.route.good;
+    const own = state.markets[f.ownLeader].goods[gid];
+    const partner = state.markets[f.partnerLeader].goods[gid];
+    const pull = clamp(0.028 * clamp(f.route.level, 0.2, 5) * clamp(f.qty / 0.35, 0, 2), 0, 0.14);
+    if (f.route.importing) {
+      const landed = partner.price * (1 + f.transport + f.tariff);
+      if (own.price > landed) own.price = clamp(own.price + (landed - own.price) * pull,
+        own.basePrice * 0.25, own.basePrice * 4);
+    } else {
+      const netback = partner.price / (1 + f.transport + f.tariff);
+      if (own.price < netback) own.price = clamp(own.price + (netback - own.price) * pull,
+        own.basePrice * 0.25, own.basePrice * 4);
+    }
+  }
+  // World aggregate for state.market (compat: military/diplomacy/AI/UI).
+  for (const gid of GOOD_IDS) {
+    const w = state.market[gid];
+    let supply = 0, demand = 0, weighted = 0, weights = 0;
+    for (const [, market] of marketEntries) {
+      const m = market.goods[gid];
+      supply += m.supply; demand += m.demand;
+      const weight = m.supply + m.demand + 0.01;
+      weighted += m.price * weight; weights += weight;
+    }
+    w.supply = supply; w.demand = demand;
+    w.price = weights > 0 ? clamp(weighted / weights, w.basePrice * 0.25, w.basePrice * 4) : w.basePrice;
+    if (!Number.isFinite(w.price)) w.price = w.basePrice;
   }
 
   // --- Budgets ---
@@ -532,8 +1187,13 @@ export function settleWeek(state) {
     const provs = owners[nation.id] || [];
     const buildingLevels = provs.reduce((sum, p) => sum + Object.values(p.buildings).reduce((x, b) => x + b.level, 0), 0);
     // Administration: per-province + per-capita, development-scaled.
+    // Unincorporated population costs extra to administer (district
+    // officers, garrisons, tax farmers) per head not yet on the rolls.
+    const unincorporatedPop = provs.reduce((sum, p) => sum + (1 - incorporationOf(p)) * p.pop, 0);
+    const incorporationCost = unincorporatedPop * 0.00045 * devFactor;
+    nation._incorporationCost = incorporationCost;
     const adminCost = (provs.length * 0.085 + effectivePop * 0.00034) * devFactor
-      * (0.55 + nation.govSpending * 0.7);
+      * (0.55 + nation.govSpending * 0.7) + incorporationCost;
     // Infrastructure/building maintenance: the built stock must be maintained.
     const maintenance = buildingLevels * 0.042 * (0.65 + nation.literacy / 85);
     const waste = adminBal < 0 ? -adminBal * 0.045 : 0;
@@ -584,9 +1244,25 @@ export function settleWeek(state) {
 
 // ---------------- Monthly settlement: pops, politics, laws, research ----------------
 export function settleMonth(state) {
+  ensureMarkets(state);
   const EFF = {}; for (const n of Object.values(state.nations)) EFF[n.id] = allEffects(state, n);
   const owners = ownerMap(state);
-  const basket = Object.entries(CONSUMPTION).reduce((s, [gid, c]) => s + c * state.market[gid].price, 0);
+  // Cost-of-living basket at each market's own prices: pops in a dear
+  // market feel it in SoL even if the world average is calm.
+  const year = state.date?.y ?? 1836;
+  // BASKET_SCALE: the round-2 basket lists more of a household budget
+  // (meat, fish, sugar, liquor...) than the original 17-good basket, while
+  // the income measure it is compared against is unchanged. Scaling keeps
+  // the cost-of-living level comparable to the pre-expansion calibration;
+  // relative price movements between markets still bite in full.
+  const BASKET_SCALE = 0.68;
+  const basketByLeader = {};
+  for (const [leader, market] of Object.entries(state.markets)) {
+    basketByLeader[leader] = BASKET_SCALE * CONSUMPTION_ENTRIES.reduce(
+      (sum, [gid, c]) => sum + c * eraFactor(gid, year) * market.goods[gid].price, 0);
+  }
+  const worldBasket = BASKET_SCALE * CONSUMPTION_ENTRIES.reduce(
+    (sum, [gid, c]) => sum + c * eraFactor(gid, year) * state.market[gid].price, 0);
   for (const prov of Object.values(state.provinces)) {
     const nation = state.nations[prov.owner];
     if (!nation || !nation.alive) continue;
@@ -595,6 +1271,7 @@ export function settleMonth(state) {
     const farm = prov._rgoIncomePerFarmer || 0;
     const urbanShare = clamp(((prov.professions.craftsmen || 0) + (prov.professions.laborers || 0)) / Math.max(1, prov.pop), 0, 1);
     const incomePerHead = (wage * urbanShare + farm * (1 - urbanShare)) * (1 - nation.taxRate * 0.7);
+    const basket = basketByLeader[nation.marketId] ?? worldBasket;
     const ratio = clamp(incomePerHead / Math.max(0.001, basket), 0.15, 12);
     const solTarget = clamp(9 + 5.5 * Math.log2(ratio + 0.6), 4, 38);
     prov.sol += (solTarget - prov.sol) * 0.2;
@@ -641,7 +1318,7 @@ export function settleMonth(state) {
     const jobDemand = {};
     for (const [bid, b] of Object.entries(prov.buildings)) {
       const pm = pmOf(bid, b.pm);
-      for (const [prof, jobs] of Object.entries(pm.jobs)) jobDemand[prof] = (jobDemand[prof] || 0) + jobs * b.level;
+      for (const [prof, jobs] of pmEntries(pm).jobs) jobDemand[prof] = (jobDemand[prof] || 0) + jobs * b.level;
     }
     const move = (from, to, frac) => {
       const amt = Math.min(prov.professions[from] || 0, prov.pop * frac);
@@ -720,11 +1397,22 @@ export function settleMonth(state) {
         state.eventLog.push({ day: state.day, date: dateString(state), title: 'Law enacted', text: `${nation.name} enacted ${lawName}.`, nation: nation.id });
         nation.lawEnactment = null;
       } else if (en.progress <= -30) {
-        if (state.player === nation.id) addNotification(state, 'Law enactment failed: opposition was too strong.', 'law');
-        // Failure cooldown: the same law cannot be re-tabled immediately
-        // (kills the protectionism-x12 failure loop).
+        // Failure feedback + backoff: cooldown scales with how hopeless
+        // the vote was and with repeat failures of the same law, and the
+        // failure is recorded so AI law choice can learn from it instead
+        // of re-tabling the same doomed reform forever.
         nation.lawCooldowns = nation.lawCooldowns || {};
-        nation.lawCooldowns[en.lawId] = state.day + 5 * 365;
+        nation.lawFailures = nation.lawFailures || {};
+        const fails = (nation.lawFailures[en.lawId] = (nation.lawFailures[en.lawId] || 0) + 1);
+        const years = clamp(3 + Math.max(0, -support) * 0.35 + (fails - 1) * 2, 3, 12);
+        nation.lawCooldowns[en.lawId] = state.day + Math.round(years * 365);
+        const lawName = LAW_GROUPS[en.group].laws.find((l) => l.id === en.lawId)?.name || en.lawId;
+        if (state.player === nation.id) {
+          addNotification(state,
+            `Law enactment failed: ${lawName} (support ${support.toFixed(1)}). It cannot be re-tabled for ${Math.round(years)} years; shift interest-group clout or wait for a friendlier government.`,
+            'law');
+        }
+        state.eventLog.push({ day: state.day, date: dateString(state), title: 'Law failed', text: `${nation.name} failed to enact ${lawName} (support ${support.toFixed(1)}).`, nation: nation.id });
         nation.lawEnactment = null;
       }
     }
@@ -735,7 +1423,12 @@ export function settleMonth(state) {
       // Edo literacy can catch up once it chooses to; Qing's mass counts
       // too but its literacy drags). Soft cap keeps minors in the race.
       const popFactor = clamp(0.72 + pop / 45000, 0.72, 1.55);
-      const points = (9 + nation.literacy * 0.34 + univLevels * 3.2) * popFactor
+      // Frontier drag: each tech beyond the first twelve is harder
+      // original research, not imitation - leaders slow down instead of
+      // exhausting the tree by 1870, while diffusion (below) lets
+      // laggards close part of the gap.
+      const frontierFactor = clamp(1 - Math.max(0, nation.techs.length - 12) * 0.03, 0.45, 1);
+      const points = (9 + nation.literacy * 0.34 + univLevels * 3.2) * popFactor * frontierFactor
         * (1 + (EFF[nation.id].research || 0)) * (1 + diffusionBonus(state, nation.id, nation.research.id));
       nation.research.progress += points;
       if (nation.research.progress >= TECHS[nation.research.id].cost) {
@@ -752,22 +1445,40 @@ export function settleMonth(state) {
     for (const army of Object.values(state.armies || {})) if (army.nation === nation.id) brigades += (army.brigades || []).length;
     // Prestige follows GDP/industry/military weight with soft caps, so a
     // dense minor cannot out-prestige France on province count alone.
-    let prestigeTarget = clamp(9 + industryScore * 0.62
-      + 38 * (1 - Math.exp(-Math.max(0, nation.gdp || 0) / 10000))
-      + Math.min(nation.techs.length, 24) * 0.6 + Math.min(brigades, 30) * 0.38
+    // Industry and GDP terms saturate (diminishing), and the whole target
+    // scales with literacy: prestige in this century is recognition by
+    // the concert of modern states, which a low-literacy mega-empire
+    // (Qing) does not get for headcount and a modernizing Japan earns.
+    let prestigeTarget = clamp(9 + 30 * (1 - Math.exp(-industryScore / 48))
+      + 36 * (1 - Math.exp(-Math.max(0, nation.gdp || 0) / 16000))
+      + Math.min(nation.techs.length, 28) * 0.55 + Math.min(brigades, 30) * 0.38
       + (EFF[nation.id].prestige || 0) * 30, 2, 125);
+    prestigeTarget *= clamp(0.78 + (nation.literacy || 0) / 220, 0.78, 1.18);
     // Unrecognized/traditional powers cap out below industrial great powers.
     if (nation.techs.length <= 2 && (nation.region === 'asia' || nation.region === 'africa')) prestigeTarget = Math.min(prestigeTarget, 38);
     if (nation.suzerain) prestigeTarget *= 0.68; // subjects are not independent powers
-    nation.prestige = clamp(nation.prestige + (prestigeTarget - nation.prestige) * 0.03, 0, 150);
+    // Asymmetric drift: inflated prestige (event spikes, a minor's lucky
+    // decade) decays faster than earned prestige accumulates.
+    const excess = nation.prestige - prestigeTarget;
+    const drift = excess > 0 ? clamp(0.045 + excess / 600, 0.045, 0.12) : 0.025;
+    nation.prestige = clamp(nation.prestige + (prestigeTarget - nation.prestige) * drift, 0, 125);
     nation.infamy = clamp((nation.infamy || 0) * 0.995, 0, 100);
     nation.warExhaustion = clamp((nation.warExhaustion || 0) * 0.99, 0, 100);
-    // Trade route levels adapt to prices.
+    // Trade route levels adapt to the arbitrage margin between markets
+    // (local price vs partner price after transport + tariff), falling
+    // back to the world price for WORLD routes.
     for (const route of nation.tradeRoutes) {
-      const m = state.market[route.good];
-      if (!m) continue;
-      const favourable = route.importing ? m.price > m.basePrice * 1.15 : m.price < m.basePrice * 0.9;
-      route.level = clamp(route.level + (favourable ? 0.06 : -0.03), 0.2, 5);
+      if (!GOODS[route.good]) continue;
+      const local = marketPrice(state, nation.id, route.good);
+      const partner = route.partner !== 'WORLD' && state.nations[route.partner]?.alive
+        ? marketPrice(state, route.partner, route.good) : state.market[route.good].price;
+      const wedge = 1 + transportRate(state, nation.id, route.partner)
+        + (route.importing ? nation.tariffRate : 0);
+      const favourable = route.importing ? local > partner * wedge * 1.02
+        : partner > local * wedge * 1.02;
+      const hopeless = route.importing ? local < partner * wedge * 0.92
+        : partner < local * wedge * 0.92;
+      route.level = clamp(route.level + (favourable ? 0.06 : hopeless ? -0.05 : -0.01), 0.2, 5);
     }
     // Objectives.
     const def = NATIONS[nation.id];
@@ -787,6 +1498,7 @@ export function settleMonth(state) {
     nation.modifiers = (nation.modifiers || []).filter((m) => m.untilDay == null || m.untilDay >= state.day);
   }
   // ---- World systems (monthly) ----
+  settleIncorporation(state);
   settleSlavery(state);
   settleMigration(state);
   settleColonization(state);
@@ -1105,6 +1817,7 @@ export function charterCompany(state, nationId, companyId) {
   if (nation.treasury < comp.cost) return { ok: false, msg: `Chartering ${comp.name} costs £${comp.cost}k.` };
   nation.treasury -= comp.cost;
   nation.companies.push(companyId);
+  initCompanyState(state, nation, companyId); // WS3
   nation.prestige = clamp(nation.prestige + 3, 0, 150);
   addNotification(state, `${comp.name} chartered in ${nation.name}.`, 'company');
   return { ok: true, msg: `${comp.name} chartered.` };
@@ -1117,13 +1830,15 @@ export function joinCustomsUnion(state, nationId, leaderId) {
   const nation = state.nations[nationId];
   if (!nation?.alive || !state.nations[leaderId]?.alive || nationId === leaderId) return { ok: false, msg: 'Invalid customs union.' };
   nation.customsUnion = leaderId;
-  return { ok: true, msg: `${nation.name} joins ${state.nations[leaderId].name}'s customs union.` };
+  ensureMarkets(state);
+  return { ok: true, msg: `${nation.name} joins ${state.nations[leaderId].name}'s customs union market.` };
 }
 export function leaveCustomsUnion(state, nationId) {
   const nation = state.nations[nationId];
   if (!nation) return { ok: false, msg: 'Unknown nation.' };
   nation.customsUnion = null;
-  return { ok: true, msg: `${nation.name} leaves its customs union.` };
+  ensureMarkets(state);
+  return { ok: true, msg: `${nation.name} leaves its customs union and trades in its own market.` };
 }
 // Tech diffusion: share of neighbours/partners/suzerain already holding a tech.
 export function diffusionBonus(state, nationId, techId) {
@@ -1144,15 +1859,17 @@ export function diffusionBonus(state, nationId, techId) {
     if (state.nations[id]?.techs.includes(techId)) holders++;
     partnerTechs += state.nations[id]?.techs.length || 0;
   }
-  let bonus = (holders / partners.size) * 0.85;
+  let bonus = (holders / partners.size) * 1.0;
   // Catch-up diffusion: a state far behind its neighbours/partners imports
   // mature technology faster (Meiji Japan, Menelik's Ethiopia, Romania).
-  // Only for techs at least two partners already hold - no free frontier.
-  if (holders >= 2) {
+  // Any partner holding the tech opens the channel - advisers, arms
+  // purchases, students abroad - but the gap bonus only partly closes
+  // the distance; the frontier still has to be researched.
+  if (holders >= 1) {
     const gap = partnerTechs / partners.size - (nation.techs.length || 0);
-    bonus += clamp(gap / 36, 0, 0.55);
+    bonus += clamp(gap / 30, 0, 0.65);
   }
-  return clamp(bonus, 0, 1.25);
+  return clamp(bonus, 0, 1.5);
 }
 
 // ---------------- Movements / parties / elections / admin ----------------
@@ -1163,95 +1880,9 @@ export function partiesOf(state, nationId) {
   return state.nations[nationId]?.parties || [];
 }
 function settlePolitics(state, owners) {
-  for (const nation of Object.values(state.nations)) {
-    if (!nation.alive || nation.playable === false) continue;
-    const provs = owners[nation.id] || [];
-    const pop = provs.reduce((a, p) => a + p.pop, 0);
-    if (pop <= 0) continue;
-    const share = (prof) => provs.reduce((a, p) => a + (p.professions[prof] || 0), 0) / pop;
-    // Administrative resources (simplified Vic3): bureaucracy from officials
-    // vs provinces/laws, influence from prestige+trade, authority from
-    // regime type + loyalists. Stored for UI/AI/events; bureaucracy and
-    // authority already feed law-enactment speed above.
-    const bureaucrats = share('bureaucrats') * pop;
-    nation.admin = {
-      bureaucracy: clamp(Math.round(bureaucrats * 0.15 * (0.5 + nation.govSpending) - provs.length * 1.15 - Object.keys(nation.laws || {}).length * 0.4), -60, 220),
-      influence: clamp(Math.round(nation.prestige * 0.9 + nation.tradeRoutes.length * 6 + (nation.companies?.length || 0) * 8), 0, 220),
-      authority: clamp(Math.round((nation.laws.governance === 'absolute_monarchy' ? 95
-        : nation.laws.governance === 'constitutional_monarchy' ? 55 : 32)
-        + nation.loyalists * 0.7 - nation.radicals * 0.5), 0, 220),
-    };
-    // Political movements escalate from conditions; strength 0..100.
-    const slaveShare = share('slaves');
-    const minorityMax = provs.reduce((mx, p) => {
-      const top = Math.max(0, ...Object.values(p.cultures || { x: 1 }));
-      return Math.max(mx, 1 - top);
-    }, 0);
-    const targets = {
-      abolitionism: nation.laws.slavery !== 'abolition' && slaveShare > 0.015
-        ? clamp(18 + nation.literacy * 0.7 + slaveShare * 90, 0, 92) : 0,
-      chartism: nation.laws.voting === 'no_voting' || nation.laws.voting === 'landed_voting'
-        ? clamp((share('craftsmen') + share('machinists')) * 260 + nation.radicals * 0.7, 0, 90) : 0,
-      socialism: nation.techs.includes('socialism') || (share('craftsmen') + share('laborers')) > 0.3
-        ? clamp(10 + nation.radicals * 0.9 + (share('machinists')) * 300, 0, 92) : 0,
-      separatism: clamp(minorityMax * 95 + nation.radicals * 0.35 - 12, 0, 92),
-      liberalism: nation.laws.governance === 'absolute_monarchy'
-        ? clamp(12 + nation.literacy * 0.55 + (nation.igs.intelligentsia?.clout || 0) * 0.8, 0, 90) : 0,
-    };
-    nation.movements = nation.movements || [];
-    for (const [type, target] of Object.entries(targets)) {
-      let mv = nation.movements.find((m) => m.type === type);
-      if (!mv) { mv = { type, strength: 0 }; nation.movements.push(mv); }
-      const before = mv.strength;
-      mv.strength = clamp(mv.strength + (target - mv.strength) * 0.05, 0, 100);
-      if (state.player === nation.id && before < 60 && mv.strength >= 60) {
-        addNotification(state, `The ${type} movement is surging (strength ${Math.round(mv.strength)}).`, 'politics');
-      }
-      if (mv.strength > 82) { // escalation: strikes/protests bite
-        for (const p of provs) p.radicals = clamp(p.radicals + 0.25, 0, 90);
-      }
-    }
-    nation.movements = nation.movements.filter((m) => m.strength > 1);
-    // Parties + elections under census/universal suffrage.
-    const democratic = nation.laws.voting === 'census_suffrage' || nation.laws.voting === 'universal_suffrage';
-    if (democratic) {
-      const blocs = [
-        ['Conservative', ['landowners', 'clergy', 'military']],
-        ['Liberal', ['industrialists', 'intelligentsia', 'petite_bourgeoisie']],
-        ['Labour', ['trade_unions', 'rural_folk']],
-      ];
-      nation.parties = blocs.map(([name, igs]) => ({
-        name,
-        support: clamp(igs.reduce((a, ig) => a + (nation.igs[ig]?.clout || 0) * (1 + (nation.igs[ig]?.approval || 0) / 90), 0), 1, 120),
-      }));
-      const total = nation.parties.reduce((a, p) => a + p.support, 0);
-      for (const party of nation.parties) party.support = Math.round(party.support / total * 100);
-      if (state.day - (nation.lastElectionDay ?? -1460) >= 1460) {
-        nation.lastElectionDay = state.day;
-        const winner = [...nation.parties].sort((a, b) => b.support - a.support)[0];
-        nation.government = winner?.name || null;
-        if (state.player === nation.id) addNotification(state, `Election: the ${winner?.name} party forms a government (${winner?.support}%).`, 'politics');
-        state.eventLog.push({ day: state.day, date: dateString(state), title: 'Election', text: `${nation.name}: ${winner?.name} party wins ${winner?.support}%.`, nation: nation.id });
-      }
-    } else {
-      nation.parties = [];
-      nation.government = null;
-    }
-    // Auto-charter eligible companies when rich (observer/AI depth; the
-    // player can also charter manually via charterCompany).
-    if (state.player !== nation.id) {
-      for (const [cid, comp] of Object.entries(COMPANIES)) {
-        if (comp.nations.includes(nation.id) && state.date.y >= comp.year
-          && !(nation.companies || []).includes(cid) && (nation.companies || []).length < 3
-          && nation.treasury > comp.cost * 2.4) {
-          charterCompany(state, nation.id, cid);
-          break;
-        }
-      }
-    }
-  }
+  // WS3: movements/parties/companies/admin live in src/politics.js.
+  settlePoliticsMonthly(state, owners, { charterCompany });
 }
-
 export function lawSupport(state, nationOrId, group, lawId) {
   // Accepts a nation object or a nationId, like every sibling API.
   const nation = typeof nationOrId === 'string' ? state?.nations?.[nationOrId] : nationOrId;
@@ -1264,7 +1895,8 @@ export function lawSupport(state, nationOrId, group, lawId) {
     support += delta * entry.clout;
     totalClout += entry.clout;
   }
-  return totalClout > 0 ? support / totalClout * 22 : 0;
+  const igSupport = totalClout > 0 ? support / totalClout * 22 : 0;
+  return igSupport + partyLawSupport(state, nation, group, lawId); // WS3 government platform
 }
 
 // ---------------- Player / AI actions ----------------
@@ -1387,9 +2019,11 @@ function scoreAll(state) {
     milBy[army.nation] = (milBy[army.nation] || 0) + v;
   }
   for (const fleet of Object.values(state.fleets || {})) {
-    fleetBy[fleet.nation] = (fleetBy[fleet.nation] || 0) + (fleet.ships || 1) * 0.7;
+    fleetBy[fleet.nation] = (fleetBy[fleet.nation] || 0) + (fleet.classes ? Object.entries(fleet.classes).reduce((sum, [cid, n]) => sum + n * (0.35 + (SHIP_CLASSES[cid]?.guns || 6) / 14), 0) : (fleet.ships || 1) * 0.7); // WS3
   }
-  const gdpScore = (g) => 50 * (1 - Math.exp(-Math.max(0, g || 0) / 14000));
+  // GDP term saturates hard: raw GDP on this map overstates mega-population
+  // economies (Qing/India/USA) relative to usable state power.
+  const gdpScore = (g) => 38 * (1 - Math.exp(-Math.max(0, g || 0) / 20000));
   const scores = {};
   for (const nation of Object.values(state.nations)) {
     const provs = owners[nation.id] || [];
@@ -1405,14 +2039,22 @@ function scoreAll(state) {
     militaryScore += provs.reduce((sum, p) => sum + (p.buildings.barracks?.level || 0) * 0.25 + (p.fort || 0) * 0.15, 0);
     // Diminishing industry/military terms: province-count empires and
     // mega-population states do not swamp industrial great powers.
-    let totalScore = nation.prestige * 0.85 + Math.pow(industryScore, 0.8) * 1.6
+    // Saturating industry term: the 200th building level does not add
+    // great-power weight like the 20th (province-count empires and the
+    // USA's building mass otherwise swamp the ledger by mid-century).
+    let totalScore = nation.prestige * 0.75 + 55 * (1 - Math.exp(-industryScore / 85))
       + Math.sqrt(Math.max(0, militaryScore)) * 6.5 + gdpScore(nation.gdp);
-    if (nation.suzerain) totalScore *= 0.8;
-    // Unrecognized powers: judged on modernization (literacy), not raw
-    // population/military mass. Japan modernizes out of the discount;
-    // a low-literacy mega-empire does not become a GP on headcount alone.
+    if (nation.suzerain) totalScore *= 0.72;
+    // Modernization factor for every nation: rankings judge usable
+    // power, and literacy is the century's proxy for a state that can
+    // tax, conscript, engineer and borrow. This lifts literate France/
+    // Britain/USA against populous but low-literacy empires (the QA
+    // defect-4 distortion) and lets Japan climb as it modernizes.
+    totalScore *= clamp(0.88 + (nation.literacy || 0) / 420, 0.88, 1.08);
+    // Unrecognized traditional powers take a further discount until they
+    // adopt modern statecraft (techs), however large they are.
     if ((nation.region === 'asia' || nation.region === 'africa')
-      && (nation.techs.length <= 2 || (nation.literacy || 0) < 58)) totalScore *= 0.78;
+      && nation.techs.length <= 2) totalScore *= 0.9;
     scores[nation.id] = { pop, provs, industryScore, militaryScore, totalScore };
   }
   return scores;
@@ -1561,6 +2203,7 @@ export function formNation(state, fromIds, toId, provinceIds) {
     state.nations[id].weeklyBalance = 0;
   }
   if (state.player && from.includes(state.player)) state.player = toId;
+  ensureMarkets(state);
   refreshNationCache(state, nation);
   addNotification(state, `${def.name} has been proclaimed!`, 'formation');
   state.eventLog.push({ day: state.day, date: dateString(state), title: `${def.name} formed`, text: `${from.map((id) => NATIONS[id]?.name || id).join(' and ')} united as ${def.name}.`, nation: toId });
@@ -1610,6 +2253,7 @@ function formSecession(state, from, toId, def, provinceIds) {
     state.relations[`${toId}|${id}`] = -80;
     state.relations[`${id}|${toId}`] = -80;
   }
+  ensureMarkets(state);
   refreshNationCache(state, nation);
   refreshNationCache(state, primary);
   addNotification(state, `${def.name} has been proclaimed!`, 'formation');
@@ -1624,11 +2268,27 @@ export function serialize(state) {
 
 export function deserialize(json) {
   const state = typeof json === 'string' ? JSON.parse(json) : json;
-  if (!state || state.version !== 1 || !state.nations || !state.provinces) {
+  if (!state || ![1, 2].includes(state.version) || !state.nations || !state.provinces) {
     throw new Error('Invalid Victoria-Ian save.');
   }
+  // v1 -> v2 migration: v1 saves have only the global state.market;
+  // ensureMarkets below seeds per-market prices from it. New goods added
+  // since the save get base-price entries the same way.
+  state.version = 2;
+  state.markets = state.markets || {};
   state.armies = state.armies || {};
   state.fleets = state.fleets || {};
+  // WS3: legacy fleets {ships, strength} gain a ship-class composition.
+  for (const fleet of Object.values(state.fleets)) {
+    if (!fleet.classes || !Object.keys(fleet.classes).length) {
+      fleet.classes = defaultFleetComposition(fleet.ships || 1, state.nations[fleet.nation]?.techs || []);
+    }
+    fleet.ships = Object.values(fleet.classes).reduce((a, n) => a + n, 0) || fleet.ships || 0;
+    fleet.strength = fleet.strength ?? 100;
+    fleet.blockading = fleet.blockading ?? null;
+    fleet.buildQueue = fleet.buildQueue || [];
+  }
+  state.pendingRevolutions = state.pendingRevolutions || [];
   state.wars = state.wars || [];
   state.battles = state.battles || {};
   state.relations = state.relations || {};
@@ -1643,6 +2303,7 @@ export function deserialize(json) {
   state.suezOpen = !!state.suezOpen;
   state.panamaOpen = !!state.panamaOpen;
   for (const nation of Object.values(state.nations)) {
+    ensurePoliticsState(state, nation); // WS3 legacy movements/parties/companies
     nation.companies = nation.companies || [];
     nation.movements = nation.movements || [];
     nation.parties = nation.parties || [];
@@ -1658,11 +2319,17 @@ export function deserialize(json) {
     prov.capacity = prov.capacity || Math.max(2600, prov.pop * 1.55);
     prov.resistance = prov.resistance || 0;
     prov.marketAccess = prov.marketAccess ?? 0.7;
+    // State layer fields (pre-wave-B saves): assume established rule.
+    prov.incorporation = prov.incorporation ?? 0.85;
+    prov._ownerSeen = prov._ownerSeen ?? prov.owner;
+    prov._valueAdded = prov._valueAdded || 0;
     for (const prof of PROFESSIONS) prov.professions[prof] = prov.professions[prof] || 0;
   }
   state.week = state.week || Math.floor((state.day || 0) / 7);
+  state.market = state.market || {};
   for (const [gid, g] of Object.entries(GOODS)) {
     if (!state.market[gid]) state.market[gid] = { price: g.basePrice, supply: 0, demand: 0, basePrice: g.basePrice };
   }
+  ensureMarkets(state);
   return state;
 }

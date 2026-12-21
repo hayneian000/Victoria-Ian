@@ -91,6 +91,14 @@ function hashChance(s, nation, id, p) {
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return ((h >>> 0) / 4294967296) < p;
 }
+// Per-run timing jitter for historical windows: deterministic in
+// (seed, eventId), so the same crisis lands a year or two early/late in
+// different runs instead of on the same January every time.
+function seedJitter(s, id, lo, hi) {
+  let h = 2166136261; const str = `${(s && s.seed) ?? 1836}|${id}|jitter`;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return lo + Math.floor(((h >>> 0) / 4294967296) * (hi - lo + 1));
+}
 const FORMABLE_NAMES = { BUL: ['Bulgaria', 'sofia'], ALB: ['Albania', 'cetinje'], ROM: ['Romania', 'bucharest'],
   GER: ['Germany', 'berlin'], ITA: ['Italy', 'rome'], CSA: ['Confederate States', 'richmond'],
   TPG: ['Taiping Heavenly Kingdom', 'nanjing'], MAH: ['Mahdist Sudan', 'khartoum'],
@@ -503,7 +511,7 @@ E({ id: 'cuza_double_election', category: 'romania', nation: 'any', major: true,
   title: '1859: The Double Election of Alexandru Ioan Cuza',
   trigger: (s, n) => {
     if (alive(s, 'ROM')) return false;
-    if (!alive(s, 'WAL') || !alive(s, 'MOL') || !yearBetween(s, 1858, 1870)) return false;
+    if (!alive(s, 'WAL') || !alive(s, 'MOL') || !yearBetween(s, 1858 + seedJitter(s, 'cuza_double_election', -1, 2), 1870)) return false;
     const recipient = (s.player === 'WAL' || s.player === 'MOL') ? s.player : 'WAL';
     if (n !== recipient) return false;
     // Condition-based, not forced: unionist sentiment proxied by relations/prestige, waived by 1861.
@@ -524,7 +532,7 @@ E({ id: 'cuza_double_election', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'cuza_secularization', category: 'romania', nation: 'any', major: true,
   title: '1863: Secularizing the Monastery Estates',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1862, 1867)
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1862, 1867)
     && !(N(s, n)?.decisionsTaken || []).includes('secularize_monasteries'),
   text: s => `A quarter of the arable land is owned by monasteries — much of it "dedicated" (închinate) to holy places abroad: Mount Athos, Jerusalem, Sinai — so its revenues leave the country entirely and its abbots answer to foreign patriarchs. ${alive(s, 'ROM') ? 'Cuza\'s government' : 'The princely government (in this timeline union has not yet produced a single Romanian state, so the reform proceeds principality by principality)'} proposes secularization: the state takes the estates, compensates the Church, and gains both revenue and the land bank needed for peasant reform. The Orthodox hierarchy is split — parish clergy are poor and often nationalist, the great abbots are landlords. Russia, posing as protector of Orthodoxy, objects; the Ecumenical Patriarch threatens excommunication. The issue is really sovereignty: can this state tax and legislate over every acre inside its borders, or are there enclaves answerable elsewhere?`,
   choices: [
@@ -534,7 +542,7 @@ E({ id: 'cuza_secularization', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'cuza_land_reform_1864', category: 'romania', nation: 'any', major: true,
   title: '1864: The Land Reform',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1863, 1868)
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1863, 1868)
     && !['free_labor', 'workers_protections'].includes(N(s, n)?.laws?.labor),
   text: () => `The rural law of 1864 is the social foundation of modern Romania and its original sin. Corvée (clacă) is abolished; peasants receive title to the plots they work — some two million hectares to half a million families — compensating boyars through state bonds. But the allotments are small, the best land stays with the estates, peasants owe redemption payments for fifteen years, and boyars keep forests, mills, and the tavern monopoly. Kogălniceanu, the reform's architect, knew the arithmetic: a peasant with three hectares and no pasture or woodland is legally free and economically dependent, hiring himself back to the estate he was just "liberated" from. The alternative readings still structure Romanian politics: emancipation betrayed, or the maximum a boyar assembly — dissolved by Cuza's coup of 2 May 1864 to pass it — would ever concede. Note the word for peasant, țăran (tsuh-RAHN), from țară, land/country: in Romanian the peasant is literally "the man of the country," which is why every ideology here claims him.`,
   choices: [
@@ -544,7 +552,7 @@ E({ id: 'cuza_land_reform_1864', category: 'romania', nation: 'any', major: true
   ] }),
 E({ id: 'cuza_education_law', category: 'romania', nation: 'any',
   title: 'Schools, Codes, and a University',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1863, 1870),
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1863, 1870),
   text: () => `The 1860s state-building package is easy to underrate because it lacks battles: a civil code modelled on France's, a penal code, compulsory primary education on paper, universities at Iași (1860) and Bucharest (1864), a national army law, the metric system, the Latin alphabet replacing Cyrillic — a cultural declaration that Romanian is a Western, Romance language (compare: școală, school, is transparent beside Spanish escuela; the Cyrillic it replaced had made the language look Slavic to every foreign chancellery). Literacy will take generations, and the school law is honoured mainly in towns. But the direction matters: this state intends to be legible to Paris, not to the Phanar.`,
   choices: [
     C('Fund schools and the universities', 'Teachers, primers, inspectors: nation-building by classroom.', (s, n) => { T(s, n, -70); bump(N(s, n), 'literacy', 4, 0, 100); igShift(s, n, 'intelligentsia', 12, 0.03); addModifier(s, n, 'education_drive', 'Education drive', 10 * 365, { literacy: 0.02 }); return 'Village schools open faster than teachers can be trained for them. A generation will read its first newspaper in Romanian Latin letters.'; }),
@@ -552,7 +560,7 @@ E({ id: 'cuza_education_law', category: 'romania', nation: 'any',
   ] }),
 E({ id: 'cuza_abdication_carol', category: 'romania', nation: 'any', major: true,
   title: '1866: Cuza Falls — A Foreign Prince?',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1865, 1869)
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1865, 1869)
     && !(N(s, n)?.decisionsTaken || []).includes('invite_foreign_prince'),
   text: s => `${alive(s, 'ROM') ? 'Cuza has made enemies in every direction: boyars whose land and monasteries he took, liberals who want a constitution he rules without, conservatives who want their assembly back.' : 'The princely regime has exhausted its credit with boyars and liberals alike.'} On 11 February 1866 a coalition of both — the "monstrous coalition," contemporaries called it — forces an abdication at gunpoint in his own bedroom. The conspirators\' plan is audacious: import a foreign prince from a European dynasty, whose family connections will guarantee the union internationally and who stands above local factions. Their first choice, Philip of Flanders, refuses. Their second is a 27-year-old Prussian officer, Karl of Hohenzollern-Sigmaringen, who travels incognito through Austria with a false passport, arrives to a plebiscite, and reigns as Carol I for 48 years. The alternative — a native prince — means reopening the boyar succession struggle that made the principalities a plaything of empires.`,
   choices: [
@@ -562,7 +570,7 @@ E({ id: 'cuza_abdication_carol', category: 'romania', nation: 'any', major: true
   ] }),
 E({ id: 'constitution_1866', category: 'romania', nation: 'any', major: true,
   title: 'The Constitution of 1866',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1866, 1871)
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1866, 1871)
     && !['constitutional_monarchy', 'parliamentary_republic', 'presidential_republic'].includes(N(s, n)?.laws?.governance),
   text: () => `The 1866 constitution, modelled on Belgium's liberal charter of 1831, is strikingly advanced for a state still nominally an Ottoman vassal: separation of powers, freedoms of press and assembly, a bicameral parliament, ministerial responsibility. Its franchise, however, is censitary — four electoral colleges weighted so that a few thousand great landowners outweigh the peasant millions, whose college votes indirectly. And Article 7 restricts citizenship to Christians, a clause aimed at Jewish residents that will become an international incident in 1878. The pattern is the era's Romanian signature: European forms adopted whole, social content rationed. Whether the forms eventually generate their own content — parties, press, courts that occasionally rule against the government — is the experiment of the next fifty years.`,
   choices: [
@@ -571,7 +579,7 @@ E({ id: 'constitution_1866', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'jewish_emancipation_question', category: 'romania', nation: 'any', major: true,
   title: 'The Jewish Question and Article 7',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1866, 1879),
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1866, 1879),
   text: () => `Romania's Jewish population — concentrated in Moldavian towns, where Jews may form a third or more of Iași — lives under a legal fiction: Article 7 of the constitution bars non-Christians from citizenship, so native-born Jews are classified as foreigners in the only country they have known, barred from owning rural land and many professions. The politics are tangled. Boyars lease estates to Jewish leaseholders (arendași) and then blame them for peasant misery; liberal nationalists who demand emancipation for Romanians in Transylvania deny it at home; governments expel "vagabond" Jews across the Danube to applause. Western Jewish organizations and, at Berlin in 1878, the Great Powers themselves will make emancipation a condition of recognizing independence. How a state that claims to be Europe's liberal outpost in the East treats its own minorities is not a side issue — it is the test its neighbours will quote back at it for a century.`,
   choices: [
     C('Emancipate: citizenship regardless of faith', 'Repeal Article 7 before Europe imposes it.', (s, n) => { P(s, n, 20); addRel(s, n, 'GBR', 15); addRel(s, n, 'FRA', 15); RAD(s, n, 0.03); igShift(s, n, 'intelligentsia', 8); addModifier(s, n, 'emancipation', 'Jewish emancipation', 10 * 365, { production: 0.02 }); return 'The chamber votes citizenship by birth and residence. Antisemitic newspapers call it national suicide; the foreign press calls Romania, for once, ahead of the congress.'; }),
@@ -580,7 +588,7 @@ E({ id: 'jewish_emancipation_question', category: 'romania', nation: 'any', majo
   ] }),
 E({ id: 'strousberg_railway_scandal', category: 'romania', nation: 'any',
   title: 'The Strousberg Railway Concession',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1868, 1874),
+  trigger: (s, n) => n === 'ROM' && alive(s, 'ROM') && yearBetween(s, 1868, 1874),
   text: () => `Romania needs railways the way it needs an army: to move grain to the Danube and troops to the frontier, and to prove it is a modern state. It lacks the capital to build them, so it grants concessions — to the Prussian entrepreneur Bethel Henry Strousberg, whose consortium promises a network from Roman to Vârciorova at prices that assume the state will guarantee bonds it cannot audit. The lines get built, badly and late; the company collapses in 1871 amid fraud; the state assumes the debt; Bismarck, whose subjects hold the bonds, applies pressure that humiliates Bucharest and teaches it the real price of "free" foreign capital. The pattern — infrastructure as sovereignty test — will repeat with oil concessions a generation later.`,
   choices: [
     C('Grant the concession, guarantee the bonds', 'Railways now, reckoning later.', (s, n) => { T(s, n, -100); addModifier(s, n, 'railway_concession', 'Strousberg railways', 8 * 365, { production: 0.05, taxEfficiency: -0.03 }); addRel(s, n, 'PRU', 10); return 'Trains run from Bucharest to Galați. So do the bondholders\' lawyers, in the other direction.'; }),
@@ -588,7 +596,7 @@ E({ id: 'strousberg_railway_scandal', category: 'romania', nation: 'any',
   ] }),
 E({ id: 'independence_war_1877', category: 'romania', nation: 'any', major: true,
   title: '1877: The War of Independence',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1876, 1885) && alive(s, 'OTT')
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1876 + seedJitter(s, 'independence_war_1877', -1, 2), 1885) && alive(s, 'OTT')
     && !!(N(s, n) && N(s, n).suzerain), // already independent: no second proclamation
   text: s => `Russia is going to war with the Ottoman Empire over the Balkan Christians, and its armies must cross Romania to reach the Danube. Bucharest's price for passage is a convention recognizing Romania's rights; when the Porte responds to the crisis by proclaiming a constitution that lists Romania as an Ottoman province, parliament answers on 9 May 1877 with a declaration of independence — before a shot is fired, a legal act awaiting military ratification. Then the war nearly stalls at Plevna, where Osman Pasha's entrenched army repels three Russian assaults, and St. Petersburg, swallowing its pride, begs for Romanian troops. ${alive(s, 'ROM') ? 'Carol takes command of the combined force before Plevna.' : 'In this timeline the principalities have not united, so whichever of them marches will claim the independence for itself — and the other will remember.'} The choice is the founding gamble of the modern state: blood for recognition, or neutrality and continued vassalage.`,
   choices: [
@@ -613,7 +621,8 @@ E({ id: 'plevna_grivita', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'berlin_congress_1878', category: 'romania', nation: 'any', major: true,
   title: '1878: The Congress of Berlin',
-  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1878, 1881),
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1878, 1881)
+    && (fired(s, 'independence_war_1877') || !(N(s, n) && N(s, n).suzerain) || atWarWith(s, n, 'OTT')),
   text: () => `Bismarck's congress redraws the Balkans and presents Romania with its bill. Independence is recognized — conditional on Jewish emancipation. The Dobruja (Dobrogea, DOB-roh-ja), between Danube and Black Sea with the port of Constanța, is awarded to Romania. And southern Bessarabia, retroceded in 1856, is taken back by Russia, the ally whose war Romania just helped win. The exchange is strategically rational — a sea coast for a river strip — and politically poisonous: it teaches that congresses trade Romanian land without Romanian consent, and it leaves Bessarabia as the open wound of the national programme. Kogălniceanu protests to deaf ears; the army that bled at Plevna is asked to hand over Ismail without firing. Whether to swallow the settlement or defy it is a decision about what kind of state this will be: one that banks gains, or one that treats every border as provisional.`,
   choices: [
     C('Accept: Dobruja gained, Bessarabia mourned', 'Bank independence and the coast; protest for the record.', (s, n) => {
@@ -638,7 +647,8 @@ E({ id: 'kingdom_1881', category: 'romania', nation: 'any', major: true,
   ] }),
 E({ id: 'ploiesti_oil_boom', category: 'romania', nation: 'any',
   title: 'Ploiești: Black Gold',
-  trigger: (s, n) => isRomanian(s, n) && yearBetween(s, 1885, 1914) && owns(s, n, 'ploiesti'),
+  trigger: (s, n) => isRomanian(s, n) && yearBetween(s, 1885, 1914) && owns(s, n, 'ploiesti')
+    && (hasTech(s, n, 'oil_drilling') || year(s) >= 1892),
   text: () => `Ploiești (ploy-ESHT), on the Prahova valley below the Carpathian passes, sits over one of Europe's first great oilfields. Romanian engineers were refining lamp oil in the 1850s — Bucharest had oil street lighting before most capitals — but industrial extraction needs capital, and capital arrives German, Dutch, British, and American: Steaua Română, Astra Română, Standard Oil's Româno-Americană. By 1914 Romania is among the world's top producers, and oil is a strategic substance navies burn. The dilemma repeats the railway concession at higher stakes: royalties and jobs now, or a national industry that takes decades to capitalize. It also paints a target on the Prahova valley that every general staff in Europe can read on a map — as 1916 and 1944 will both demonstrate.`,
   choices: [
     C('Open concessions to foreign majors', 'Royalties, refineries, and dependence.', (s, n) => { T(s, n, 250); addModifier(s, n, 'oil_concessions', 'Foreign oil concessions', 12 * 365, { production: 0.07, taxEfficiency: 0.03 }); addRel(s, n, 'GER', 10); addRel(s, n, 'GBR', 10); return 'Derricks forest the Prahova valley. The treasury drinks royalties; the strategic map acquires a new colour over Ploiești.'; }),
@@ -831,7 +841,7 @@ E({ id: 'gbr_indian_rebellion', category: 'great_power', nation: 'GBR',
 E({ id: 'sar_italian_unification', category: 'great_power', nation: 'SAR', major: true,
   once: false, cooldownYears: 7,
   title: '1859-61: Italy Is Made — Piedmont Leads',
-  trigger: s => alive(s, 'SAR') && !alive(s, 'ITA') && yearBetween(s, 1858, 1885) &&
+  trigger: s => alive(s, 'SAR') && !alive(s, 'ITA') && yearBetween(s, 1858 + seedJitter(s, 'sar_italian_unification', -1, 2), 1885) &&
     (year(s) >= 1861 || atWarWith(s, 'SAR', 'AUS') || getFlag(s, 'plombieres') ||
      (N(s, 'SAR').prestige || 0) >= 30),
   text: () => `Cavour\'s Piedmont-Sardinia has done everything Romania\'s unionists study: a liberal constitution kept through 1848, railways and budgets that impress London, troops sent to the Crimea to buy a seat at the peace congress, and a secret alliance with Napoleon III at Plombières. War with Austria in 1859 wins Lombardy; plebiscites annex Tuscany and Emilia; Garibaldi\'s Thousand conquer Sicily and Naples in 1860 and hand them to Victor Emmanuel. In March 1861 a Kingdom of Italy is proclaimed — without Rome (French garrison) and without Venetia (Austrian), the two unfinished items that will drive Italian policy to 1870. The parallel with Romania is exact and instructive: a small, well-governed core state, a foreign patron, plebiscitary annexations, and irredenta left for later.`,
@@ -863,7 +873,7 @@ E({ id: 'pru_danish_war_1864', category: 'great_power', nation: 'PRU', major: tr
   ] }),
 E({ id: 'pru_austro_prussian_1866', category: 'great_power', nation: 'PRU', major: true,
   title: '1866: Königgrätz — Austria Expelled from Germany',
-  trigger: s => alive(s, 'PRU') && yearBetween(s, 1865, 1868) && alive(s, 'AUS'),
+  trigger: s => alive(s, 'PRU') && yearBetween(s, 1865 + seedJitter(s, 'pru_austro_prussian_1866', -1, 2), 1869) && alive(s, 'AUS'),
   text: () => `Bismarck isolates Austria diplomatically — Italian alliance, French neutrality bought with hints, Russian goodwill banked since 1863 — then manufactures the quarrel over Schleswig-Holstein. The Seven Weeks\' War is decided at Königgrätz (Sadowa) by Prussian needle guns, railways, and Moltke\'s staff work. Bismarck\'s peace is the masterstroke: Austria loses Venetia to Italy and its place in Germany, but no Habsburg land to Prussia, because he needs Vienna as a future ally, not a permanent enemy. North of the Main, Prussia annexes Hanover, Hesse, Nassau, and Frankfurt and forms the North German Confederation. German unification is now a question of the southern states and of France. Romania, crowning Carol that same summer, acquires a Prussian prince precisely as Prussia becomes Europe\'s rising power — a hedge that pays for fifty years.`,
   choices: [
     C('War for mastery in Germany', 'Königgrätz, then a lenient peace for Austria.', (s, n) => { declareWarSafe(s, n, 'AUS', 'humiliate'); mobilizeSafe(s, n); P(s, n, 40); addModifier(s, n, 'north_german_conf', 'North German Confederation', 8 * 365, { militaryMorale: 0.05, production: 0.03 }); return 'Austria is expelled from Germany in seven weeks. Bismarck restrains the generals\' annexation lists with an eye on 1870 and beyond.'; }),
@@ -982,6 +992,73 @@ E({ id: 'boxer_rebellion_news', category: 'great_power', nation: 'any', perNatio
     C('Send a contingent to Beijing', 'Prestige, indemnity share, and a seat at the carve-up.', (s, n) => { T(s, n, 60); P(s, n, 15); INF(s, n, 4); return 'Your flag flies over a sector of Beijing. The indemnity arrives in instalments; the resentment is paid in full at once.'; }),
     C('Stay out of the China expedition', 'No troops, no indemnity, no complicity.', (s, n) => { P(s, n, -5); return 'You watch the concert from the audience. It is the last performance of its kind.'; }),
   ] }),
+// ---- Late-game depth (1886-1900), round 2 wave B: crises and statecraft
+// of the century's last decade that the earlier chains only mention.
+E({ id: 'fashoda_1898', category: 'great_power', nation: 'any', perNation: true, major: true,
+  title: '1898: Fashoda — Two Flags on the Nile',
+  trigger: (s, n) => ['FRA', 'GBR'].includes(n) && alive(s, n) && alive(s, 'FRA') && alive(s, 'GBR') && yearBetween(s, 1898, 1900),
+  text: () => `Major Marchand has marched from the Congo to the Upper Nile and planted the tricolour at Fashoda; Kitchener, fresh from Omdurman, arrives by gunboat and plants the Union Jack beside it. Two expeditions share a swamp and a standoff while London and Paris mobilize fleets over a fort neither public could find on a map a month earlier. France, isolated and mid-Dreyfus-crisis, cannot fight Britain for the Sudan; Delcassé backs down in November, and the humiliation teaches Paris the lesson Bismarck always feared it would learn: settle with Britain, and face Germany with friends. Fashoda is the last Anglo-French colonial crisis because it nearly became a war - the Entente Cordiale of 1904 is its child.`,
+  choices: [
+    C('Back down; settle the colonial quarrel', 'The Nile is not worth a European war.', (s, n) => { P(s, n, -12); addRel(s, n, n === 'FRA' ? 'GBR' : 'FRA', 25); addModifier(s, n, 'fashoda_settlement', 'Colonial settlement with ' + (n === 'FRA' ? 'Britain' : 'France'), 10 * 365, { trade: 0.03 }); return 'The flag comes down and the diplomats take over. Within six years the two empires are signing the Entente Cordiale.'; }),
+    C('Stand firm; let the fleets decide', 'Prestige is indivisible, even in a swamp.', (s, n) => { P(s, n, 10); WE(s, n, 0.04); addRel(s, n, n === 'FRA' ? 'GBR' : 'FRA', -45); addModifier(s, n, 'fashoda_crisis', 'Fashoda crisis', 4 * 365, { militaryMorale: 0.03, radicals: 0.02 }); return 'Squadrons concentrate and newspapers demand war. The crisis passes, but Anglo-French reconciliation is postponed a generation.'; }),
+  ] }),
+E({ id: 'usa_splendid_little_war_1898', category: 'americas', nation: 'USA', major: true,
+  title: '1898: A Splendid Little War',
+  trigger: s => alive(s, 'USA') && yearBetween(s, 1898, 1900),
+  text: () => `The battleship Maine explodes in Havana harbour, yellow journalism supplies the culprit, and Congress supplies the war. Dewey annihilates Spain's Pacific squadron at Manila Bay before breakfast; Roosevelt's Rough Riders charge up Kettle Hill into American mythology; the Treaty of Paris hands the United States Puerto Rico, Guam, and the Philippines - an overseas empire acquired almost by accident, then defended in a brutal three-year counterinsurgency against Filipino independence fighters who had expected liberation, not a new flag. The republic that defined itself against empire now debates, in Senate and pulpit, whether it has become one. The navy that won in a summer will demand a canal across Panama and a fleet of battleships to match.`,
+  choices: [
+    C('Keep the Philippines; become a Pacific power', 'Empire, with coaling stations and a canal to dig.', (s, n) => { P(s, n, 30); INF(s, n, 6); T(s, n, -120); addModifier(s, n, 'pacific_empire', 'Pacific empire', 12 * 365, { trade: 0.04, militaryMorale: 0.03 }); return 'Manila, Guam and Puerto Rico fly the Stars and Stripes. Anti-imperialists lose the vote and win the argument posterity remembers.'; }),
+    C('Liberate Cuba and the Philippines alike', 'A war for independence, not annexation.', (s, n) => { P(s, n, 18); addRel(s, n, 'GBR', 10); RAD(s, n, -0.02); return 'American troops sail home behind two new republics. The navy lobby notes, correctly, that coaling stations would have been useful.'; }),
+  ] }),
+E({ id: 'fra_dreyfus_affair', category: 'great_power', nation: 'FRA', major: true,
+  title: '1894-99: The Dreyfus Affair',
+  trigger: s => alive(s, 'FRA') && yearBetween(s, 1894, 1899),
+  text: () => `Captain Alfred Dreyfus, a Jewish artillery officer, is convicted of treason on forged evidence and shipped to Devil's Island; when the real traitor, Esterhazy, is identified, the army staff covers up rather than confess error. Émile Zola's "J'accuse...!" in January 1898 splits France into two armed camps of print: Dreyfusards for the Republic of rights, anti-Dreyfusards for army, church and nation against the supposed syndicate. The affair is a stress test of whether the Third Republic's institutions - courts, press, parliament - can overrule its own general staff. They can, barely: a retrial, a pardon, eventual rehabilitation, and a generation of officers taught that the Republic, not the army, is sovereign. The Catholic-nationalist right, discredited, watches the separation of church and state follow in 1905.`,
+  choices: [
+    C('Let justice run: retrial and rehabilitation', 'The Republic is stronger than its general staff.', (s, n) => { P(s, n, 15); RAD(s, n, -0.03); igShift(s, n, 'intelligentsia', 12); igShift(s, n, 'military', -8); addModifier(s, n, 'dreyfus_resolution', 'Republican legality vindicated', 10 * 365, { radicals: -0.02 }); return 'Dreyfus is pardoned, then cleared. Zola is buried in the Panthéon; the army learns civilian supremacy the hard way.'; }),
+    C('Protect the army; the verdict stands', 'Honour of the flag above one officer.', (s, n) => { P(s, n, -15); RAD(s, n, 0.05); igShift(s, n, 'military', 10); igShift(s, n, 'intelligentsia', -12); addModifier(s, n, 'dreyfus_wound', 'The Dreyfus wound', 10 * 365, { radicals: 0.03 }); return 'Devil\'s Island keeps its prisoner and France keeps its wound. Every future crisis will reopen it.'; }),
+  ] }),
+E({ id: 'rus_witte_industrialization', category: 'great_power', nation: 'RUS', major: true,
+  title: '1892-99: Witte\'s System — Industry by Decree',
+  trigger: s => alive(s, 'RUS') && yearBetween(s, 1892, 1899),
+  text: () => `Sergei Witte, finance minister from 1892, sets out to industrialize an autocracy without liberalizing it: protective tariffs, the gold standard in 1897 to lure French capital, state orders for rails and steel, the Trans-Siberian Railway crawling toward Vladivostok, and a vodka monopoly to fund it all. Growth rates rival Germany's; so do the dislocations. Peasants pay for industry through taxes and dear manufactures, a factory proletariat concentrates in St. Petersburg and the Donbass, and the regime that sponsors modernization arrests the modernizers. Witte's wager - that economic power can be had without political change - is the central gamble of late imperial Russia, and 1905 will present the bill.`,
+  choices: [
+    C('Full Witte system: gold, tariffs, Trans-Siberian', 'Industry first; politics can wait.', (s, n) => { T(s, n, -200); P(s, n, 20); addRel(s, n, 'FRA', 15); addModifier(s, n, 'witte_system', 'Witte industrialization', 12 * 365, { production: 0.06, radicals: 0.02 }); return 'French loans pour in, blast furnaces multiply, and the Siberian rails advance a verst a day. So does the factory inspectorate\'s file of strikes.'; }),
+    C('Slow down; protect the peasant commune', 'Stability over smokestacks.', (s, n) => { RAD(s, n, -0.03); addModifier(s, n, 'agrarian_caution', 'Agrarian caution', 8 * 365, { production: -0.02 }); return 'The treasury breathes easier and the villages stay quiet. German steel output pulls away, and the general staff notices.'; }),
+  ] }),
+E({ id: 'ger_naval_laws_1898', category: 'great_power', nation: 'GER', major: true,
+  title: '1898: Weltpolitik and the Naval Laws',
+  trigger: s => alive(s, 'GER') && yearBetween(s, 1897, 1900),
+  text: () => `Bismarck is gone, the Reinsurance Treaty with Russia has lapsed, and Wilhelm II demands Germany's "place in the sun." Admiral Tirpitz sells the Reichstag a Naval Law in 1898 - and a doubled one in 1900 - for a battle fleet that can only be aimed at one opponent: Britain, whose two-power standard now has a named challenger building hulls twenty minutes from the North Sea. Tirpitz's "risk theory" holds that Britain will conciliate rather than fight a fleet strong enough to wound it. Instead Britain settles with France and Russia, and the fleet built to win respect manufactures the encirclement it was meant to break. It is the century's most expensive lesson in how prestige weapons create the coalition they deter.`,
+  choices: [
+    C('Pass the Naval Laws; build the risk fleet', 'A place in the sun, at dreadnought prices.', (s, n) => { T(s, n, -250); P(s, n, 25); addRel(s, n, 'GBR', -35); addModifier(s, n, 'naval_race', 'Naval race with Britain', 12 * 365, { militaryMorale: 0.04 }); return 'Keels are laid at Kiel and Wilhelmshaven. In London, the Admiralty quietly reclassifies Germany as the probable enemy.'; }),
+    C('Army first; keep Britain neutral', 'Bismarck\'s satiated Germany, maintained.', (s, n) => { P(s, n, 5); addRel(s, n, 'GBR', 15); addModifier(s, n, 'continental_primacy', 'Continental primacy', 10 * 365, { militaryMorale: 0.03 }); return 'The Reichstag funds corps instead of hulls. London, unthreatened, keeps its quarrels with France and Russia.'; }),
+  ] }),
+E({ id: 'jpn_triple_intervention', category: 'asia', nation: 'JPN', major: true,
+  title: '1895: The Triple Intervention',
+  trigger: s => alive(s, 'JPN') && yearBetween(s, 1895, 1898) && (fired(s, 'sino_japanese_war:JPN') || fired(s, 'sino_japanese_war') || year(s) >= 1896),
+  text: () => `Victory over Qing China brings Japan Taiwan and the Liaodong Peninsula - for six days. Russia, Germany and France then "advise" Tokyo to return Liaodong, with fleets to underline the advice, and Japan, its treasury empty and its army exhausted, obeys. The humiliation is seared into a generation: the powers that preach international law practise it as a cartel. Tokyo's answer is methodical - a ten-year military expansion funded by the Chinese indemnity, an alliance sought with Britain (signed 1902), and a fixed intention to settle accounts with Russia in Manchuria and Korea. Every Japanese schoolchild learns the phrase "Triple Intervention" the way Romanian ones learn the Memorandum trial: as proof that right without power is a petition.`,
+  choices: [
+    C('Swallow it; rearm for the rematch', 'Liaodong returned, lesson learned.', (s, n) => { P(s, n, -10); RAD(s, n, 0.03); addRel(s, n, 'RUS', -30); addRel(s, n, 'GBR', 15); addModifier(s, n, 'triple_intervention_lesson', 'Lesson of the Triple Intervention', 12 * 365, { militaryMorale: 0.05, production: 0.03 }); return 'The indemnity becomes battleships and divisions. In St. Petersburg they lease Port Arthur and call it prudence.'; }),
+    C('Defy the three powers', 'Hold Liaodong and dare them to take it.', (s, n) => { P(s, n, 15); WE(s, n, 0.05); addRel(s, n, 'RUS', -50); addRel(s, n, 'GER', -30); addRel(s, n, 'FRA', -30); return 'Tokyo refuses and the cartel must choose between war and embarrassment. Europe discovers Japan will not be advised twice.'; }),
+  ] }),
+E({ id: 'aus_badeni_crisis_1897', category: 'great_power', nation: 'AUS', major: true,
+  title: '1897: The Badeni Crisis — Language as Dynamite',
+  trigger: s => alive(s, 'AUS') && yearBetween(s, 1897, 1900),
+  text: () => `Count Badeni, minister-president of Cisleithania, decrees that officials in Bohemia must work in both German and Czech - a modest reform that detonates the empire's nationality politics. German deputies filibuster the Reichsrat with whistles and inkpots, Viennese students riot, Czech crowds answer in Prague, and Badeni falls within the year. The monarchy that governs eleven nationalities discovers it cannot change the language of a tax form without a constitutional crisis. Parliamentary government in the Austrian half effectively dies here; emperors will rule by emergency decree while national parties perfect obstruction. Franz Joseph's empire still functions - trains run, budgets pass by paragraph 14 - but it has stopped being able to reform itself, which in this century is the same as a death sentence postponed.`,
+  choices: [
+    C('Impose the language ordinances', 'Czech equality in Bohemia, whatever Vienna says.', (s, n) => { RAD(s, n, 0.04); igShift(s, n, 'intelligentsia', 8); addModifier(s, n, 'badeni_ordinances', 'Badeni language ordinances', 8 * 365, { radicals: 0.02, taxEfficiency: 0.02 }); return 'Bilingual officials take their posts under police guard. Prague celebrates; German Bohemia begins looking to Berlin.'; }),
+    C('Withdraw them; govern by decree', 'Order first, reform never.', (s, n) => { RAD(s, n, -0.02); P(s, n, -10); addModifier(s, n, 'paragraph_14', 'Rule by emergency decree', 10 * 365, { radicals: 0.02 }); return 'Badeni resigns and the ordinances die with him. The Reichsrat becomes theatre; the bureaucracy becomes the state.'; }),
+  ] }),
+E({ id: 'rom_constitutional_era', category: 'romania', nation: 'any', major: true,
+  title: '1888-1900: The Constitutional Era — Rotation and Oil',
+  trigger: (s, n) => n === romanianState(s) && yearBetween(s, 1888, 1900)
+    && !(N(s, n) && N(s, n).suzerain) && owns(s, n, 'bucharest'),
+  text: () => `Carol's Romania settles into its mature rhythm: National Liberals under the Brătianu dynasty and Conservatives under Catargiu and Carp rotate in office by royal appointment first and elections after - the rotativă, in which the king chooses a government and the government manufactures its majority through the census colleges. The 1884 constitutional revision widened the franchise without breaking the system. Beneath the rotation, the state builds: the 1887 tariff shelters infant industry, railways bind the grain ports to the interior, Constanța rises as a Black Sea harbour, and Prahova oil begins its climb from lamp fuel to strategic substance. The unbuilt thing is the village: peasant land hunger, usury and the great estates wait beneath the constitutional façade, and 1907 is already legible to anyone who rides through a Moldavian village in spring.`,
+  choices: [
+    C('Protectionist industry: tariffs, railways, oil', 'Build a national economy behind the 1887 tariff.', (s, n) => { T(s, n, -100); P(s, n, 15); igShift(s, n, 'industrialists', 10); addModifier(s, n, 'constitutional_industry', 'Constitutional-era industrial promotion', 12 * 365, { production: 0.05 }); return 'Textile mills and refineries rise behind the tariff wall. Boyar exporters curse dear manufactures and sell grain anyway.'; }),
+    C('Agrarian free trade; land reform first', 'Feed Europe, and quiet the villages before they march.', (s, n) => { RAD(s, n, -0.04); igShift(s, n, 'rural_folk', 10); igShift(s, n, 'landowners', -8); addModifier(s, n, 'village_settlement', 'Village settlement', 10 * 365, { radicals: -0.03, production: 0.02 }); return 'Credit banks and land purchases reach the villages a generation early. The estates shrink; so does the crowd available for a 1907.'; }),
+  ] }),
 E({ id: 'rus_japanese_war_1904', sandboxOnly: true, category: 'great_power', nation: 'RUS', major: true,
   title: '1904-05: War with Japan — Tsushima',
   trigger: s => alive(s, 'RUS') && yearBetween(s, 1904, 1907),
@@ -1056,8 +1133,8 @@ E({ id: 'russian_revolution_1917', sandboxOnly: true, category: 'great_power', n
 // ================= GENERIC / DYNAMIC =================
 const generic = e => E(Object.assign({ category: 'generic', nation: 'any', perNation: true, once: false, historical: false, maxFires: 4 }, e));
 const GENERIC_EVENTS = [
-generic({ id: 'harvest_failure', title: 'Harvest Failure', cooldownYears: 4,
-  trigger: (s, n) => alive(s, n) && year(s) >= 1837 && hashChance(s, n, 'harvest', 0.05),
+generic({ id: 'harvest_failure', title: 'Harvest Failure', cooldownYears: 8, maxFires: 3,
+  trigger: (s, n) => alive(s, n) && year(s) >= 1837 && hashChance(s, n, 'harvest', 0.035),
   text: () => `Drought, hail, or a wet autumn has cut the grain harvest across whole districts. In an economy where most people eat what they grow and the state taxes what they sell, a failed harvest is simultaneously a food crisis, a revenue crisis, and a recruiting crisis: bread prices spike in towns, peasants eat seed corn, and landlords demand dues in kind from empty barns. The politics of hunger are older than any ideology — granaries, export bans, and relief works are the state's oldest tools, and using them late is remembered longer than using them badly.`,
   choices: [
     C('Open granaries; ban grain exports', 'Feed people first; merchants and revenue suffer.', (s, n) => { T(s, n, -70); RAD(s, n, -0.04); return 'State grain reaches the towns and prices ease. Export houses protest; the villages survive to sow again.'; }),
@@ -1070,8 +1147,8 @@ generic({ id: 'railway_mania', title: 'Railway Mania', cooldownYears: 6,
     C('Guarantee railway bonds', 'Fast construction; the state underwrites the risk.', (s, n) => { T(s, n, -90); addModifier(s, n, 'railway_boom', 'Railway boom', 8 * 365, { production: 0.05, taxEfficiency: -0.02 }); return 'Lines radiate from the capital. So, eventually, do the bondholders\' claims.'; }),
     C('Build a state network slowly', 'Fewer lines, publicly owned, strategically chosen.', (s, n) => { T(s, n, -130); addModifier(s, n, 'state_network', 'State railway network', 10 * 365, { production: 0.03, militaryMorale: 0.02 }); return 'The network grows at treasury speed and answers to the general staff. Promoters curse; quartermasters bless.'; }),
   ] }),
-generic({ id: 'cholera_outbreak', title: 'Cholera', cooldownYears: 5,
-  trigger: (s, n) => alive(s, n) && year(s) >= 1836 && hashChance(s, n, 'cholera', 0.045),
+generic({ id: 'cholera_outbreak', title: 'Cholera', cooldownYears: 9, maxFires: 3,
+  trigger: (s, n) => alive(s, n) && year(s) >= 1836 && hashChance(s, n, 'cholera', 0.032),
   text: () => `Cholera arrives along the trade routes — down the Danube, through the ports, along the new railways — and kills by dehydration in days. The century's medicine argues miasma versus germs while the century's cities, with their shared wells and open sewers, decide the outcome. Epidemics are state-building events in disguise: quarantine cordons, sanitary boards, waterworks, and statistics all advance because cholera frightens elites who ignore peasant mortality. It also frightens armies; more soldiers in this century die of disease than of bullets, a fact every mobilization plan quietly assumes.`,
   choices: [
     C('Quarantines and sanitary boards', 'Cordons, clean water, and burial reform.', (s, n) => { T(s, n, -60); RAD(s, n, -0.02); addModifier(s, n, 'sanitary_reform', 'Sanitary reform', 8 * 365, { popGrowth: 0.02 }); return 'The outbreak burns out behind cordons. The waterworks, once built, keep saving lives no one counts.'; }),
@@ -1098,15 +1175,16 @@ generic({ id: 'transylvania_minority_tension', title: 'Minority Tension in Trans
     C('Fund minority schools; police even-handedly', 'De-escalate at village level.', (s, n) => { T(s, n, -40); RAD(s, n, -0.03); addRel(s, n, 'ROM', 8); return 'Romanian and Saxon schools get subsidies and the gendarmes get instructions. The temperature drops a degree.'; }),
     C('Back Magyarization', 'One state language, one administration, no exceptions.', (s, n) => { RAD(s, n, 0.05); addRel(s, n, 'ROM', -15); return 'County offices switch to Hungarian and Romanian petitions go unanswered. Bucharest\'s school subsidies double.'; }),
   ] }),
-generic({ id: 'danube_flood', title: 'Danube Flood', cooldownYears: 4,
-  trigger: (s, n) => alive(s, n) && ownsAny(s, n, ['galati', 'braila', 'giurgiu', 'tulcea', 'constanta']) && hashChance(s, n, 'flood', 0.07),
+generic({ id: 'danube_flood', title: 'Danube Flood', cooldownYears: 8, maxFires: 3,
+  trigger: (s, n) => alive(s, n) && ownsAny(s, n, ['galati', 'braila', 'giurgiu', 'tulcea', 'constanta']) && hashChance(s, n, 'flood', 0.045),
   text: () => `The Danube in spring flood is a second geography: levees overtop, the Brăila and Galați waterfronts go under, grain in riverside silos rots, and the delta villages take to boats. The river that carries the export economy also periodically confiscates it. Flood control — embankments, dredging, the international Danube Commission's works at the Sulina mouth — is unglamorous statecraft with a higher return than most palaces, and a test of whether the state exists for its river towns or only taxes them.`,
   choices: [
     C('Relief and embankments', 'Spend now; the river will be back.', (s, n) => { T(s, n, -70); RAD(s, n, -0.03); addModifier(s, n, 'danube_works', 'Danube embankments', 8 * 365, { production: 0.02 }); return 'Engineers raise the levees and the relief boats reach the delta. Next spring is a test, not a catastrophe.'; }),
     C('Minimal relief; blame the river', 'The treasury is not a charity.', (s, n) => { T(s, n, -15); RAD(s, n, 0.05); return 'The waters recede and the resentment does not. River towns keep their own accounts.'; }),
   ] }),
 generic({ id: 'oil_discovery', title: 'Oil Discovery', cooldownYears: 8,
-  trigger: (s, n) => alive(s, n) && year(s) >= 1857 && ownsAny(s, n, ['ploiesti', 'baku', 'galicia', 'hanover']) && hashChance(s, n, 'oil', 0.08),
+  trigger: (s, n) => alive(s, n) && year(s) >= 1857 && ownsAny(s, n, ['ploiesti', 'baku', 'galicia', 'hanover'])
+    && (hasTech(s, n, 'oil_drilling') || year(s) >= 1875) && hashChance(s, n, 'oil', 0.08),
   text: () => `Drillers strike oil in commercial quantity. Within a decade the substance moves from lamp fuel to strategic resource: navies convert from coal, motor transport appears, and general staffs begin marking oilfields the way they mark fortresses. The political economy is immediate — concessions, royalties, foreign majors with more capital than the state, and a new kind of nationalist argument about subsoil wealth. Whoever governs the oilfield governs a piece of the next war's logistics.`,
   choices: [
     C('License foreign majors', 'Royalties now; dependence later.', (s, n) => { T(s, n, 150); addModifier(s, n, 'oil_boom', 'Oil boom', 10 * 365, { production: 0.05 }); return 'Derricks rise and royalties flow. Foreign engineers know your subsoil better than your ministry does.'; }),
@@ -2226,15 +2304,17 @@ function ensureState(s) {
 }
 function eligible(s) {
   const out = [];
+  // Perf: alive list + fired set once per scan (was rebuilt per event).
+  const aliveIds = Object.keys(s.nations || {}).filter(id => alive(s, id));
+  const aliveSet = new Set(aliveIds);
+  const firedSet = new Set(s.firedEvents || []);
   for (const e of EVENTS) {
     if (e.sandboxOnly && !s.sandboxMode) continue; // Pax Industria ends 1900
-    const nations = e.nation === 'any'
-      ? Object.keys(s.nations || {}).filter(id => alive(s, id))
-      : [e.nation];
+    const nations = e.nation === 'any' ? aliveIds : [e.nation];
     for (const nation of nations) {
-      if (!alive(s, nation)) continue;
+      if (!aliveSet.has(nation)) continue;
       const key = firedKey(e, nation);
-      if (e.once && s.firedEvents.includes(key)) continue;
+      if (e.once && firedSet.has(key)) continue;
       if (!e.once && e.maxFires && (s.eventCounts?.[key] || 0) >= e.maxFires) continue;
       if ((s.eventCooldowns[key] || 0) > (s.day || 0)) continue;
       let ok = false;

@@ -227,8 +227,10 @@ function pathOfRing(ring, close = true) {
 /* ---------------- ghost seeds ---------------------------------------------
    Extra Voronoi seeds assigned to a province: real towns and border
    features (river banks, crests, passes). Format: "lon,lat,provinceId;..."
-   They shape province polygons so borders track real geography. They do
-   NOT affect gameplay adjacency (that stays in src/data.js).              */
+   They shape province polygons so borders track real geography. Gameplay
+   adjacency is derived from the drawn borders (tools/build-adjacency.mjs
+   regenerates the table in src/data.js), so after changing seeds or
+   rebuilding the map, re-run that tool and tests/adjacency.test.js.     */
 const GHOST_SEEDS = [
   // --- Romania / Danube / Prut / Carpathians (flagship detail) ---
   // Wallachia towns + north-bank Danube ports
@@ -250,9 +252,12 @@ const GHOST_SEEDS = [
   '26.37,47.2,piatra_neamt;26.1,46.91,piatra_neamt;26.5,46.85,piatra_neamt',
   '26.62,46.08,bacau;26.2,46.55,bacau;26.85,46.45,bacau;27.05,46.35,bacau',
   '27.45,46.83,vaslui;27.6,46.45,vaslui',
-  '28.07,46.28,husi;27.95,46.9,husi',
+  // West-bank Prut only: seeds at 28.07,46.28 / 27.95,46.9 sat EAST of the
+  // Prut and carved Moldavian enclaves out of Russian Bessarabia (Hincesti /
+  // Cantemir districts). Husi town + Murgeni anchor the west bank instead.
+  '27.98,46.68,husi;27.92,46.2,husi;27.85,46.5,husi',
   '27.3,46.05,tecuci;27.55,45.75,tecuci',
-  '28.03,45.85,galati;27.75,45.65,galati',
+  '27.9,45.8,galati;27.75,45.65,galati',
   '26.3,47.46,iasi;27.78,47.2,iasi;27.35,47.35,iasi;27.1,47.05,iasi',
   '26.4,47.96,botosani;26.59,48.2,botosani;26.85,47.97,botosani;26.75,47.55,botosani;26.25,48.15,botosani',
   '27.45,46.05,barlad;27.85,46.35,barlad',
@@ -272,10 +277,10 @@ const GHOST_SEEDS = [
   '25.36,47.35,suceava;25.56,47.53,suceava;25.89,47.55,suceava;25.92,47.84,suceava;26.05,47.35,suceava',
   '25.72,48.16,cernauti;25.19,48.25,cernauti;25.85,48.45,cernauti;26.05,48.35,cernauti',
   // Bessarabia (Russia) + east-bank Prut / west-bank Dniester
-  '27.95,47.2,chisinau;28.82,47.38,chisinau;28.3,47.25,chisinau;28.96,47.75,chisinau',
+  '27.95,47.2,chisinau;28.82,47.38,chisinau;28.3,47.25,chisinau;28.96,47.75,chisinau;28.59,46.83,chisinau',
   '27.3,48.17,balti;27.71,47.57,balti;28.3,48.16,balti;27.55,48.05,balti;26.49,48.51,balti;26.75,48.45,balti',
   '28.25,46.48,bender;29.41,46.64,bender;29.67,46.51,bender;29.17,47.27,bender',
-  '28.19,45.9,ismail;28.61,45.68,ismail;28.28,45.45,ismail;29.27,45.43,ismail;29.58,45.4,ismail;28.67,45.9,ismail;28.66,46.3,ismail;30.35,46.19,ismail;29.9,46.0,ismail;30.1,46.35,ismail',
+  '28.19,45.9,ismail;28.61,45.68,ismail;28.28,45.45,ismail;29.27,45.43,ismail;29.58,45.4,ismail;28.67,45.9,ismail;28.66,46.3,ismail;30.35,46.19,ismail;29.9,46.0,ismail;30.1,46.35,ismail;28.2,46.28,ismail',
   // Dobruja (Ottoman) + south Dobruja
   '28.27,44.25,constanta;28.03,44.34,constanta;28.55,43.85,constanta',
   '28.72,44.89,tulcea;28.46,45.27,tulcea;29.08,45.09,tulcea;29.66,45.16,tulcea;29.6,44.9,tulcea;28.13,45.24,tulcea;27.95,44.69,tulcea;28.32,44.87,tulcea',

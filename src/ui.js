@@ -1565,10 +1565,12 @@ function buildMap() {
       el, x: p.x + off[0], y: p.y + off[1], dyPx: capital ? -12 : -10,
       text: p.name, kind: 'province',
       fontPx: major ? 13 : capital ? 11.5 : romanian ? 11 : 10.5,
-      minK: major ? 0 : capital ? 1.5 : romanian ? 4.0
+      // Romanian core labels appear earlier and outrank nation/geo labels
+      // (760-840) so the dense core does not lose collisions to them.
+      minK: major ? 0 : capital ? 1.5 : romanian ? 2.6
         : (p.pop || 0) >= 700 ? 2.2 : (p.pop || 0) >= 400 ? 3.0 : 6.2,
       priority: major ? 1000 : capital ? 900 + Math.min(60, (p.pop || 0) / 40)
-        : romanian ? 820 + Math.min(40, (p.pop || 0) / 12)
+        : romanian ? 875 + Math.min(40, (p.pop || 0) / 12)
         : 420 + Math.min(120, (p.pop || 0) / 14),
     });
   }
@@ -2354,6 +2356,24 @@ function provincePanel() {
       <dt>Religion</dt><dd>${esc(titleCase(p.religion || '—'))}</dd>
       ${isNum(p.occupation) && p.occupation > 0 ? `<dt>Occupation</dt><dd>${fmt(pct(p.occupation))}%</dd>` : ''}
     </dl>
+    ${(() => {
+      // State layer: aggregates for the named state this province belongs
+      // to (owner's slice when the state is split), plus incorporation.
+      if (!p.state || typeof sim().stateStats !== 'function' || !G.state) return '';
+      let st = null;
+      try { st = sim().stateStats(G.state, p.state, p.owner); } catch { st = null; }
+      if (!st) return '';
+      const incorp = isNum(p.incorporation) ? p.incorporation : 1;
+      return `<div class="panel-section"><h3>State of ${esc(p.state)}</h3>
+        <dl class="kv">
+          <dt>Provinces / population</dt><dd>${fmt(st.provinceCount)} · ${fmt(st.pop)}k</dd>
+          <dt>GDP (annualized)</dt><dd>£${fmt(st.gdp)}k</dd>
+          <dt>Industry / employment</dt><dd>${fmt(st.industry, 1)} · ${fmt(pct(st.employment))}%</dd>
+          <dt>SoL / radicals / literacy</dt><dd>${fmt(st.sol, 1)} · ${fmt(pct(st.radicals))}% · ${fmt(pct(st.literacy))}%</dd>
+          <dt>Incorporation (state / here)</dt><dd>${fmt(pct(st.incorporation))}% / ${fmt(pct(incorp))}%${incorp < 0.7 ? ' — thin administration: market access and taxes suffer' : ''}</dd>
+          ${isNum(p.marketAccess) ? `<dt>Market access here</dt><dd>${fmt(pct(p.marketAccess))}%</dd>` : ''}
+        </dl></div>`;
+    })()}
     ${profs.length ? `<div class="panel-section"><h3>Professions</h3>
       <div class="stacked">${profs.map(([k, v]) =>
         `<div style="width:${(100 * v / profTotal).toFixed(1)}%;background:${PROFESSION_COLORS[k] || '#b8a888'}" title="${esc(titleCase(k))} ${fmt(v)}k"></div>`).join('')}</div>
@@ -2429,7 +2449,16 @@ function sparkline(values) {
 function economyPanel() {
   const player = focusNation();
   const n = nationState(player); const s = stats(player);
-  const market = entriesOf(G.state.market);
+  // Round-2 market areas: rows show this nation's market price beside the
+  // world average; supply/demand are the local market's. Falls back to the
+  // world aggregate on old saves without state.markets.
+  const leaderId = n.marketId
+    || (typeof sim().marketLeaderOf === 'function' ? sim().marketLeaderOf(G.state, player) : player);
+  const localMarket = G.state.markets?.[leaderId] || null;
+  const market = localMarket ? entriesOf(localMarket.goods) : entriesOf(G.state.market);
+  const worldMarket = G.state.market || {};
+  const marketMembers = localMarket?.members?.length
+    ? localMarket.members : [player];
   const isMilitaryGood = (gid, def) => def.category === 'military' ||
     /arms|ammunition|artillery|uniform|ship|rifle|gun|shell/.test(gid);
   const shortageOf = (m, base) => {
@@ -2448,11 +2477,20 @@ function economyPanel() {
   const rows = market.map(([gid, m]) => {
     const def = getOf(data().GOODS, gid) || {};
     const base = isNum(m.basePrice) ? m.basePrice : def.basePrice;
+    const world = worldMarket[gid];
     const trend = isNum(m.price) && isNum(base)
       ? (m.price > base * 1.05 ? '<span class="neg">▲</span>' : m.price < base * 0.95 ? '<span class="pos">▼</span>' : '■') : '';
+    const vsWorld = isNum(m.price) && isNum(world?.price) && world.price > 0
+      ? m.price / world.price : null;
+    const vsWorldLabel = vsWorld === null ? ''
+      : vsWorld > 1.08 ? `<span class="neg">${fmt((vsWorld - 1) * 100)}% above world</span>`
+        : vsWorld < 0.92 ? `<span class="pos">${fmt((1 - vsWorld) * 100)}% below world</span>`
+          : '<span class="muted">near world price</span>';
     const shortage = isMilitaryGood(gid, def) ? shortageOf(m, base) : null;
-    return `<tr${shortage ? ' class="shortage-row"' : ''}><td><b>${esc(def.name || titleCase(gid))}</b>${shortage ? ' <span class="tag hard">⚠ shortage</span>' : ''}<br><span class="muted">${esc(def.category || '')}${shortage ? ' · ' + esc(shortage) : ''}</span></td>
-      <td class="num">${fmt(m.price, 2)} ${trend}<br><span class="muted">base ${fmt(base, 2)}</span></td>
+    const flow = (isNum(m.imports) && m.imports > 0.01) || (isNum(m.exports) && m.exports > 0.01)
+      ? `<br><span class="muted">imports ${fmt(m.imports || 0, 1)} · exports ${fmt(m.exports || 0, 1)}</span>` : '';
+    return `<tr${shortage ? ' class="shortage-row"' : ''}><td><b>${esc(def.name || titleCase(gid))}</b>${shortage ? ' <span class="tag hard">⚠ shortage</span>' : ''}<br><span class="muted">${esc(def.category || '')}${shortage ? ' · ' + esc(shortage) : ''}</span>${flow}</td>
+      <td class="num">${fmt(m.price, 2)} ${trend}<br><span class="muted">world ${fmt(world?.price, 2)} · base ${fmt(base, 2)}</span><br>${vsWorldLabel}</td>
       <td class="num">${fmt(m.supply, 1)}</td><td class="num">${fmt(m.demand, 1)}</td></tr>`;
   }).join('');
   const slider = (label, bind, value) => `<div class="slider-row">
@@ -2508,8 +2546,14 @@ function economyPanel() {
         }
         return '';
       })()}</div></div>` : ''}
-    <div class="panel-section"><h3>Market</h3>
-      ${rows ? `<table class="data"><thead><tr><th>Good</th><th class="num">Price</th><th class="num">Supply</th><th class="num">Demand</th></tr></thead>
+    <div class="panel-section"><h3>Market — ${esc(nationName(leaderId))} market area</h3>
+      <p class="muted">${leaderId === player
+        ? 'Your nation leads its own market area.'
+        : `Your nation trades in ${esc(nationName(leaderId))}'s market area (subject / customs union).`}
+      Members: ${marketMembers.map((id) => esc(nationName(id))).join(' · ')}.
+      ${isNum(localMarket?.openness) ? `Openness ${fmt(localMarket.openness * 100)}% — tariffs, coastline and blockade decide how far local prices can stray from the world average.` : ''}
+      Prices below are local, beside the world average; supply/demand are this market's.</p>
+      ${rows ? `<table class="data"><thead><tr><th>Good</th><th class="num">Local price</th><th class="num">Supply</th><th class="num">Demand</th></tr></thead>
       <tbody>${rows}</tbody></table>` : '<p class="empty-note">Market data appears after the first week settles.</p>'}
     </div>`);
 }
@@ -2596,56 +2640,89 @@ function decisionsHtml() {
 
 function movementsElectionsSection(player) {
   const n = nationState(player);
-  // Real movement/election state if the sim provides it.
-  const rawMovements = n.movements || G.state.movements?.[player] || G.state.politicalMovements?.[player];
-  const movements = entriesOf(rawMovements).map(([id, m]) =>
-    (typeof m === 'string' ? { id, name: m }
-      : { id: m?.id ?? m?.type ?? id, name: m?.name || (m?.type ? titleCase(m.type) : null),
-          support: isNum(m?.strength) ? m.strength / 100 : m?.support, ...m }))
-    .filter((m) => m && (m.name || m.id));
-  const election = n.election || n.nextElection || G.state.elections?.[player] || null;
-  const parties = entriesOf(n.parties || election?.parties).map(([id, pt]) =>
-    (typeof pt === 'string' ? { id, name: pt }
-      : { id: pt?.id ?? id, voteShare: isNum(pt?.support) ? pt.support / 100 : pt?.voteShare, ...pt }))
-    .filter((pt) => pt && (pt.name || pt.id));
-  const votingLaw = n.laws?.voting || n.laws?.franchise || n.laws?.suffrage;
-  const votingGroup = getOf(data().LAW_GROUPS, 'voting');
-  const votingLaws = Array.isArray(votingGroup?.laws) ? votingGroup.laws : [];
-  const votingName = votingLaws.find((l) => String(l.id) === String(votingLaw))?.name ||
-    (votingLaw ? titleCase(votingLaw) : null);
-  const noElections = votingLaw && /no_voting|autocracy|none|hereditary/.test(String(votingLaw));
-  // Derived pressure (labelled): unhappy powerful IGs + radical pops are
-  // what movements are made of, even before the sim names them.
-  const pressure = entriesOf(n.igs)
-    .map(([ig, v]) => ({ ig, clout: pct(v.clout),
-      approval: isNum(v.approval) ? (Math.abs(v.approval) <= 1.5 ? v.approval * 100 : v.approval) : 0 }))
-    .filter((x) => x.approval < -15 && x.clout > 5)
-    .sort((a, b) => a.approval - b.approval);
-  const radicals = pct(n.radicals);
+  const defs = data().MOVEMENT_DEFS || {};
+  const movements = (Array.isArray(n.movements) ? n.movements : [])
+    .filter((m) => m && (m.type || m.id))
+    .sort((a, b) => (b.strength || 0) - (a.strength || 0));
+  const parties = (Array.isArray(n.parties) ? n.parties : [])
+    .slice().sort((a, b) => (b.support || 0) - (a.support || 0));
+  const votingLaw = n.laws?.voting;
+  const votingName = (getOf(data().LAW_GROUPS, 'voting')?.laws || [])
+    .find((l) => String(l.id) === String(votingLaw))?.name || titleCase(votingLaw || '');
+  const gov = (n.government && typeof n.government === 'object') ? n.government : null;
+  const stageLabel = (m) => (sim().STAGE_LABELS?.[m.stage]) || titleCase(m.stage || 'organizing');
+  const platformText = (pt) => Object.entries(pt.platform || {})
+    .filter(([group, lawId]) => n.laws?.[group] !== lawId)
+    .slice(0, 3)
+    .map(([group, lawId]) => `${titleCase(group)}: ${titleCase(lawId)}`).join(' · ');
   return `<div class="panel-section"><h3>Movements &amp; elections</h3>
-    ${movements.length ? movements.map((m) => `<div class="card"><h4>${esc(m.name || titleCase(m.id))}</h4>
-      <div class="muted">${m.goal || m.demand ? esc(m.goal || m.demand) + ' · ' : ''}${isNum(m.support) ? `support ${fmt(pct(m.support))}% · ` : ''}${isNum(m.radicalism) ? `radicalism ${fmt(pct(m.radicalism))}% · ` : ''}${m.ig ? esc(getOf(data().INTEREST_GROUPS, m.ig)?.name || titleCase(m.ig)) : ''}</div>
-      ${isNum(m.support) ? barRow('Support', pct(m.support), fmt(pct(m.support)) + '%', pct(m.support) > 40 ? 'bad' : '') : ''}
-    </div>`).join('')
-    : `<p class="muted">No organised political movement yet. Radical pops: <b>${fmt(radicals)}%</b> —
-      movements (Chartism, abolitionism, socialism, separatism) grow from radicals and unhappy interest groups.</p>
-      ${pressure.length ? pressure.map((x) => `<div>${esc(getOf(data().INTEREST_GROUPS, x.ig)?.name || titleCase(x.ig))}
-        <span class="muted">approval ${fmtSigned(x.approval)} · clout ${fmt(x.clout)}% — movement pressure building</span></div>`).join('') : ''}`}
     <dl class="kv">
       <dt>Franchise</dt><dd>${esc(votingName || '—')}</dd>
-      <dt>Elections</dt><dd>${election
-        ? esc(election.nextDate || election.date || (isNum(election.nextDay) ? `in ${fmt(Math.max(0, election.nextDay - G.state.day))} days` : 'scheduled'))
-        : ['census_suffrage', 'universal_suffrage'].includes(votingLaw)
-          ? (isNum(n.lastElectionDay)
-            ? `every 4 years · next in ~${fmt(Math.max(0, n.lastElectionDay + 1460 - G.state.day))} days`
-            : 'every 4 years')
-          : noElections ? 'none under the current franchise' : 'no election scheduled'}</dd>
-      ${n.government || n.rulingParty ? `<dt>Government</dt><dd>${esc(n.government?.name || n.government || n.rulingParty)}</dd>` : ''}
+      <dt>Legitimacy</dt><dd>${isNum(n.legitimacy) ? fmt(n.legitimacy) : '—'}</dd>
+      ${gov ? `<dt>Government</dt><dd>${esc(gov.name)}${gov.coalition?.length > 1 ? ' (coalition)' : ''} · ${fmt(gov.share)}% of seats</dd>
+      <dt>Elections</dt><dd>every 4 years · next in ~${fmt(Math.max(0, (n.lastElectionDay ?? 0) + 1460 - G.state.day))} days</dd>`
+      : `<dt>Elections</dt><dd>${votingLaw === 'no_voting' ? 'none under the current franchise' : 'awaiting first election'}</dd>`}
     </dl>
-    ${parties.length ? `<div class="muted">Parties: ${parties.map((pt) =>
-      `${esc(pt.name || titleCase(pt.id))}${isNum(pt.voteShare) ? ` ${fmt(pct(pt.voteShare))}%` : ''}`).join(' · ')}</div>` : ''}
+    ${movements.length ? movements.map((m) => {
+      const type = m.type || m.id;
+      const def = defs[type] || {};
+      return `<div class="card"><h4>${esc(def.name || titleCase(type))}
+        <span class="tag ${m.strength >= 65 ? 'hard' : m.strength >= 45 ? '' : 'easy'}">${esc(stageLabel(m))}</span></h4>
+        <div class="muted">Demand: <b>${esc(m.demand || def.demand?.label || 'reform')}</b>
+        ${isNum(m.target) ? ` · pressure target ${fmt(m.target)}` : ''}${m.repression > 2 ? ` · repression backlash ${fmt(m.repression)}` : ''}</div>
+        ${def.desc ? `<div class="muted">${esc(def.desc)}</div>` : ''}
+        ${barRow('Strength', clamp(m.strength || 0, 0, 100), fmt(m.strength || 0), m.strength >= 65 ? 'bad' : '')}
+        <div class="btn-row">
+          <button type="button" class="btn btn-small btn-gold" data-action="movement-response" data-movement="${esc(type)}" data-response="concede"${obsAttr()}
+            title="Enact the demand (at once in a crisis), pay compensation, calm the streets">Concede</button>
+          <button type="button" class="btn btn-small btn-danger" data-action="movement-response" data-movement="${esc(type)}" data-response="repress"${obsAttr()}
+            title="Police, troops and prisons: strength falls now, radicalism and backlash rise">Repress</button>
+          <button type="button" class="btn btn-small" data-action="movement-response" data-movement="${esc(type)}" data-response="ignore"${obsAttr()}
+            title="Free today; the movement grows faster tomorrow">Ignore</button>
+        </div></div>`;
+    }).join('')
+    : `<p class="muted">No organised political movement yet. Radical pops: <b>${fmt(pct(n.radicals))}%</b> —
+      movements grow from conditions: radicals, low standard of living, literacy, unhappy interest
+      groups, discrimination and slavery.</p>`}
+    ${parties.length ? `<h4>Parties</h4>${parties.map((pt) => `<div class="card">
+      <h4>${esc(pt.name || titleCase(pt.id))} <span class="muted">${fmt(pt.support, 1)}%</span>
+      ${pt.inGovernment ? '<span class="tag easy">government</span>' : '<span class="tag">opposition</span>'}</h4>
+      ${barRow('Support', clamp(pt.support || 0, 0, 100), fmt(pt.support, 1) + '%', pt.inGovernment ? 'good' : '')}
+      ${platformText(pt) ? `<div class="muted">Platform vs current law: ${esc(platformText(pt))}. Government platforms bend law-enactment support.</div>` : ''}
+    </div>`).join('')}` : ''}
   </div>`;
 }
+function companiesSection(player) {
+  const n = nationState(player);
+  const all = entriesOf(data().COMPANIES);
+  if (!all.length) return '';
+  let detailed = [];
+  if (typeof sim().companiesOf === 'function') {
+    try { detailed = sim().companiesOf(G.state, player) || []; } catch { detailed = []; }
+  }
+  const chartered = new Map(detailed.map((c) => [c.id, c]));
+  const eligible = all.filter(([cid, comp]) => (comp.nations || []).includes(player));
+  if (!eligible.length && !detailed.length) return '';
+  const year = G.state.date?.y ?? 1836;
+  return `<div class="panel-section"><h3>Chartered companies (${detailed.length}/3)</h3>
+    ${detailed.length ? detailed.map((c) => `<div class="card"><h4>${esc(c.name)}
+      <span class="muted">level ${fmt(c.state?.level || 1)} · HQ ${esc(prov(c.state?.hq).name)}</span></h4>
+      <div class="muted">${esc(c.desc || '')}</div>
+      ${barRow('Prosperity', clamp(c.state?.prosperity || 0, 0, 100), fmt(c.state?.prosperity || 0), (c.state?.prosperity || 0) > 62 ? 'good' : '')}
+      <div class="muted">Throughput +${fmt((c.effect?.throughput || 0) * 100, 1)}% on ${(c.buildings || []).map(titleCase).join(', ')}
+        · dividends £${fmt(c.effect?.dividendPerMonth || 0, 1)}k/mo${c.detail?.note ? ` · ${esc(c.detail.note)}` : ''}</div>
+      <div class="btn-row"><button type="button" class="btn btn-small" data-action="expand-company"
+        data-company="${esc(c.id)}" ${(c.state?.level || 1) >= 5 ? 'disabled' : obsAttr()}>Expand company</button></div>
+    </div>`).join('') : '<p class="empty-note">No chartered companies. Prosperity follows the industry they serve; expansion multiplies the effect.</p>'}
+    ${eligible.filter(([cid]) => !chartered.has(cid)).map(([cid, comp]) => `<div class="card">
+      <h4>${esc(comp.name)} <span class="muted">charter £${fmt(comp.cost)}k${year < comp.year ? ` · from ${comp.year}` : ''}</span></h4>
+      <div class="muted">${esc(comp.desc || '')}</div>
+      <div class="btn-row"><button type="button" class="btn btn-small btn-gold" data-action="charter-company"
+        data-company="${esc(cid)}" ${year < comp.year || detailed.length >= 3 ? 'disabled' : obsAttr()}>Charter</button></div>
+    </div>`).join('')}
+  </div>`;
+}
+
 function politicsPanel() {
   const player = focusNation();
   const n = nationState(player);
@@ -2677,6 +2754,7 @@ function politicsPanel() {
     <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
     ${worldSystemsSection(player)}
     ${movementsElectionsSection(player)}
+    ${companiesSection(player)}
     <div class="panel-section"><h3>Decisions</h3>${decisionsHtml()}</div>
     <div class="panel-section"><h3>Interest groups</h3>
       ${igs.length ? igs.map(([igid, ig]) => {
@@ -2869,6 +2947,62 @@ function warCard(w) {
     </div>` : `<div class="muted">${(w.goals || []).map((g) => esc(goalText(g))).join('<br>') || 'No stated war goals'}</div>`}
   </div>`;
 }
+function fleetsSection(player) {
+  const fleets = fleetsList().filter((f) => f.nation === player);
+  const classes = data().SHIP_CLASSES || {};
+  const composition = (f) => Object.entries(f.classes || {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => (classes[b[0]]?.guns || 0) - (classes[a[0]]?.guns || 0))
+    .map(([cid, count]) => `${count}× ${esc(classes[cid]?.name || titleCase(cid))}`).join(' · ')
+    || `${fmt(f.ships)} ships`;
+  const fleetStats = (f) => {
+    let power = null, coal = null, blockade = null;
+    try { if (typeof mil().fleetPower === 'function') power = mil().fleetPower(G.state, f); } catch { /* ignore */ }
+    try { if (typeof mil().coalingStatus === 'function') coal = mil().coalingStatus(G.state, f); } catch { /* ignore */ }
+    try { if (f.blockading && typeof mil().blockadeStrengthOf === 'function') blockade = mil().blockadeStrengthOf(G.state, f); } catch { /* ignore */ }
+    return { power, coal, blockade };
+  };
+  let capacity = null;
+  try { if (typeof mil().seaTransportCapacity === 'function') capacity = mil().seaTransportCapacity(G.state, player); } catch { /* ignore */ }
+  // Build yard: selected owned coastal province, else the best shipyard/port.
+  const owned = allProvinces().filter((p) => p.owner === player && (p.coastal || p.port));
+  const selected = G.selectedProvince ? prov(G.selectedProvince) : null;
+  const yard = (selected && selected.owner === player && (selected.coastal || selected.port)) ? selected
+    : owned.slice().sort((a, b) => ((b.buildings?.shipyard?.level || 0) * 1000 + (b.pop || 0))
+      - ((a.buildings?.shipyard?.level || 0) * 1000 + (a.pop || 0)))[0];
+  let buildable = [];
+  if (yard && typeof mil().availableShipClasses === 'function') {
+    try { buildable = mil().availableShipClasses(G.state, player, yard.id) || []; } catch { buildable = []; }
+  }
+  return `<div class="panel-section"><h3>Fleets &amp; blockade</h3>
+    ${capacity != null ? `<p class="muted">Sea lift: <b>${fmt(capacity, 1)} brigades</b> (merchantmen + transport hulls).
+      Steam fleets need a friendly port within coaling range or lose effectiveness.</p>` : ''}
+    ${fleets.length ? fleets.map((f) => {
+      const st = fleetStats(f);
+      return `<div class="card"><h4>⚓ ${esc(f.name || 'Fleet')} <span class="muted">at ${esc(prov(f.province).name)}${f.blockading ? ` · blockading ${esc(prov(f.blockading).name)}` : ''}</span></h4>
+        <div class="muted">${composition(f)}<br>
+        ${fmt(f.ships)} ships · readiness ${fmt(f.strength)}${st.power != null ? ` · power ${fmt(st.power)}` : ''}
+        ${st.blockade != null ? ` · blockade strength ${fmt(st.blockade * 100)}%` : ''}
+        ${st.coal ? (st.coal.steamShare > 0
+          ? (st.coal.inRange ? ' · coaling in range' : ` · <b>beyond coaling range</b> (${fmt(st.coal.distance)} from ${esc(prov(st.coal.nearestPort).name)}, effectiveness ${fmt(st.coal.effectiveness * 100)}%)`)
+          : ' · sail (no coaling needed)') : ''}
+        ${(f.buildQueue || []).length ? `<br>On the slipway: ${f.buildQueue.map((q) => `${q.count}× ${esc(classes[q.classId]?.name || titleCase(q.classId))} (ready in ~${fmt(Math.max(0, q.readyDay - G.state.day))} days)`).join(', ')}` : ''}</div>
+        ${barRow('Readiness', clamp(f.strength || 0, 0, 100), fmt(f.strength || 0), (f.strength || 0) < 45 ? 'bad' : 'good')}
+        <div class="btn-row">
+          <button type="button" class="btn btn-small" data-action="blockade" data-fleet="${esc(f.id)}"
+            ${G.selectedProvince ? obsAttr() : 'disabled'}>Blockade selected province${G.selectedProvince ? ` (${esc(prov(G.selectedProvince).name)})` : ''}</button>
+          <button type="button" class="btn btn-small" data-action="fleet-return" data-fleet="${esc(f.id)}"${obsAttr()}>Return to port</button>
+        </div></div>`;
+    }).join('') : '<p class="empty-note">No fleets. Build hulls below or recruit from a port province.</p>'}
+    ${yard && buildable.length ? `<h4>Build at ${esc(yard.name)}${yard.buildings?.shipyard ? ` (shipyard level ${yard.buildings.shipyard.level})` : ' (no shipyard)'}</h4>
+      <p class="muted">Select another coastal province to change yard. Hulls consume market goods; capital ships take months on the slipway.</p>
+      ${buildable.map((c) => `<div class="card"><h4>${esc(c.name)} <span class="muted">£${fmt(c.cost)}k · guns ${c.guns} · armour ${c.armor} · speed ${c.speed} · range ${c.range}${c.transport ? ` · lifts ${c.transport} brigades` : ''}</span></h4>
+        <div class="muted">${esc(c.desc || '')}${c.reason ? ` <b>${esc(c.reason)}.</b>` : ''}</div>
+        <div class="btn-row"><button type="button" class="btn btn-small" data-action="build-ship"
+          data-province="${esc(yard.id)}" data-class="${esc(c.id)}" ${c.ok ? obsAttr() : 'disabled'}>Lay down ${esc(c.name)}</button></div>
+      </div>`).join('')}` : ''}
+  </div>`;
+}
 function militaryPanel() {
   const player = focusNation();
   const n = nationState(player);
@@ -2889,13 +3023,7 @@ function militaryPanel() {
     <div class="panel-section"><h3>${isObserver() ? esc(nationName(player)) + ' armies' : 'Your armies'}</h3>
       ${mine.length ? mine.map(armyCard).join('') : '<p class="empty-note">No armies. Recruit brigades from a province panel.</p>'}
     </div>
-    <div class="panel-section"><h3>Fleets &amp; blockade</h3>
-      ${fleets.length ? fleets.map((f) => `<div class="card"><h4>⚓ Fleet at ${esc(prov(f.province).name)}</h4>
-        <div class="muted">${fmt(f.ships)} ships · strength ${fmt(f.strength)}${f.blockading ? ` · blockading ${esc(prov(f.blockading).name)}` : ''}</div>
-        <div class="btn-row"><button type="button" class="btn btn-small" data-action="blockade" data-fleet="${esc(f.id)}"
-          ${G.selectedProvince ? obsAttr() : 'disabled'}>Blockade selected province${G.selectedProvince ? ` (${esc(prov(G.selectedProvince).name)})` : ''}</button></div>
-      </div>`).join('') : '<p class="empty-note">No fleets. Recruit one from a port province.</p>'}
-    </div>
+    ${fleetsSection(player)}
     ${battlesList().length ? `<div class="panel-section"><h3>Battle reports</h3>
       ${battlesList().map(battleReportHtml).join('')}</div>` : ''}
     <div class="panel-section"><h3>Wars</h3>
@@ -3379,7 +3507,8 @@ const PLAYER_ACTIONS = new Set(['build', 'cancel-construction', 'recruit', 'recr
   'blockade', 'split-army', 'merge-army', 'mobilize', 'demobilize', 'enact-law', 'research',
   'take-decision', 'create-trade', 'delete-trade', 'improve-relations', 'declare-war',
   'make-peace', 'white-peace', 'add-goal', 'move-mode', 'start-play', 'back-play',
-  'back-down', 'front-order', 'start-megaproject']);
+  'back-down', 'front-order', 'start-megaproject', 'movement-response',
+  'charter-company', 'expand-company', 'build-ship', 'fleet-return']);
 function handleAction(action, el) {
   const player = G.state?.player;
   const refresh = () => refreshAll();
@@ -3483,6 +3612,28 @@ function handleAction(action, el) {
     case 'blockade': {
       const r = callApi(mil().orderBlockade, [G.state, el.dataset.fleet, G.selectedProvince],
         `Blockading ${prov(G.selectedProvince).name}.`);
+      if (r.ok) refresh(); break;
+    }
+    case 'movement-response': {
+      const r = callApi(sim().respondToMovement,
+        [G.state, player, el.dataset.movement, el.dataset.response], 'The government answers.');
+      if (r.ok) refresh(); break;
+    }
+    case 'charter-company': {
+      const r = callApi(sim().charterCompany, [G.state, player, el.dataset.company], 'Company chartered.');
+      if (r.ok) refresh(); break;
+    }
+    case 'expand-company': {
+      const r = callApi(sim().expandCompany, [G.state, player, el.dataset.company], 'Company expanded.');
+      if (r.ok) refresh(); break;
+    }
+    case 'build-ship': {
+      const r = callApi(mil().recruitFleet,
+        [G.state, player, el.dataset.province, el.dataset.class, 1], 'Hull laid down.');
+      if (r.ok) refresh(); break;
+    }
+    case 'fleet-return': {
+      const r = callApi(mil().returnFleetToPort, [G.state, el.dataset.fleet], 'Fleet returns to port.');
       if (r.ok) refresh(); break;
     }
     case 'split-army': {

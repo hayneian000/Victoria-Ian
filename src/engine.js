@@ -1,6 +1,7 @@
 // engine.js — day tick orchestration. Pure JS, runs in Node and browser.
-import { settleWeek, settleMonth, addNotification } from './sim.js';
-import { tickMilitary } from './military.js';
+import { settleWeek, settleMonth, addNotification, formNation } from './sim.js';
+import { tickMilitary, declareWar } from './military.js';
+import { resolveRevolutions } from './politics.js'; // WS3
 import { checkEvents } from './events.js';
 import { aiTick } from './ai.js';
 import { tickPlays, tickWarSupport, tickFrontOrders, tickGeneralPopularity } from './diplomacy.js';
@@ -23,7 +24,7 @@ export function advanceDate(state) {
 }
 
 // Advance one day. Economy settles weekly, pops/politics monthly,
-// military daily, AI weekly, events checked daily (internally throttled).
+// military daily, AI weekly, events checked every 3rd day.
 export function tickDay(state) {
   advanceDate(state);
   tickMilitary(state);
@@ -35,8 +36,11 @@ export function tickDay(state) {
     tickFrontOrders(state);
     tickGeneralPopularity(state);
   }
-  if (state.date.d === 1) settleMonth(state);
-  checkEvents(state);
+  if (state.date.d === 1) { settleMonth(state); resolveRevolutions(state, { formNation, declareWar }); } // WS3
+  // Events scan ~200 triggers x nations; windows are yearly and chances
+  // monthly, so checking every 3rd day loses nothing but ~2/3 of the cost
+  // (it was the single hottest daily call).
+  if (state.day % 3 === 0) checkEvents(state);
   return state;
 }
 

@@ -9,7 +9,9 @@ import {
   orderMove, recruitBrigade, assignGeneral, availableGenerals, mobilize, demobilize,
   declareWar, peaceOffer, makePeace, mergeArmies, targetBrigades, suzerainOf,
   provincesOwned, provincesList, neighborsOf, isAlly, truceBetween, sideScore, addWarGoal, initArmies,
-} from './military.js';
+  fleetsOf, fleetPower, recruitFleet, orderBlockade, returnFleetToPort, isSeaEdge,
+  retireObsoleteShips, coalingStatus, seaTransportCapacity,
+} from './military.js'; // WS3 naval hooks
 
 const BUILDINGS = DATA.BUILDINGS || {};
 const TECHS = DATA.TECHS || {};
@@ -67,17 +69,24 @@ function inputsOf(def) {
   if (Array.isArray(o)) return o.map(x => (typeof x === 'string' ? x : x.good || x.id)).filter(Boolean);
   return Object.keys(o);
 }
-function priceRatio(state, good) {
-  const m = state.market?.[good];
-  const base = m?.basePrice ?? GOODS[good]?.basePrice;
-  if (!m || !isNum(m.price) || !base) return 1;
-  return m.price / base;
+function priceRatio(state, good, nationId) {
+  // Round-2 market areas: judge shortages by the nation's own market price,
+  // not the world average (a cotton glut in America does not help Austria).
+  const base = GOODS[good]?.basePrice;
+  if (!base) return 1;
+  const local = nationId && typeof SIM.marketPrice === 'function'
+    ? SIM.marketPrice(state, nationId, good) : null;
+  const price = isNum(local) ? local : state.market?.[good]?.price;
+  return isNum(price) ? price / base : 1;
 }
-function shortages(state) {
-  if (_shortageCache) return _shortageCache;
-  _shortageCache = Object.keys(GOODS).filter(g => priceRatio(state, g) > 1.3)
-    .sort((a, b) => priceRatio(state, b) - priceRatio(state, a));
-  return _shortageCache;
+function shortages(state, nationId) {
+  _shortageCache ||= {};
+  const key = nationId || '_world';
+  if (_shortageCache[key]) return _shortageCache[key];
+  _shortageCache[key] = Object.keys(GOODS)
+    .filter(g => priceRatio(state, g, nationId) > 1.3)
+    .sort((a, b) => priceRatio(state, b, nationId) - priceRatio(state, a, nationId));
+  return _shortageCache[key];
 }
 function producersOf(state, good) {
   _producerCache ||= {};
@@ -95,6 +104,34 @@ function producersOf(state, good) {
 function callSim(fn, ...args) {
   if (typeof SIM[fn] !== 'function') return null;
   try { return SIM[fn](...args); } catch { return null; }
+}
+
+// ---------- nation personality (seeded variance) ----------
+// Each nation gets a stable temperament per run, derived from
+// hash(seed, nationId) -- not the rng stream, so it is save-safe and does
+// not perturb other randomness. This is the principled variance source:
+// bold nations declare objective wars sooner and oftener, reformists
+// table laws faster, unification drivers push formation earlier, and
+// cautious ones drag. Headline outcomes stay majority because windows
+// and strength gates are unchanged; only timing/pace move.
+function hash01(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967296;
+}
+export function personalityOf(state, nationId) {
+  const seed = state?.seed ?? 1836;
+  const boldness = hash01(`${seed}|${nationId}|bold`);
+  const reformism = hash01(`${seed}|${nationId}|reform`);
+  const drive = hash01(`${seed}|${nationId}|drive`);
+  const archetype = boldness > 0.72 ? 'bold' : boldness < 0.28 ? 'cautious'
+    : reformism > 0.72 ? 'reformist' : reformism < 0.28 ? 'traditionalist' : 'pragmatic';
+  return {
+    boldness, reformism, drive, archetype,
+    // Formation gate jitter in years: drivers start up to 2y early,
+    // laggards up to 3y late (formation still needs its share/window).
+    formationJitter: Math.round((0.45 - drive) * 6),
+  };
 }
 
 // ---------- economy stewardship ----------
@@ -151,7 +188,7 @@ function aiConstruction(state, n) {
   if (treasury < (bigState ? 180 : 250)) return; // never build into bankruptcy
   const provs = owned(state, n.id).filter(p => p.controller === n.id || !p.controller);
   if (!provs.length) return;
-  const short = shortages(state);
+  const short = shortages(state, n.id);
   const known = new Set(n.techs || []);
   const candidates = [];
   for (const [bid, def] of Object.entries(BUILDINGS)) {
@@ -160,8 +197,8 @@ function aiConstruction(state, n) {
     if (cost > treasury * 0.55) continue;
     const outs = outputsOf(def);
     let score = rng(state) * 0.4;
-    for (const g of outs) if (short.includes(g)) score += 3 * priceRatio(state, g);
-    for (const g of inputsOf(def)) if (priceRatio(state, g) > 1.5) score -= 1.2;
+    for (const g of outs) if (short.includes(g)) score += 3 * priceRatio(state, g, n.id);
+    for (const g of inputsOf(def)) if (priceRatio(state, g, n.id) > 1.5) score -= 1.2;
     if (/rail/.test(bid)) score += 1.1; // railways pay everywhere
     if (['JPN','ETH','ROM','WAL','MOL','SAR','ITA','GBR','FRA','AUS'].includes(n.id) && /university|arms_factory|construction_sector/.test(bid)) score += 1.3;
     if (['ETH','ROM','AUS'].includes(n.id) && /barracks|arms_factory/.test(bid)) score += 0.9; // defensive depth
@@ -202,7 +239,7 @@ function aiProductionMethods(state, n) {
       for (let i = pms.length - 1; i > curIdx; i--) {
         const pm = pms[i];
         if (pm.tech && !known.has(pm.tech)) continue;
-        if (inputsOf(pm).some(g => priceRatio(state, g) > 1.7)) continue;
+        if (inputsOf(pm).some(g => priceRatio(state, g, n.id) > 1.7)) continue;
         if (callSim('setProductionMethod', state, p.id, bid, pm.id) === null && b && typeof b === 'object') b.pm = pm.id;
         return; // one upgrade per week per nation
       }
@@ -211,8 +248,9 @@ function aiProductionMethods(state, n) {
 }
 function aiLaws(state, n, mem) {
   if (n.lawEnactment) return;
-  if (state.day - (mem.lastLawDay || -9999) < 240) return;
-  if (rng(state) > 0.3) return;
+  const pers = personalityOf(state, n.id);
+  if (state.day - (mem.lastLawDay || -9999) < 240 * (1.35 - pers.reformism * 0.7)) return;
+  if (rng(state) > 0.3 * (0.55 + pers.reformism * 0.9)) return;
   n.laws ||= {};
   let best = null;
   for (const [group, gdef] of Object.entries(LAW_GROUPS)) {
@@ -241,37 +279,62 @@ function aiLaws(state, n, mem) {
       if (n.id === 'JPN' && /public_schools|compulsory_education|universal_conscription/.test(law.id)) lawBonus = 1.2;
       if (n.id === 'ETH' && /universal_conscription|limited_conscription|public_schools/.test(law.id)) lawBonus = 0.9;
       if (['ROM','WAL','MOL'].includes(n.id) && /public_schools|compulsory_education/.test(law.id)) lawBonus = 0.7;
-      // Recently-failed laws are off the table (sim failure cooldown).
+      // Recently-failed laws are off the table (sim failure cooldown),
+      // and repeat failures demand ever-stronger support before retry.
       if ((n.lawCooldowns?.[law.id] || 0) > state.day) return;
+      const failPenalty = Math.min(3, (n.lawFailures?.[law.id] || 0) * 1.1);
       // Use the sim's own enactment support so the AI does not repeatedly
       // table laws the enactment system will certainly reject.
       let support = typeof SIM.lawSupport === 'function'
         ? SIM.lawSupport(state, n.id, group, law.id) : 0;
       if (idx > curIdx) support += 0.25;
-      support += lawBonus;
+      support += lawBonus - failPenalty;
       // Don't gut military service mid-war.
       if (/military|service|conscription/.test(group) &&
           state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id))) return;
       if (!best || support > best.support) best = { group, lawId: law.id, support };
     });
   }
-  if (!best || best.support < 1.2) return;
+  if (!best || best.support < 1.2 - pers.reformism * 0.55) return;
   mem.lastLawDay = state.day;
   if (callSim('startLawEnactment', state, n.id, best.group, best.lawId) === null)
     n.lawEnactment = { group: best.group, lawId: best.lawId, progress: 0, support: best.support };
 }
 function aiTrade(state, n) {
   n.tradeRoutes ||= [];
-  if (n.tradeRoutes.length >= 6 || rng(state) > 0.4) return;
-  for (const good of shortages(state)) {
+  if (n.tradeRoutes.length >= 8 || rng(state) > 0.4) return;
+  for (const good of shortages(state, n.id)) {
     if (n.tradeRoutes.some(r => r.good === good && r.importing)) continue;
     const producers = producersOf(state, good);
     const partner = Object.entries(producers)
-      .filter(([id]) => id !== n.id && !atWar(state, n.id, id))
+      .filter(([id]) => id !== n.id && !atWar(state, n.id, id)
+        && state.nations[id]?.marketId !== n.marketId)
       .sort((a, b) => b[1] - a[1])[0]?.[0];
     if (!partner) continue;
     const res = callSim('createTradeRoute', state, n.id, good, partner, true);
     if (res === null) n.tradeRoutes.push({ good, partner, level: 1, importing: true });
+    return;
+  }
+  // Export surplus: a good cheap in our market but dear abroad earns an
+  // export route to the dearest reachable market (venting local gluts is
+  // what keeps e.g. Wallachian grain/food prices - and tax receipts - up).
+  if (typeof SIM.marketPrice !== 'function') return;
+  const surpluses = Object.keys(GOODS)
+    .filter(g => priceRatio(state, g, n.id) < 0.72
+      && !n.tradeRoutes.some(r => r.good === g && !r.importing))
+    .sort((a, b) => priceRatio(state, a, n.id) - priceRatio(state, b, n.id));
+  for (const good of surpluses.slice(0, 4)) {
+    const local = SIM.marketPrice(state, n.id, good);
+    let partner = null, best = local * 1.45;
+    for (const other of Object.values(state.nations)) {
+      if (!other.alive || other.id === n.id || other.marketId === n.marketId) continue;
+      if (other.playable === false || atWar(state, n.id, other.id)) continue;
+      const price = SIM.marketPrice(state, other.id, good);
+      if (price > best) { best = price; partner = other.id; }
+    }
+    if (!partner) continue;
+    const res = callSim('createTradeRoute', state, n.id, good, partner, false);
+    if (res === null) n.tradeRoutes.push({ good, partner, level: 1, importing: false });
     return;
   }
 }
@@ -365,15 +428,26 @@ function aiGarrison(state, n, mem) {
   const armies = armiesOf(state, n.id).filter(a => !a.inBattle && !a.move && a.brigades.length);
   if (armies.length < 2) return;
   const mine = owned(state, n.id);
+  // Memoized per call (sort comparator was recomputing it O(n log n)
+  // times); sea links and subjects count for less, as in initArmies.
+  const threatCache = new Map();
   const threatOf = (p) => {
+    if (threatCache.has(p.id)) return threatCache.get(p.id);
     let threat = 0;
+    const seen = new Set();
     for (const nb of neighborsOf(state, p.id)) {
+      if (isSeaEdge(p.id, nb)) continue;
       const owner = state.provinces[nb]?.owner;
-      if (!owner || owner === n.id || state.nations[owner]?.alive === false) continue;
-      threat += 1 + milScore(state, owner) / 14
-        + Math.max(0, -relationOf(state, n.id, owner)) / 30
-        + (suzerainOf(state, owner) === n.id || suzerainOf(state, n.id) === owner ? 1.6 : 0);
+      if (!owner || owner === n.id || owner === 'UNC' || seen.has(owner)
+        || state.nations[owner]?.alive === false) continue;
+      seen.add(owner);
+      let t = 1 + milScore(state, owner) / 14
+        + Math.max(0, -relationOf(state, n.id, owner)) / 30;
+      if (suzerainOf(state, owner) === n.id) t *= 0.55;
+      else if (suzerainOf(state, n.id) === owner) t *= 0.7;
+      threat += t;
     }
+    threatCache.set(p.id, threat);
     return threat;
   };
   const frontier = mine.filter(p => threatOf(p) > 0)
@@ -807,7 +881,8 @@ function aiDeclareWar(state, n, mem) {
   if ((n.infamy || 0) >= 13) return;
   if ((n.treasury || 0) < 120) return;
   if (state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id))) return;
-  if (state.day - (mem.lastWarDay || -99999) < 420) return; // cooldown ~14 months
+  const pers = personalityOf(state, n.id);
+  if (state.day - (mem.lastWarDay || -99999) < 420 * (1.3 - pers.boldness * 0.6)) return; // cooldown ~14 months, bold sooner
   const myScore = milScore(state, n.id);
   const myPop = popOf(state, n.id);
   const myProvs = owned(state, n.id);
@@ -862,7 +937,7 @@ function aiDeclareWar(state, n, mem) {
   else if (myProvs.length >= 20) blobBrake = 0.45;
   // Weekly probability kept low so wars are events, not weather; objective
   // wars (unification, Balkan liberation) are several times likelier.
-  if (rng(state) > 0.014 * era * pick.probMult * blobBrake * clamp(pick.score, 0.5, 2.5)) return;
+  if (rng(state) > 0.014 * era * pick.probMult * blobBrake * clamp(pick.score, 0.5, 2.5) * (0.5 + pers.boldness)) return;
   const myIds = new Set(myProvs.map(p => p.id));
   const myCulture = dominantCulture(state.provinces[n.capital]);
   const borderProvs = owned(state, pick.targetId)
@@ -942,29 +1017,33 @@ function aiFormation(state) {
   const aliveWithLand = id => state.nations[id]?.alive !== false && owned(state, id).length > 0;
   // Romania: Cuza-style double union once the era arrives (AI/observer only;
   // a player WAL/MOL drives this through events/decisions instead).
+  const romJitter = personalityOf(state, 'WAL').formationJitter;
   if (!aliveWithLand('ROM') && aliveWithLand('WAL') && aliveWithLand('MOL') &&
-      aiControls(state, 'WAL') && aiControls(state, 'MOL') && year >= 1856 &&
+      aiControls(state, 'WAL') && aiControls(state, 'MOL') && year >= 1856 + romJitter &&
       !atWar(state, 'WAL', 'MOL') && relationOf(state, 'WAL', 'MOL') > -30) {
-    let prob = year < 1859 ? 0.004 : year < 1866 ? 0.013 : 0.03;
+    const drive = (personalityOf(state, 'WAL').drive + personalityOf(state, 'MOL').drive) / 2;
+    let prob = (year < 1859 ? 0.0035 : year < 1866 ? 0.011 : 0.026) * (0.45 + drive * 1.3);
     if (state.wars.some(w => [...w.attackers, ...w.defenders].some(id => id === 'WAL' || id === 'MOL'))) prob *= 0.5;
     if (rng(state) < prob) formNation(state, ['WAL', 'MOL'], 'ROM');
   }
   // Germany: Prussia controlling most German lands absorbs the remaining minors.
-  if (!aliveWithLand('GER') && aliveWithLand('PRU') && aiControls(state, 'PRU') && year >= 1866) {
+  if (!aliveWithLand('GER') && aliveWithLand('PRU') && aiControls(state, 'PRU') &&
+      year >= 1866 + personalityOf(state, 'PRU').formationJitter) {
     const share = cultureControlShare(state, 'PRU', 'german');
     // Southern accession (event flag) or controlling the German core both
     // suffice; by 1871 the south joins reliably instead of variance 8-46.
     const accession = state.flags?.south_joined && year >= 1870;
-    if ((share >= 0.5 || (year >= 1871 && share >= 0.4) || accession) && rng(state) < 0.04) {
+    if ((share >= 0.5 || (year >= 1871 && share >= 0.4) || accession) && rng(state) < 0.016 + personalityOf(state, 'PRU').drive * 0.045) {
       const absorb = GERMAN_MINORS.filter(id => aliveWithLand(id) && aiControls(state, id) &&
         (accession || year >= 1871 || milScore(state, id) < milScore(state, 'PRU')));
       formNation(state, ['PRU', ...absorb], 'GER');
     }
   }
   // Italy: Sardinia controlling half the peninsula absorbs the remaining states.
-  if (!aliveWithLand('ITA') && aliveWithLand('SAR') && aiControls(state, 'SAR') && year >= 1860) {
+  if (!aliveWithLand('ITA') && aliveWithLand('SAR') && aiControls(state, 'SAR') &&
+      year >= 1860 + personalityOf(state, 'SAR').formationJitter) {
     const share = cultureControlShare(state, 'SAR', 'italian');
-    if ((share >= 0.42 || (year >= 1870 && share >= 0.34)) && rng(state) < 0.04) {
+    if ((share >= 0.42 || (year >= 1870 && share >= 0.34)) && rng(state) < 0.016 + personalityOf(state, 'SAR').drive * 0.045) {
       const absorb = ITALIAN_MINORS.filter(id => aliveWithLand(id) && aiControls(state, id) &&
         milScore(state, id) < milScore(state, 'SAR') * 1.2);
       formNation(state, ['SAR', ...absorb], 'ITA');
@@ -1049,6 +1128,82 @@ function aiMegaproject(state, n) {
   try { SIM.startMegaproject(state, n.id, 'suez'); } catch { /* API shape guard */ }
 }
 
+
+// ---------- naval stewardship (WS3) ----------
+// Era-aware fleet building (sail -> steam -> ironclad -> cruiser/battleship),
+// obsolete-hull retirement, wartime blockade of enemy ports within coaling
+// range, and bringing starved fleets home. Throttled; budget-guarded.
+function aiNaval(state, n, mem) {
+  const provs = owned(state, n.id);
+  const ports = provs.filter(p => p.coastal || p.port || p.buildings?.port || p.buildings?.shipyard);
+  if (!ports.length) return;
+  const fleets = fleetsOf(state, n.id);
+  const myWars = state.wars.filter(w => w.attackers.includes(n.id) || w.defenders.includes(n.id));
+  // Wartime blockade: strongest idle fleet to the richest enemy port it can
+  // reach without starving for coal; raiders prefer trade ports.
+  if (myWars.length) {
+    const foes = [...new Set(myWars.flatMap(w => w.attackers.includes(n.id) ? w.defenders : w.attackers))];
+    const enemyPorts = provincesList(state)
+      .filter(p => foes.includes(p.owner) && (p.coastal || p.port))
+      .sort((a, b) => ((b.port || 0) * 400 + (b.pop || 0)) - ((a.port || 0) * 400 + (a.pop || 0)));
+    for (const fleet of fleets) {
+      if (fleet.blockading) {
+        const coal = coalingStatus(state, fleet);
+        if (!coal.inRange && fleet.strength < 45) returnFleetToPort(state, fleet.id);
+        continue;
+      }
+      if (!enemyPorts.length || fleet.ships < 3) continue;
+      // Prefer a target inside coaling range of a friendly port.
+      let target = null;
+      for (const cand of enemyPorts.slice(0, 6)) {
+        const probe = { ...fleet, province: cand.id };
+        if (coalingStatus(state, probe).effectiveness > 0.62) { target = cand; break; }
+      }
+      target = target || enemyPorts[0];
+      if (target && rng(state) < 0.75) orderBlockade(state, fleet.id, target.id);
+    }
+  }
+  // Building: monthly, only with a real treasury and a shipyard/port.
+  if (state.day - (mem.lastNavalDay || -99999) < 30) return;
+  mem.lastNavalDay = state.day;
+  const techs = n.techs || [];
+  // Transition: retire sail once ironclads exist and modern hulls are coming.
+  if (techs.includes('ironclads') && rng(state) < 0.5) retireObsoleteShips(state, n.id);
+  const power = fleets.reduce((a, f) => a + fleetPower(state, f), 0);
+  const coastalWeight = ports.length;
+  const navalAmbition = ['GBR', 'FRA', 'USA', 'JPN', 'ITA', 'GER', 'RUS', 'OTT', 'SPA', 'NLD'].includes(n.id) ? 1.7 : 1;
+  const targetPower = clamp((60 + coastalWeight * 26 + (n.prestige || 0) * 1.5) * navalAmbition, 50, 620);
+  const building = fleets.reduce((a, f) => a + (f.buildQueue?.length || 0), 0);
+  if (power >= targetPower || building >= 3) return;
+  const treasuryFloor = myWars.length ? 250 : 750;
+  if ((n.treasury || 0) < treasuryFloor) return;
+  // Yard: best shipyard province, else biggest port.
+  const yard = ports.slice().sort((a, b) =>
+    ((b.buildings?.shipyard?.level || 0) * 1000 + (b.pop || 0)) - ((a.buildings?.shipyard?.level || 0) * 1000 + (a.pop || 0)))[0];
+  const yardLevel = yard.buildings?.shipyard?.level || 0;
+  // Class by era + role gaps: capital ships first, then raiders/transports.
+  const counts = {};
+  for (const f of fleets) for (const [cid, c] of Object.entries(f.classes || {})) counts[cid] = (counts[cid] || 0) + c;
+  const totalShips = Math.max(1, Object.values(counts).reduce((a, c) => a + c, 0));
+  let classId;
+  if (techs.includes('battleships') && yardLevel >= 2) {
+    classId = (counts.early_battleship || 0) / totalShips < 0.16 ? 'early_battleship'
+      : (counts.cruiser || 0) / totalShips < 0.3 ? 'cruiser'
+      : (counts.commerce_raider || 0) / totalShips < 0.14 ? 'commerce_raider' : 'cruiser';
+  } else if (techs.includes('ironclads') && yardLevel >= 1) {
+    classId = (counts.ironclad || 0) / totalShips < 0.3 ? 'ironclad'
+      : (counts.commerce_raider || 0) / totalShips < 0.14 ? 'commerce_raider'
+      : (counts.steam_transport || 0) / totalShips < 0.22 ? 'steam_transport' : 'ironclad';
+  } else if (techs.includes('naval_steam')) {
+    classId = (counts.commerce_raider || 0) / totalShips < 0.12 && yardLevel >= 1 ? 'commerce_raider'
+      : (counts.steam_transport || 0) / totalShips < 0.2 ? 'steam_transport' : 'frigate';
+  } else {
+    classId = (counts.man_o_war || 0) / totalShips < 0.4 ? 'man_o_war'
+      : seaTransportCapacity(state, n.id) < 6 ? 'clipper_transport' : 'frigate';
+  }
+  recruitFleet(state, n.id, yard.id, classId, 1);
+}
+
 // ---------- main entry ----------
 export function aiTick(state) {
   if (!state?.nations) return;
@@ -1075,6 +1230,7 @@ export function aiTick(state) {
       aiRecruitAndGenerals(state, n);
       aiGarrison(state, n, mem);
       aiWarConduct(state, n);
+      aiNaval(state, n, mem); // WS3
       aiDeclareWar(state, n, mem);
       aiColonization(state, n, mem);
       aiMegaproject(state, n);

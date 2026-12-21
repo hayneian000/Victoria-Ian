@@ -105,7 +105,9 @@ test('observer mode auto-resolves everything, never blocks on pending', () => {
 });
 
 test('Cuza double election forms ROM (AI/observer path)', () => {
-  const s = fakeState({ y: 1859, player: null });
+  // Window start is seed-jittered (1858-1..+2) for run variance; by 1861
+  // it is always eligible.
+  const s = fakeState({ y: 1861, player: null });
   // Force the historical choice deterministically by applying effects directly.
   const e = eventById('cuza_double_election');
   assert.ok(e.trigger(s, 'WAL'));

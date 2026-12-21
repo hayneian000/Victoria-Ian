@@ -40,6 +40,31 @@ export const GOODS = {
   opium: { name: 'Opium', basePrice: 70, category: 'luxury' },
   rubber: { name: 'Rubber', basePrice: 65, category: 'raw' },
   nitrate: { name: 'Nitrate & Guano', basePrice: 48, category: 'raw' },
+  // Round-2 expansion (25 -> 45). `fromYear` marks when a good becomes a
+  // mass market; before that only artisanal supply/demand exists (sim era
+  // ramp), so late goods do not distort the 1836 economy. Every good has a
+  // producer (RGO/derived RGO/building PM) and a consumer (pop needs,
+  // building inputs, construction or military) - see tests/markets.test.js.
+  meat: { name: 'Meat & Livestock', basePrice: 18, category: 'staple' },
+  fish: { name: 'Fish', basePrice: 14, category: 'staple' },
+  sugar: { name: 'Sugar', basePrice: 30, category: 'consumer' },
+  tobacco: { name: 'Tobacco', basePrice: 45, category: 'luxury' },
+  liquor: { name: 'Liquor & Beer', basePrice: 36, category: 'consumer' },
+  wool: { name: 'Wool', basePrice: 24, category: 'raw' },
+  silk: { name: 'Silk', basePrice: 95, category: 'luxury' },
+  dyes: { name: 'Dyes', basePrice: 50, category: 'industrial' },
+  leather: { name: 'Leather', basePrice: 34, category: 'industrial' },
+  copper: { name: 'Copper', basePrice: 40, category: 'raw' },
+  precious_metals: { name: 'Gold & Silver', basePrice: 150, category: 'luxury' },
+  spices: { name: 'Spices', basePrice: 70, category: 'luxury' },
+  chemicals: { name: 'Chemicals', basePrice: 58, category: 'industrial' },
+  cement: { name: 'Cement', basePrice: 28, category: 'industrial' },
+  explosives: { name: 'Explosives', basePrice: 75, category: 'military' },
+  ammunition: { name: 'Ammunition', basePrice: 62, category: 'military' },
+  canned_food: { name: 'Canned Food', basePrice: 42, category: 'consumer', fromYear: 1855 },
+  bicycles: { name: 'Bicycles', basePrice: 80, category: 'consumer', fromYear: 1875 },
+  electrical_goods: { name: 'Electrical Goods', basePrice: 110, category: 'industrial', fromYear: 1875 },
+  automobiles: { name: 'Automobiles', basePrice: 230, category: 'luxury', fromYear: 1890 },
 };
 
 // Building helper: first PM is the default; inputs/outputs/jobs mirror it.
@@ -56,14 +81,14 @@ export const BUILDINGS = {
     PM('mechanized_forestry', 'Mechanized Forestry', { tools: 0.2, oil: 0.1 }, {}, { laborers: 26, craftsmen: 8, clerks: 3, machinists: 3 }, 'automobiles'),
   ]),
   mine: B('Mine', 260, [
-    PM('pick', 'Pick & Shaft', { tools: 0.06, timber: 0.1 }, {}, { laborers: 22, craftsmen: 4 }),
-    PM('steam_pumps', 'Steam Pumps & Rails', { tools: 0.12, coal: 0.2, steel: 0.05 }, {}, { laborers: 28, craftsmen: 8, clerks: 2 }, 'steam_engine'),
-    PM('deep_shafts', 'Deep Mechanized Shafts', { tools: 0.22, steel: 0.12, oil: 0.08 }, {}, { laborers: 34, craftsmen: 12, clerks: 4 }, 'electricity'),
+    PM('pick', 'Pick & Shaft', { tools: 0.06, timber: 0.1, explosives: 0.01 }, {}, { laborers: 22, craftsmen: 4 }),
+    PM('steam_pumps', 'Steam Pumps & Rails', { tools: 0.12, coal: 0.2, steel: 0.05, explosives: 0.03 }, {}, { laborers: 28, craftsmen: 8, clerks: 2 }, 'steam_engine'),
+    PM('deep_shafts', 'Deep Mechanized Shafts', { tools: 0.22, steel: 0.12, oil: 0.08, explosives: 0.06 }, {}, { laborers: 34, craftsmen: 12, clerks: 4 }, 'electricity'),
   ]),
   textile_mill: B('Textile Mill', 320, [
-    PM('hand_looms', 'Hand Looms', { cotton: 0.55 }, { fabric: 0.35, clothes: 0.3 }, { craftsmen: 26, laborers: 10, capitalists: 2 }),
-    PM('power_looms', 'Power Looms', { cotton: 0.85, coal: 0.2 }, { fabric: 0.55, clothes: 0.5 }, { craftsmen: 34, laborers: 12, clerks: 3, capitalists: 2 }, 'power_loom'),
-    PM('electric_mill', 'Electric Mill', { cotton: 1.2, oil: 0.15 }, { fabric: 0.8, clothes: 0.75 }, { craftsmen: 42, laborers: 14, clerks: 6, capitalists: 3 }, 'electricity'),
+    PM('hand_looms', 'Hand Looms', { cotton: 0.42, wool: 0.16, dyes: 0.015 }, { fabric: 0.35, clothes: 0.3 }, { craftsmen: 26, laborers: 10, capitalists: 2 }),
+    PM('power_looms', 'Power Looms', { cotton: 0.68, wool: 0.22, dyes: 0.04, coal: 0.2 }, { fabric: 0.55, clothes: 0.5 }, { craftsmen: 34, laborers: 12, clerks: 3, capitalists: 2 }, 'power_loom'),
+    PM('electric_mill', 'Electric Mill', { cotton: 0.95, wool: 0.3, dyes: 0.05, chemicals: 0.04, oil: 0.15 }, { fabric: 0.8, clothes: 0.75 }, { craftsmen: 42, laborers: 14, clerks: 6, capitalists: 3 }, 'electricity'),
   ]),
   steel_mill: B('Steel Mill', 520, [
     PM('puddling', 'Puddling Furnaces', { iron: 0.7, coal: 0.6 }, { steel: 0.55 }, { craftsmen: 24, laborers: 16, capitalists: 2 }),
@@ -71,52 +96,54 @@ export const BUILDINGS = {
     PM('open_hearth', 'Open-Hearth & Electric', { iron: 1.4, coal: 0.9, oil: 0.1 }, { steel: 1.4 }, { craftsmen: 40, laborers: 22, clerks: 6, capitalists: 3 }, 'electricity'),
   ]),
   tool_workshop: B('Tool Workshop', 420, [
-    PM('smiths', 'Smiths & Lathes', { steel: 0.35, timber: 0.15 }, { tools: 0.5 }, { craftsmen: 26, laborers: 8, capitalists: 2 }),
-    PM('machine_tools', 'Machine Tools', { steel: 0.55, coal: 0.2 }, { tools: 0.85 }, { craftsmen: 34, laborers: 10, clerks: 4, capitalists: 2 }, 'machine_tools'),
-    PM('assembly', 'Automobile & Machine Works', { steel: 0.8, oil: 0.15, rubber: 0.1 }, { tools: 1.3 }, { craftsmen: 40, machinists: 10, engineers: 2, laborers: 14, clerks: 6, capitalists: 3 }, 'automobiles'),
+    PM('smiths', 'Smiths & Lathes', { steel: 0.35, timber: 0.15, leather: 0.03, copper: 0.015 }, { tools: 0.5, bicycles: 0.006, automobiles: 0.0015, electrical_goods: 0.004 }, { craftsmen: 26, laborers: 8, capitalists: 2 }),
+    PM('machine_tools', 'Machine Tools', { steel: 0.55, coal: 0.2, copper: 0.04 }, { tools: 0.85, bicycles: 0.05, electrical_goods: 0.035 }, { craftsmen: 34, laborers: 10, clerks: 4, capitalists: 2 }, 'machine_tools'),
+    PM('assembly', 'Automobile & Machine Works', { steel: 0.8, oil: 0.15, rubber: 0.1, electrical_goods: 0.06 }, { tools: 1.3, automobiles: 0.3, bicycles: 0.12 }, { craftsmen: 40, machinists: 10, engineers: 2, laborers: 14, clerks: 6, capitalists: 3 }, 'automobiles'),
   ]),
   furniture_factory: B('Furniture Factory', 300, [
-    PM('joiners', 'Joiners Workshops', { timber: 0.6 }, { furniture: 0.5 }, { craftsmen: 24, laborers: 8, capitalists: 2 }),
+    PM('joiners', 'Joiners Workshops', { timber: 0.6, leather: 0.05 }, { furniture: 0.5 }, { craftsmen: 24, laborers: 8, capitalists: 2 }),
     PM('steam_joinery', 'Steam Joinery', { timber: 0.9, coal: 0.15 }, { furniture: 0.85 }, { craftsmen: 32, laborers: 12, clerks: 3, capitalists: 2 }, 'steam_engine'),
   ]),
   paper_mill: B('Paper Mill', 300, [
-    PM('rag_paper', 'Rag Paper', { fabric: 0.3, timber: 0.3 }, { paper: 0.5 }, { craftsmen: 20, laborers: 12, capitalists: 2 }),
-    PM('wood_pulp', 'Wood Pulp', { timber: 0.8, coal: 0.2, sulphur: 0.08 }, { paper: 0.95 }, { craftsmen: 28, laborers: 16, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+    PM('rag_paper', 'Rag Paper', { fabric: 0.3, timber: 0.3, chemicals: 0.02 }, { paper: 0.5 }, { craftsmen: 20, laborers: 12, capitalists: 2 }),
+    PM('wood_pulp', 'Wood Pulp', { timber: 0.8, coal: 0.2, sulphur: 0.08, chemicals: 0.06 }, { paper: 0.95 }, { craftsmen: 28, laborers: 16, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
   ]),
   glassworks: B('Glassworks', 340, [
-    PM('furnace', 'Coal Furnace', { coal: 0.45, timber: 0.15 }, { glass: 0.5 }, { craftsmen: 22, laborers: 12, capitalists: 2 }),
-    PM('regenerative', 'Regenerative Furnace', { coal: 0.65, steel: 0.08 }, { glass: 0.9 }, { craftsmen: 30, laborers: 14, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+    PM('furnace', 'Coal Furnace', { coal: 0.45, timber: 0.15, chemicals: 0.02, sulphur: 0.02 }, { glass: 0.5, cement: 0.07 }, { craftsmen: 22, laborers: 12, capitalists: 2 }),
+    PM('regenerative', 'Regenerative Furnace', { coal: 0.65, steel: 0.08, chemicals: 0.04 }, { glass: 0.9, cement: 0.1, electrical_goods: 0.02 }, { craftsmen: 30, laborers: 14, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
   ]),
   winery: B('Winery', 240, [
-    PM('presses', 'Grape Presses', { wine: 0.35, glass: 0.08 }, { wine: 0.75 }, { farmers: 14, craftsmen: 14, laborers: 10, capitalists: 2 }),
-    PM('bottling', 'Bottling & Cooperage', { wine: 0.5, glass: 0.16, timber: 0.1 }, { wine: 1.15 }, { farmers: 16, craftsmen: 20, laborers: 12, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+    PM('presses', 'Grape Presses', { wine: 0.35, glass: 0.08 }, { wine: 0.75, liquor: 0.08 }, { farmers: 14, craftsmen: 14, laborers: 10, capitalists: 2 }),
+    PM('bottling', 'Bottling & Cooperage', { wine: 0.5, glass: 0.16, timber: 0.1, sugar: 0.04 }, { wine: 1.15, liquor: 0.14 }, { farmers: 16, craftsmen: 20, laborers: 12, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
   ]),
   oil_refinery: B('Oil Refinery', 560, [
     PM('stills', 'Batch Stills', { oil: 0.7, coal: 0.2 }, { oil: 1.05 }, { craftsmen: 22, laborers: 14, capitalists: 3 }),
     PM('cracking', 'Cracking Plant', { oil: 1.1, steel: 0.1 }, { oil: 1.8 }, { craftsmen: 30, laborers: 16, clerks: 5, capitalists: 3 }, 'oil_refining'),
+    PM('petrol_cracking', 'Petrol & Lubricants', { oil: 1.3, chemicals: 0.06, steel: 0.08 }, { oil: 2.1, chemicals: 0.12 }, { craftsmen: 34, machinists: 6, laborers: 16, clerks: 6, capitalists: 3 }, 'internal_combustion'),
   ], 'oil_drilling'),
   arms_factory: B('Arms Factory', 480, [
-    PM('muskets', 'Musket Workshops', { steel: 0.3, timber: 0.2 }, { arms: 0.45 }, { craftsmen: 26, laborers: 8, capitalists: 2 }),
-    PM('rifles', 'Rifle Lines', { steel: 0.45, coal: 0.15 }, { arms: 0.75, artillery: 0.18 }, { craftsmen: 34, laborers: 10, clerks: 3, capitalists: 2 }, 'breech_loading_rifles'),
-    PM('machine_guns', 'Machine Guns & Shells', { steel: 0.65, sulphur: 0.15, oil: 0.08 }, { arms: 1.05, artillery: 0.4 }, { craftsmen: 44, laborers: 14, clerks: 6, capitalists: 3 }, 'machine_guns'),
+    PM('muskets', 'Musket Workshops', { steel: 0.3, timber: 0.2, leather: 0.02, sulphur: 0.02 }, { arms: 0.45, ammunition: 0.22, artillery: 0.04 }, { craftsmen: 26, laborers: 8, capitalists: 2 }),
+    PM('rifles', 'Rifle Lines', { steel: 0.45, coal: 0.15, explosives: 0.04 }, { arms: 0.75, artillery: 0.18, ammunition: 0.4 }, { craftsmen: 34, laborers: 10, clerks: 3, capitalists: 2 }, 'breech_loading_rifles'),
+    PM('machine_guns', 'Machine Guns & Shells', { steel: 0.65, sulphur: 0.15, oil: 0.08, explosives: 0.12, copper: 0.05 }, { arms: 1.05, artillery: 0.4, ammunition: 0.7 }, { craftsmen: 44, laborers: 14, clerks: 6, capitalists: 3 }, 'machine_guns'),
+    PM('smokeless_shells', 'Smokeless Powder & QF Shells', { steel: 0.7, chemicals: 0.18, explosives: 0.16, copper: 0.07, cotton: 0.08 }, { arms: 1.15, artillery: 0.55, ammunition: 1.0 }, { craftsmen: 46, machinists: 8, laborers: 14, clerks: 7, capitalists: 3 }, 'smokeless_powder'),
   ]),
   shipyard: B('Shipyard', 520, [
-    PM('wooden_ships', 'Wooden Ships', { timber: 0.8, fabric: 0.2 }, { ships: 0.4 }, { craftsmen: 28, laborers: 16, capitalists: 2 }),
-    PM('iron_steamers', 'Iron Steamers', { steel: 0.6, coal: 0.3 }, { ships: 0.65 }, { craftsmen: 36, laborers: 18, clerks: 4, capitalists: 2 }, 'naval_steam'),
-    PM('steel_warships', 'Cruisers & Early Battleships', { steel: 0.95, coal: 0.2 }, { ships: 0.95 }, { craftsmen: 42, machinists: 8, engineers: 2, laborers: 18, clerks: 6, capitalists: 3 }, 'battleships'),
+    PM('wooden_ships', 'Wooden Ships', { timber: 0.8, fabric: 0.2, copper: 0.03 }, { ships: 0.4 }, { craftsmen: 28, laborers: 16, capitalists: 2 }),
+    PM('iron_steamers', 'Iron Steamers', { steel: 0.6, coal: 0.3, copper: 0.06 }, { ships: 0.65 }, { craftsmen: 36, laborers: 18, clerks: 4, capitalists: 2 }, 'naval_steam'),
+    PM('steel_warships', 'Cruisers & Early Battleships', { steel: 0.95, coal: 0.2, copper: 0.08, electrical_goods: 0.05 }, { ships: 0.95 }, { craftsmen: 42, machinists: 8, engineers: 2, laborers: 18, clerks: 6, capitalists: 3 }, 'battleships'),
   ]),
   food_industry: B('Food Industry', 280, [
-    PM('mills', 'Mills & Bakeries', { grain: 0.8 }, { food: 0.7 }, { craftsmen: 18, laborers: 14, capitalists: 2 }),
-    PM('canning', 'Canning & Refrigeration', { grain: 1.1, steel: 0.1, coal: 0.15 }, { food: 1.15 }, { craftsmen: 26, laborers: 18, clerks: 3, capitalists: 2 }, 'refrigeration'),
+    PM('mills', 'Mills & Bakeries', { grain: 0.7, meat: 0.08, sugar: 0.04 }, { food: 0.7, canned_food: 0.03 }, { craftsmen: 18, laborers: 14, capitalists: 2 }),
+    PM('canning', 'Canning & Refrigeration', { grain: 0.9, meat: 0.3, fish: 0.15, steel: 0.1, coal: 0.15 }, { food: 1.0, canned_food: 0.55 }, { craftsmen: 26, laborers: 18, clerks: 3, capitalists: 2 }, 'refrigeration'),
   ]),
   luxury_workshop: B('Luxury Workshop', 380, [
-    PM('ateliers', 'Ateliers', { fabric: 0.35, timber: 0.3 }, { luxury_clothes: 0.28, luxury_furniture: 0.24 }, { craftsmen: 24, laborers: 6, capitalists: 3 }),
-    PM('department', 'Department-Store Lines', { fabric: 0.55, timber: 0.45, glass: 0.12 }, { luxury_clothes: 0.48, luxury_furniture: 0.4 }, { craftsmen: 34, laborers: 10, clerks: 6, capitalists: 3 }, 'urbanization'),
+    PM('ateliers', 'Ateliers', { fabric: 0.3, timber: 0.3, silk: 0.07, precious_metals: 0.025 }, { luxury_clothes: 0.28, luxury_furniture: 0.24 }, { craftsmen: 24, laborers: 6, capitalists: 3 }),
+    PM('department', 'Department-Store Lines', { fabric: 0.5, timber: 0.45, glass: 0.12, silk: 0.12, precious_metals: 0.04 }, { luxury_clothes: 0.48, luxury_furniture: 0.4 }, { craftsmen: 34, laborers: 10, clerks: 6, capitalists: 3 }, 'urbanization'),
   ]),
   railway: B('Railway', 600, [
     PM('early_rail', 'Early Rail', { coal: 0.25, steel: 0.08 }, {}, { laborers: 18, craftsmen: 10, clerks: 4, capitalists: 2 }),
     PM('rail_network', 'Rail Network', { coal: 0.45, steel: 0.15 }, {}, { laborers: 24, craftsmen: 14, clerks: 8, capitalists: 2 }, 'railways'),
-    PM('electrified', 'Electrified Lines', { oil: 0.2, steel: 0.2 }, {}, { laborers: 26, craftsmen: 18, clerks: 10, capitalists: 3 }, 'electricity'),
+    PM('electrified', 'Electrified Lines', { oil: 0.2, steel: 0.2, electrical_goods: 0.12, copper: 0.06 }, {}, { laborers: 26, craftsmen: 18, clerks: 10, capitalists: 3 }, 'electricity'),
   ], 'railways'),
   port: B('Port', 420, [
     PM('wharves', 'Wharves & Cranes', { timber: 0.2 }, {}, { laborers: 22, clerks: 6, capitalists: 2 }),
@@ -125,24 +152,51 @@ export const BUILDINGS = {
   university: B('University', 460, [
     PM('classical', 'Classical Faculties', { paper: 0.12 }, {}, { clerks: 14, clergy: 6, bureaucrats: 4 }),
     PM('research_university', 'Research University', { paper: 0.2, glass: 0.08 }, {}, { clerks: 20, engineers: 2, clergy: 4, bureaucrats: 6 }, 'public_education'),
-    PM('technical_institute', 'Technical Institute', { paper: 0.25, tools: 0.1 }, {}, { clerks: 28, craftsmen: 8, bureaucrats: 6 }, 'electricity'),
+    PM('technical_institute', 'Technical Institute', { paper: 0.25, tools: 0.1, electrical_goods: 0.05, chemicals: 0.04 }, {}, { clerks: 28, craftsmen: 8, bureaucrats: 6 }, 'electricity'),
   ]),
   barracks: B('Barracks', 320, [
-    PM('garrison', 'Garrison', { food: 0.15, arms: 0.05 }, {}, { soldiers: 19, officers: 1, bureaucrats: 3 }),
-    PM('depot', 'Depot & Training Grounds', { food: 0.25, arms: 0.1 }, {}, { soldiers: 30, bureaucrats: 5, clerks: 3 }, 'military_staff'),
-    PM('fortress', 'Fortress Complex', { food: 0.35, artillery: 0.08, steel: 0.1 }, {}, { soldiers: 38, officers: 3, bureaucrats: 6, clerks: 4 }, 'steel_artillery'),
+    PM('garrison', 'Garrison', { food: 0.15, arms: 0.05, ammunition: 0.035, leather: 0.02, sulphur: 0.008 }, {}, { soldiers: 19, officers: 1, bureaucrats: 3 }),
+    PM('depot', 'Depot & Training Grounds', { food: 0.2, canned_food: 0.08, arms: 0.1, ammunition: 0.07 }, {}, { soldiers: 30, bureaucrats: 5, clerks: 3 }, 'military_staff'),
+    PM('fortress', 'Fortress Complex', { food: 0.25, canned_food: 0.14, artillery: 0.08, steel: 0.1, ammunition: 0.12, cement: 0.08 }, {}, { soldiers: 38, officers: 3, bureaucrats: 6, clerks: 4 }, 'steel_artillery'),
   ]),
   construction_sector: B('Construction Sector', 360, [
     PM('guilds', 'Guild Builders', { timber: 0.25 }, {}, { laborers: 20, craftsmen: 12, capitalists: 2 }),
-    PM('contractors', 'Industrial Contractors', { timber: 0.3, steel: 0.12, coal: 0.1 }, {}, { laborers: 28, craftsmen: 18, clerks: 4, capitalists: 2 }, 'machine_tools'),
-    PM('concrete', 'Concrete & Cranes', { steel: 0.25, oil: 0.1 }, {}, { laborers: 34, craftsmen: 24, clerks: 6, capitalists: 3 }, 'automobiles'),
+    PM('contractors', 'Industrial Contractors', { timber: 0.3, steel: 0.12, coal: 0.1, cement: 0.1 }, {}, { laborers: 28, craftsmen: 18, clerks: 4, capitalists: 2 }, 'machine_tools'),
+    PM('concrete', 'Concrete & Cranes', { steel: 0.25, oil: 0.1, cement: 0.3 }, {}, { laborers: 34, craftsmen: 24, clerks: 6, capitalists: 3 }, 'automobiles'),
   ]),
   plantation: B('Plantation', 240, [
     PM('cotton_plantation', 'Cotton Plantation', { tools: 0.04 }, { cotton: 0.62 }, { laborers: 16, slaves: 12, farmers: 4, aristocrats: 2 }),
-    PM('sugar_coffee', 'Sugar & Coffee Plantation', { tools: 0.04 }, { tea_coffee: 0.55 }, { laborers: 16, slaves: 12, farmers: 4, aristocrats: 2 }),
+    PM('sugar_coffee', 'Sugar & Coffee Plantation', { tools: 0.04 }, { tea_coffee: 0.35, sugar: 0.5 }, { laborers: 16, slaves: 12, farmers: 4, aristocrats: 2 }),
     PM('opium_plantation', 'Opium Plantation', { tools: 0.03 }, { opium: 0.55 }, { laborers: 14, slaves: 6, farmers: 8, aristocrats: 2 }),
     PM('rubber_plantation', 'Rubber Plantation', { tools: 0.05 }, { rubber: 0.6 }, { laborers: 20, slaves: 6, farmers: 4, aristocrats: 1 }, 'industrial_chemistry'),
-    PM('mechanized_estate', 'Mechanized Estate', { tools: 0.12, oil: 0.06 }, { cotton: 1.25, tea_coffee: 0.35 }, { laborers: 22, machinists: 4, engineers: 1, capitalists: 2 }, 'automobiles'),
+    PM('mechanized_estate', 'Mechanized Estate', { tools: 0.12, oil: 0.06, chemicals: 0.05 }, { cotton: 1.1, tea_coffee: 0.3, sugar: 0.3, tobacco: 0.2 }, { laborers: 22, machinists: 4, engineers: 1, capitalists: 2 }, 'automobiles'),
+  ]),
+  // Round-2 buildings for the expanded goods list.
+  chemical_works: B('Chemical Works', 460, [
+    PM('acid_works', 'Acid & Alkali Works', { sulphur: 0.25, coal: 0.2 }, { chemicals: 0.55, dyes: 0.12 }, { craftsmen: 24, laborers: 12, capitalists: 2 }),
+    PM('synthetic_dyes', 'Synthetic Dyes & Explosives', { sulphur: 0.2, nitrate: 0.18, coal: 0.25 }, { chemicals: 0.8, dyes: 0.35, explosives: 0.3 }, { craftsmen: 32, laborers: 14, clerks: 4, capitalists: 3 }, 'industrial_chemistry'),
+    PM('fertilizer_works', 'Fertilizer & Electrochemicals', { nitrate: 0.3, sulphur: 0.22, coal: 0.3, electrical_goods: 0.04 }, { chemicals: 1.25, dyes: 0.4, explosives: 0.45 }, { craftsmen: 38, machinists: 6, engineers: 2, laborers: 16, clerks: 6, capitalists: 3 }, 'chemical_industry'),
+  ]),
+  cement_works: B('Cement Works', 380, [
+    PM('lime_kilns', 'Lime & Cement Kilns', { coal: 0.35, tools: 0.04 }, { cement: 0.7 }, { laborers: 24, craftsmen: 10, capitalists: 2 }),
+    PM('rotary_kilns', 'Rotary Kilns', { coal: 0.5, steel: 0.06 }, { cement: 1.25 }, { laborers: 30, craftsmen: 16, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+  ]),
+  tannery: B('Tannery & Leather Works', 280, [
+    PM('bark_tanning', 'Bark Tanning', { meat: 0.3, timber: 0.2 }, { leather: 0.55 }, { craftsmen: 18, laborers: 14, capitalists: 2 }),
+    PM('chrome_tanning', 'Chrome Tanning', { meat: 0.45, chemicals: 0.08 }, { leather: 0.95 }, { craftsmen: 26, laborers: 16, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+  ]),
+  distillery: B('Distillery & Brewery', 300, [
+    PM('stills_brewhouse', 'Stills & Brewhouse', { grain: 0.55, glass: 0.06 }, { liquor: 0.65 }, { craftsmen: 18, laborers: 14, capitalists: 2 }),
+    PM('industrial_brewing', 'Industrial Brewing', { grain: 0.7, sugar: 0.15, coal: 0.15 }, { liquor: 1.15 }, { craftsmen: 26, laborers: 18, clerks: 3, capitalists: 2 }, 'industrial_chemistry'),
+  ]),
+  electrical_works: B('Electrical Works', 560, [
+    PM('telegraph_equipment', 'Telegraph Equipment', { copper: 0.18, glass: 0.1, steel: 0.08 }, { electrical_goods: 0.4 }, { craftsmen: 24, clerks: 6, capitalists: 2 }),
+    PM('dynamos_motors', 'Dynamos & Motors', { copper: 0.3, steel: 0.2, rubber: 0.06 }, { electrical_goods: 0.95 }, { craftsmen: 34, machinists: 8, engineers: 2, clerks: 5, capitalists: 3 }, 'electricity'),
+  ], 'telegraph'),
+  vehicle_works: B('Vehicle Works', 480, [
+    PM('carriages_cycles', 'Carriages & Early Cycles', { timber: 0.3, steel: 0.15, leather: 0.06 }, { bicycles: 0.3 }, { craftsmen: 24, laborers: 10, capitalists: 2 }),
+    PM('safety_bicycles', 'Safety Bicycles', { steel: 0.35, rubber: 0.08 }, { bicycles: 0.75 }, { craftsmen: 32, machinists: 6, clerks: 4, capitalists: 2 }, 'machine_tools'),
+    PM('motor_cars', 'Motor Cars', { steel: 0.55, rubber: 0.14, electrical_goods: 0.12, oil: 0.08 }, { automobiles: 0.55, bicycles: 0.3 }, { craftsmen: 40, machinists: 10, engineers: 3, clerks: 6, capitalists: 3 }, 'automobiles'),
   ]),
 };
 
@@ -158,21 +212,24 @@ export const TECHS = {
   industrial_chemistry: T('Industrial Chemistry', 'production', 1000, ['machine_tools'], { industry: 0.1, agriculture: 0.08 }, 'Acids, dyes and fertilizers from the laboratory to the plant.'),
   oil_drilling: T('Oil Drilling', 'production', 900, ['steam_engine'], { mining: 0.1 }, 'Derricks turn seeps like those at Ploiești into an industry.'),
   oil_refining: T('Oil Refining', 'production', 1100, ['oil_drilling', 'industrial_chemistry'], { industry: 0.1 }, 'Kerosene, then petrol: refining makes crude worth moving.'),
-  electricity: T('Electricity', 'production', 1600, ['industrial_chemistry', 'machine_tools'], { industry: 0.16, research: 0.1 }, 'Dynamos, motors and light remake the factory and the city.'),
-  automobiles: T('Automobiles & Bicycles', 'production', 1700, ['electricity', 'machine_tools', 'oil_refining'], { industry: 0.14, construction: 0.1, prestige: 0.1 }, 'Early motor cars and safety bicycles: luxury machines that demand rubber, steel and petrol.'),
+  electricity: T('Electricity', 'production', 1900, ['industrial_chemistry', 'machine_tools'], { industry: 0.16, research: 0.1 }, 'Dynamos, motors and light remake the factory and the city.'),
+  internal_combustion: T('Internal Combustion', 'production', 1500, ['oil_refining', 'machine_tools'], { industry: 0.1, trade: 0.04 }, 'Otto and Diesel engines: compact power that burns petrol and heavy oil, from workshops to early lorries and submarines-to-come.'),
+  chemical_industry: T('Chemical Industry', 'production', 1400, ['industrial_chemistry'], { industry: 0.12, agriculture: 0.06 }, 'BASF-scale works: synthetic dyes that kill the madder and indigo trades, soda, acids and fertilizer by the trainload.'),
+  automobiles: T('Automobiles & Bicycles', 'production', 2100, ['electricity', 'machine_tools', 'oil_refining', 'internal_combustion'], { industry: 0.14, construction: 0.1, prestige: 0.1 }, 'Early motor cars and safety bicycles: luxury machines that demand rubber, steel and petrol.'),
   refrigeration: T('Refrigeration', 'production', 1200, ['industrial_chemistry'], { agriculture: 0.1, sol: 0.3 }, 'Cold chains let food travel farther with less spoilage.'),
   // military
   percussion_rifles: T('Percussion Rifles', 'military', 400, [], { military: 0.06 }, 'Reliable ignition and rifled barrels extend infantry range.'),
   breech_loading_rifles: T('Breech-Loading Rifles', 'military', 900, ['percussion_rifles', 'machine_tools'], { military: 0.12 }, 'Faster fire from prone positions transforms tactics.'),
   bolt_action_rifles: T('Bolt-Action Rifles', 'military', 1300, ['breech_loading_rifles'], { military: 0.12 }, 'Magazine rifles make mass infantry firepower routine.'),
-  machine_guns: T('Machine Guns', 'military', 1500, ['bolt_action_rifles', 'bessemer_steel'], { military: 0.16 }, 'Sustained automatic fire rewards defence and entrenchment.'),
+  machine_guns: T('Machine Guns', 'military', 1800, ['bolt_action_rifles', 'bessemer_steel'], { military: 0.16 }, 'Sustained automatic fire rewards defence and entrenchment.'),
+  smokeless_powder: T('Smokeless Powder', 'military', 1300, ['breech_loading_rifles', 'industrial_chemistry'], { military: 0.1 }, 'Poudre B and cordite: no white cloud to aim at, flatter trajectories, smaller cartridges - chemistry joins the infantry.'),
   steel_artillery: T('Steel Artillery', 'military', 1200, ['bessemer_steel'], { military: 0.14 }, 'Breech-loading steel guns outrange bronze cannon.'),
   military_staff: T('General Staff', 'military', 800, ['percussion_rifles'], { military: 0.1, bureaucracy: 0.05 }, 'Professional planning, maps and railway timetables for war.'),
   army_professionalism: T('Army Professionalism', 'military', 600, [], { military: 0.08, radicals: -0.02 }, 'Officer schools and long-service cadres steady the ranks.'),
   naval_steam: T('Steam Navy', 'military', 800, ['steam_engine'], { military: 0.08, trade: 0.08 }, 'Steam frees fleets from wind and tide.'),
   ironclads: T('Ironclads', 'military', 1300, ['naval_steam', 'bessemer_steel'], { military: 0.12 }, 'Armoured hulls make wooden fleets obsolete overnight.'),
-  battleships: T('Cruisers & Early Battleships', 'military', 2000, ['ironclads', 'steel_artillery'], { military: 0.16, prestige: 0.18 }, 'Steel hulls, quick-firing guns and triple-expansion engines: the pre-dreadnought fleets that police empire.'),
-  quick_firing_artillery: T('Quick-Firing Artillery', 'military', 1600, ['steel_artillery', 'machine_tools'], { military: 0.14 }, 'Recoil mechanisms and fixed ammunition let field guns fire like rifles - the French 75 is the emblem.'),
+  battleships: T('Cruisers & Early Battleships', 'military', 2400, ['ironclads', 'steel_artillery'], { military: 0.16, prestige: 0.18 }, 'Steel hulls, quick-firing guns and triple-expansion engines: the pre-dreadnought fleets that police empire.'),
+  quick_firing_artillery: T('Quick-Firing Artillery', 'military', 1900, ['steel_artillery', 'machine_tools', 'smokeless_powder'], { military: 0.14 }, 'Recoil mechanisms and fixed ammunition let field guns fire like rifles - the French 75 is the emblem.'),
   // society
   nationalism: T('Nationalism', 'society', 500, [], { radicals: 0.03, prestige: 0.1, military: 0.04 }, 'The nation as political community: unifying, and explosive in empires.'),
   political_economy: T('Political Economy', 'society', 500, [], { taxEfficiency: 0.08, trade: 0.05 }, 'Systematic thinking about markets, taxes and growth.'),
@@ -184,8 +241,10 @@ export const TECHS = {
   telegraph: T('Telegraph', 'society', 700, ['steam_engine'], { bureaucracy: 0.1, trade: 0.08, military: 0.05 }, 'News and orders at wire speed, from markets to mobilization.'),
   socialism: T('Socialism', 'society', 900, ['political_economy', 'urbanization'], { radicals: 0.04, sol: 0.2 }, 'Workers organize around a critique of industrial capitalism.'),
   suffrage_movement: T('Suffrage Movement', 'society', 1000, ['nationalism', 'public_education'], { radicals: -0.03, literacy: 0.1 }, 'Campaigns widen who counts as a citizen.'),
-  medicine: T('Modern Medicine', 'society', 1400, ['sanitation'], { growth: 0.3, sol: 0.5 }, 'Antisepsis, vaccines and hospitals lengthen lives.'),
-  telephone: T('Telephone', 'society', 1500, ['electricity', 'telegraph'], { prestige: 0.1, bureaucracy: 0.08, trade: 0.06 }, 'Voice over wire links exchanges, ministries and headquarters.'),
+  germ_theory: T('Germ Theory', 'society', 1100, ['sanitation'], { growth: 0.18, sol: 0.35, research: 0.05 }, 'Pasteur and Koch name the enemy: microbes, not miasmas. Water, milk and wounds become governable.'),
+  medicine: T('Modern Medicine', 'society', 1700, ['germ_theory'], { growth: 0.3, sol: 0.5 }, 'Antisepsis, vaccines and hospitals lengthen lives.'),
+  compulsory_education: T('Compulsory Education', 'society', 1200, ['public_education'], { literacy: 0.22, research: 0.08, radicals: -0.02 }, 'Schooling as a legal duty, not a charity: the state claims every child, and manufactures citizens and clerks.'),
+  telephone: T('Telephone', 'society', 1800, ['electricity', 'telegraph'], { prestige: 0.1, bureaucracy: 0.08, trade: 0.06 }, 'Voice over wire links exchanges, ministries and headquarters.'),
   colonial_administration: T('Colonial Administration', 'society', 900, ['bureaucracy', 'naval_steam'], { colonization: 0.35, bureaucracy: 0.05 }, 'Tropical medicine, surveyors and district officers make formal empire cheaper to run.'),
 };
 
@@ -343,12 +402,12 @@ export const NATIONS = {
     [obj('aus_hold', 'Hold Vienna, Prague, Budapest and Milan', (s, n) => ownsAll(s, n, ['vienna', 'prague', 'budapest', 'milan'])),
      obj('aus_transylvania', 'Retain Transylvania (Cluj, Brașov, Sibiu)', (s, n) => ownsAll(s, n, ['cluj', 'brasov', 'sibiu']))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'industrial', treasury: 1500, prestige: 78 }),
-  RUS: N('Russian Empire', '#3f7a4a', 'st_petersburg', 'Nicholas I', 'Absolute Monarchy',
+  RUS: N('Russian Empire', '#205c33', 'st_petersburg', 'Nicholas I', 'Absolute Monarchy',
     'Vast, autocratic and agrarian, Russia projects power from the Baltic to the Caucasus and holds Bessarabia, taken from Moldavia in 1812. Serfdom and distance strangle reform, but sheer manpower makes Russia the arbiter of eastern Europe.',
     [obj('rus_bessarabia', 'Hold Bessarabia (Chișinău, Balti, Ismail)', (s, n) => ownsAll(s, n, ['chisinau', 'balti', 'ismail'])),
      obj('rus_blacksea', 'Hold Odessa and Kiev', (s, n) => ownsAll(s, n, ['odessa', 'kiev']))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'developing', treasury: 1600, prestige: 80 }),
-  OTT: N('Ottoman Empire', '#2e8b6e', 'istanbul', 'Mahmud II', 'Absolute Monarchy',
+  OTT: N('Ottoman Empire', '#0f8a8a', 'istanbul', 'Mahmud II', 'Absolute Monarchy',
     'The sultan is reforming army and administration while Egypt defies him and Christian subjects look to Russia, Greece and Serbia for liberation. Wallachia, Moldavia and Serbia pay tribute as suzerain states; Dobruja guards your Danube flank.',
     [obj('ott_danube', 'Hold Istanbul, Ruse and Varna', (s, n) => ownsAll(s, n, ['istanbul', 'ruse', 'varna'])),
      obj('ott_balkans', 'Retain Sofia, Salonica and Sarajevo', (s, n) => ownsAll(s, n, ['sofia', 'salonica', 'sarajevo']))],
@@ -365,7 +424,7 @@ export const NATIONS = {
     'Trading wealth, colonial income and superb ports, but Belgium has broken away and the king rules more personally than the constitution suggests.',
     [obj('nld_trade', 'Hold Amsterdam and Rotterdam', (s, n) => ownsAll(s, n, ['amsterdam', 'rotterdam']))],
     { laws: 'constitutional', ig: 'industrial', tech: 'industrial', treasury: 900, prestige: 42 }),
-  BEL: N('Belgium', '#222222', 'brussels', 'Leopold I', 'Constitutional Monarchy',
+  BEL: N('Belgium', '#d9a821', 'brussels', 'Leopold I', 'Constitutional Monarchy',
     'Newly independent in 1830 and already one of Europe\'s densest industrial regions: Liege coal and steel, Ghent and Brussels textiles. Neutrality is guaranteed on paper; industry is your real defence.',
     [obj('bel_industry', 'Hold Brussels, Antwerp and Liege', (s, n) => ownsAll(s, n, ['brussels', 'antwerp', 'liege']))],
     { laws: 'liberal', ig: 'industrial', tech: 'industrial', treasury: 800, prestige: 36 }),
@@ -381,7 +440,7 @@ export const NATIONS = {
     'A loose confederation of cantons, mountain passes and watchmakers, neutral by geography and habit. Switzerland had no capital in 1836: the Vorort (presiding canton) rotated biennially - Bern in 1835-36, Lucerne in 1837-38, Zurich in 1839-40. There is no Bern province on this map, so the map capital is pinned to Zurich, the nearest province, as a simplification; real power is cantonal.',
     [obj('swi_hold', 'Hold Zurich and Geneva', (s, n) => ownsAll(s, n, ['zurich', 'geneva']))],
     { laws: 'republic', ig: 'balanced', tech: 'industrial', treasury: 600, prestige: 26 }),
-  SAR: N('Sardinia-Piedmont', '#2456a8', 'turin', 'Charles Albert', 'Absolute Monarchy',
+  SAR: N('Sardinia-Piedmont', '#2a8ab0', 'turin', 'Charles Albert', 'Absolute Monarchy',
     'The most dynamic Italian state: Piedmontese army, Genoese trade, and a dynasty that may one day lead Italian unification — if Austria can be expelled from Lombardy.',
     [obj('sar_italy', 'Unite Italy (form ITA) or control Milan', (s, n) => own(s, n, 'milan'))],
     { laws: 'absolutist', ig: 'balanced', tech: 'developing', treasury: 650, prestige: 32 }),
@@ -482,11 +541,11 @@ export const NATIONS = {
     'Landlocked in spirit if not yet in fact, Bolivia holds Potosi silver and a Pacific coast at Antofagasta. Santa Cruz\'s confederation with Peru is the boldest project in the Andes.',
     [obj('bol_coast', 'Hold La Paz, Potosi and Antofagasta', (s, n) => ownsAll(s, n, ['la_paz', 'potosi', 'antofagasta']))],
     { laws: 'latin', ig: 'agrarian', tech: 'traditional', treasury: 420, prestige: 22, region: 'americas' }),
-  PRY: N('Paraguay', '#4a8a6a', 'asuncion', 'Jose Gaspar Rodriguez de Francia', 'Dictatorship',
+  PRY: N('Paraguay', '#9e3a4a', 'asuncion', 'Jose Gaspar Rodriguez de Francia', 'Dictatorship',
     'Francia\'s hermit republic: state monopolies, no foreign trade, a Guarani peasantry and a growing army. Isolation preserves independence - at a price.',
     [obj('pry_hold', 'Hold Asuncion', (s, n) => own(s, n, 'asuncion'))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 380, prestige: 18, region: 'americas' }),
-  URY: N('Uruguay', '#5a9ec8', 'montevideo', 'Manuel Oribe', 'Presidential Republic',
+  URY: N('Uruguay', '#2456a8', 'montevideo', 'Manuel Oribe', 'Presidential Republic',
     'The buffer state between Argentina and Brazil, rich in cattle and divided between Blancos and Colorados. Montevideo\'s port is the prize every caudillo covets.',
     [obj('ury_hold', 'Hold Montevideo', (s, n) => own(s, n, 'montevideo'))],
     { laws: 'latin', ig: 'agrarian', tech: 'developing', treasury: 320, prestige: 18, region: 'americas' }),
@@ -502,7 +561,7 @@ export const NATIONS = {
     'An Andean republic of highland haciendas and coastal cacao, born from Gran Colombia\'s collapse and watched by Peru.',
     [obj('ecu_hold', 'Hold Quito', (s, n) => own(s, n, 'quito'))],
     { laws: 'latin', ig: 'agrarian', tech: 'traditional', treasury: 340, prestige: 18, region: 'americas' }),
-  CAM: N('Central America', '#4a9e8a', 'guatemala', 'Francisco Morazan', 'Federal Republic',
+  CAM: N('Central America', '#3a7ab8', 'guatemala', 'Francisco Morazan', 'Federal Republic',
     'Morazan\'s liberal federation of Guatemala, Honduras, El Salvador, Nicaragua and Costa Rica is fraying under conservative and provincial pressure. A trans-isthmian canal is the dream that could fund it.',
     [obj('cam_hold', 'Hold Guatemala City', (s, n) => own(s, n, 'guatemala'))],
     { laws: 'republic', ig: 'balanced', tech: 'traditional', treasury: 300, prestige: 17, region: 'americas' }),
@@ -535,7 +594,7 @@ export const NATIONS = {
     [obj('ind_hold', 'Hold Calcutta, Bombay and Madras', (s, n) => ownsAll(s, n, ['calcutta', 'bombay', 'madras'])),
      obj('ind_punjab', 'Control Lahore (the Punjab)', (s, n) => own(s, n, 'lahore'))],
     { laws: 'colonial', ig: 'balanced', tech: 'industrial', treasury: 2000, prestige: 52, govSpending: 0.72, suzerain: 'GBR', region: 'asia' }),
-  PRI: N('Indian Princely States', '#d88a3a', 'hyderabad', 'Princely rulers', 'Princely states (British paramountcy)',
+  PRI: N('Indian Princely States', '#c25a86', 'hyderabad', 'Princely rulers', 'Princely states (British paramountcy)',
     'Hyderabad, Mysore, Awadh, Sindh and Ranjit Singh\'s Sikh Empire: an aggregate of courts that keep their thrones by British sufferance. Annexation by lapse or war is the standing threat.',
     [obj('pri_hold', 'Hold Hyderabad, Lucknow and Lahore', (s, n) => ownsAll(s, n, ['hyderabad', 'lucknow', 'lahore']))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 900, prestige: 30, suzerain: 'IND', region: 'asia' }),
@@ -543,7 +602,7 @@ export const NATIONS = {
     'A Buddhist kingdom trading rice and teak, balancing British Burma against French Vietnam. Diplomacy and timely reform are Siam\'s survival strategy.',
     [obj('sia_hold', 'Hold Bangkok', (s, n) => own(s, n, 'bangkok'))],
     { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 600, prestige: 28, region: 'asia' }),
-  IRN: N('Persia', '#2a9e7a', 'tehran', 'Mohammad Shah Qajar', 'Absolute Monarchy',
+  IRN: N('Persia', '#4a7ab0', 'tehran', 'Mohammad Shah Qajar', 'Absolute Monarchy',
     'Qajar Persia, shorn of the Caucasus by Russia and pressed by British India, dreams of Herat while selling offices to pay the court. Reformers and ulama pull opposite ways.',
     [obj('irn_hold', 'Hold Tehran and Isfahan', (s, n) => ownsAll(s, n, ['tehran', 'isfahan'])),
      obj('irn_herat', 'Control Herat', (s, n) => own(s, n, 'herat'))],
@@ -556,7 +615,7 @@ export const NATIONS = {
     'A Confucian kingdom in China\'s tributary order, closed to Westerners and governed through regent clans. Japan, Russia and China will all reach for the peninsula.',
     [obj('kor_hold', 'Hold Seoul', (s, n) => own(s, n, 'seoul'))],
     { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 500, prestige: 26, region: 'asia' }),
-  VIE: N('Vietnam', '#c8a83a', 'hanoi', 'Minh Mang', 'Absolute Monarchy (empire)',
+  VIE: N('Vietnam', '#c86a1e', 'hanoi', 'Minh Mang', 'Absolute Monarchy (empire)',
     'The Nguyen empire unifies Tonkin, Annam and Cochinchina under a Confucian court hostile to Christian missions. French gunboats are the gathering storm.',
     [obj('vie_hold', 'Hold Hanoi and Saigon', (s, n) => ownsAll(s, n, ['hanoi', 'saigon']))],
     { laws: 'asian_empire', ig: 'agrarian', tech: 'traditional', treasury: 550, prestige: 27, region: 'asia' }),
@@ -577,16 +636,16 @@ export const NATIONS = {
     'Shaka\'s military kingdom under Dingane, its regiments still the most feared infantry in southern Africa. Boer trekkers and British traders press its borders.',
     [obj('zul_hold', 'Hold Zululand', (s, n) => own(s, n, 'zululand'))],
     { laws: 'absolutist', ig: 'militaryState', tech: 'traditional', treasury: 250, prestige: 20, region: 'africa' }),
-  TRV: N('Boer Republics', '#7a8a3a', 'pretoria', 'Boer commandants', 'Republics (trekker aggregate)',
+  TRV: N('Boer Republics', '#b87a3a', 'pretoria', 'Boer commandants', 'Republics (trekker aggregate)',
     'Aggregate note: this tag represents the Boer republics before they existed as states. In 1836 the Great Trek was only beginning, as trekkers fleeing British abolition founded Natalia and interior republics; the South African Republic (Transvaal) dates to 1852 and the Orange Free State to 1854. The capital province keeps its later label, Pretoria, but that town was founded only in 1855 - in 1836 the province is simply the Transvaal interior. Diamonds and gold lie under their farms.',
     [obj('trv_hold', 'Hold the Pretoria (Transvaal interior; town founded 1855) and Bloemfontein provinces', (s, n) => ownsAll(s, n, ['pretoria', 'bloemfontein'])),
      obj('trv_gold', 'Control Kimberley (the diamond fields)', (s, n) => own(s, n, 'kimberley'))],
     { laws: 'settler', ig: 'agrarian', tech: 'traditional', treasury: 300, prestige: 18, region: 'africa' }),
-  MOR: N('Morocco', '#a83a3a', 'fez', 'Abd al-Rahman', 'Sultanate',
+  MOR: N('Morocco', '#14663c', 'fez', 'Abd al-Rahman', 'Sultanate',
     'The Sharifian sultanate balances French Algeria, Spanish presidios and British trade, aiding Abd al-Qadir across the border while guarding its own independence.',
     [obj('mor_hold', 'Hold Fez and Marrakech', (s, n) => ownsAll(s, n, ['fez', 'marrakech']))],
     { laws: 'absolutist', ig: 'agrarian', tech: 'traditional', treasury: 500, prestige: 28, region: 'africa' }),
-  SOK: N('Sokoto Caliphate', '#2a6e5a', 'sokoto_city', 'Muhammed Bello', 'Caliphate',
+  SOK: N('Sokoto Caliphate', '#3a9e3a', 'sokoto_city', 'Muhammed Bello', 'Caliphate',
     'West Africa\'s largest state: a jihad-born caliphate of Hausa emirates taxing savanna trade to the Sahara, with Kano\'s dyers and Sokoto\'s scholars as its glory.',
     [obj('sok_hold', 'Hold Sokoto and Kano', (s, n) => ownsAll(s, n, ['sokoto_city', 'kano']))],
     { laws: 'ottoman', ig: 'agrarian', tech: 'traditional', treasury: 550, prestige: 30, region: 'africa' }),
@@ -663,11 +722,11 @@ export const GENERALS = {
   chazal: G('Pierre Chazal', 'BEL', 3, 4, 'Reformer'),
 };
 // Balkan successor formables (created via sim.formNation / events)
-NATIONS.BUL = N('Bulgaria', '#2a8a5a', 'sofia', '—', 'Principality / Kingdom',
+NATIONS.BUL = N('Bulgaria', '#4aa83a', 'sofia', '—', 'Principality / Kingdom',
   'A Bulgarian state carved from Ottoman Rumelia: Sofia, Plovdiv, Varna and Ruse, with Macedonia and Dobruja as contested irredenta.',
   [obj('bul_hold', 'Hold Sofia, Plovdiv and Varna', (s, n) => ownsAll(s, n, ['sofia', 'plovdiv', 'varna']))],
   { laws: 'constitutional', ig: 'agrarian', tech: 'traditional', treasury: 450, prestige: 22, formable: true });
-NATIONS.ALB = N('Albania', '#a81e1e', 'cetinje', '—', 'Principality',
+NATIONS.ALB = N('Albania', '#8a1a4a', 'cetinje', '—', 'Principality',
   'An Albanian state on the Adriatic edge of the Ottoman Balkans, centred on the mountain clans of the western Balkans. Capital note: the capital is Shkodër (Vlorë, where independence was declared in 1912, is the alternative) - Skopje was never an Albanian capital. Neither Shkodër nor Vlorë is a province on this map, so the map capital is pinned to Cetinje, the nearest province to Shkodër, which represents it.',
   [obj('alb_hold', 'Hold Cetinje (representing Shkodër, the capital)', (s, n) => own(s, n, 'cetinje'))],
   { laws: 'boyar', ig: 'agrarian', tech: 'traditional', treasury: 250, prestige: 12, formable: true });
@@ -3001,7 +3060,7 @@ export const PROVINCES = [
  {
   "id": "tbilisi",
   "name": "Tiflis",
-  "state": "Georgia",
+  "state": "Tiflis Governorate",
   "owner1836": "RUS",
   "x": 1064,
   "y": 202,
@@ -9800,25 +9859,320 @@ export const PROVINCES = [
 ];
 export const PROVINCE_BY_ID = Object.fromEntries(PROVINCES.map((p) => [p.id, p]));
 
-// Manual straits / passes / river crossings (in addition to distance adjacency).
-// These are the ONLY land-adjacency edges that may cross between continent
-// groups or to island groups; everything else is same-group k-nearest below,
-// so e.g. Brazil-West Africa and Britain-India are never neighbours.
-export const MANUAL_LINKS = [["ploiesti","brasov"],["ramnicu_valcea","sibiu"],["bacau","brasov"],["bacau","targu_mures"],["drobeta","resita"],["drobeta","belgrade"],["giurgiu","ruse"],["braila","galati"],["focsani","galati"],["iasi","chisinau"],["husi","chisinau"],["galati","ismail"],["tulcea","ismail"],["constanta","varna"],["suceava","iasi"],["cernauti","botosani"],["suceava","bistrita"],["brasov","buzau"],["brasov","pitesti"],["timisoara","belgrade"],["london","lille"],["dublin","liverpool"],["belfast","edinburgh"],["copenhagen","malmo"],["copenhagen","kiel"],["st_petersburg","moscow"],["st_petersburg","riga"],["moscow","kiev"],["moscow","kharkov"],["bergen","gothenburg"],["stockholm","malmo"],["christiania","stockholm"],["stockholm","helsinki"],["palermo","naples"],["cagliari","rome"],["istanbul","izmir"],["odessa","constanta"],["alexandria","jerusalem"],["cairo","jerusalem"],["trieste","venice"],["sarajevo","cetinje"],["belgrade","nis"],["athens","izmir"],["patras","naples"],["bergen","christiania"],["tbilisi","erzurum"],["baghdad","aleppo"],["salonica","athens"],["varna","istanbul"],
-// world straits / land bridges
-["seville","fez"],["cairo","suez"],["alexandria","suez"],["suez","jerusalem"],["panama","bogota"],["havana","florida"],["havana","port_au_prince"],["seoul","osaka"],["fuzhou","taipei"],["manila","taipei"],["singapore","batavia"],["singapore","kuala_lumpur"],["kuala_lumpur","bangkok"],["dar_es_salaam","zanzibar"],["guangzhou","hong_kong"],["hong_kong","fuzhou"],["sapporo","vladivostok"],["detroit","toronto"],["new_york","toronto"],["boston","halifax"],["quebec","halifax"],["santiago","buenos_aires"],["lima","la_paz"],["quito","bogota"],["guatemala","panama"],["mecca","cairo"]];
-// Pairs that distance alone would wrongly join across water (same continent group).
-const BLOCKED_LINKS = new Set(['veracruz|merida', 'chicago|toronto', 'halifax|boston',
-  'halifax|washington', 'halifax|philadelphia', 'halifax|new_york', 'madras|rangoon',
-  'beijing|seoul', 'tianjin|seoul', 'houston|merida', 'montevideo|valparaiso',
-  'montevideo|santiago', 'washington|toronto', 'madras|bangkok', 'calcutta|rangoon', 'london|rouen', 'london|paris', 'london|rotterdam', 'london|amsterdam', 'london|antwerp', 'london|brussels',
-  'stockholm|danzig', 'stockholm|koenigsberg', 'stockholm|riga', 'helsinki|riga',
-  'helsinki|vilnius', 'helsinki|koenigsberg', 'bergen|hamburg', 'bergen|kiel',
-  'bergen|malmo', 'christiania|kiel', 'gothenburg|kiel', 'gothenburg|hamburg', 'athens|naples', 'patras|palermo']
-  .flatMap((k) => { const [a, b] = k.split('|'); return [k, b + '|' + a]; }));
-// Continent groups for adjacency: Europe+Asia are one landmass (Ottoman/Russian
-// borderlands join them); Africa joins only via Sinai/Gibraltar manual links;
-// the Americas join nothing by land.
+// ---- Adjacency: derived from the drawn borders, not distance ----
+// Two provinces are neighbours iff their drawn shapes share a border of at
+// least GEOMETRY_THRESHOLD map units (~5 km) in src/mapgeo.js
+// BORDER_SEGMENTS (GEOMETRY_LINKS table below, regenerated by
+// tools/build-adjacency.mjs after any map rebuild), OR they are joined by
+// an explicit FLAGGED_LINK: a Carpathian pass, a Danube/Prut river
+// crossing, or a strait/sea crossing. Pass/river pairs mostly also share a
+// drawn border; the flag carries the crossing type and penalty. Strait/sea
+// pairs are neighbours for connectivity, diplomacy and diffusion, but are
+// also SEA_LINKS, so army movement over them pays the sea-leg cost and can
+// be blockade-interdicted (military.js isSeaEdge). Everything else that
+// distance adjacency used to invent (London-Dublin, Moscow-Kiev,
+// Stockholm-Danzig, Brazil-West Africa, ...) is gone: if it is not drawn
+// sharing a border and not flagged below, it is not adjacent.
+// FLAGGED_LINKS rows: [a, b, type, penalty, label]; penalty = suggested
+// extra movement days for the crossing (linkInfo exposes it; military.js
+// currently prices strait/sea legs via SEA_LINKS and pass/river via
+// destination terrain, so penalty is metadata for tuning/UI until it is
+// wired into moveDays).
+export const GEOMETRY_THRESHOLD = 0.35;
+// Drawn shapes touch but it is not a land border (Ceuta/Melilla enclaves
+// assigned to seville inside fez; taipei shape reaching the Fujian coast).
+// Both are flagged straits below instead.
+export const GEOMETRY_BLOCKED = [['fez', 'seville'], ['fuzhou', 'taipei']];
+export const FLAGGED_LINKS = [
+  // Carpathian passes (Transylvania/Banat/Bukovina <-> Wallachia/Moldavia)
+  ['ploiesti', 'brasov', 'pass', 4, 'Predeal Pass'],
+  ['brasov', 'pitesti', 'pass', 4, 'Bran Pass'],
+  ['bacau', 'brasov', 'pass', 4, 'Oituz Pass'],
+  ['bacau', 'targu_mures', 'pass', 4, 'Ghimes Pass'],
+  ['piatra_neamt', 'targu_mures', 'pass', 4, 'Bicaz Pass'],
+  ['ramnicu_valcea', 'sibiu', 'pass', 4, 'Turnu Rosu Pass'],
+  ['pitesti', 'sibiu', 'pass', 4, 'Olt valley'],
+  ['drobeta', 'resita', 'pass', 4, 'Iron Gates'],
+  ['suceava', 'bistrita', 'pass', 4, 'Tihuta (Borgo) Pass'],
+  ['brasov', 'buzau', 'pass', 4, 'Buzau Pass'],
+  ['brasov', 'focsani', 'pass', 4, 'Vrancea passes'],
+  ['craiova', 'deva', 'pass', 4, 'Vulcan Pass'],
+  ['craiova', 'resita', 'pass', 4, 'Banat passes'],
+  ['deva', 'ramnicu_valcea', 'pass', 4, 'Lotru valley'],
+  // Danube crossings (incl. Dobruja shore and the Iron Gates reach)
+  ['drobeta', 'belgrade', 'river', 2, 'Danube (Iron Gates)'],
+  ['drobeta', 'kragujevac', 'river', 2, 'Danube'],
+  ['drobeta', 'nis', 'river', 2, 'Danube'],
+  ['craiova', 'nis', 'river', 2, 'Danube'],
+  ['craiova', 'sofia', 'river', 2, 'Danube (Vidin)'],
+  ['craiova', 'ruse', 'river', 2, 'Danube'],
+  ['slatina', 'ruse', 'river', 2, 'Danube'],
+  ['giurgiu', 'ruse', 'river', 2, 'Danube (Giurgiu-Ruschuk)'],
+  ['calarasi', 'ruse', 'river', 2, 'Danube'],
+  ['calarasi', 'varna', 'river', 2, 'Danube (Silistra)'],
+  ['calarasi', 'constanta', 'river', 2, 'Danube (Dobruja)'],
+  ['calarasi', 'tulcea', 'river', 2, 'Danube (Dobruja)'],
+  ['braila', 'tulcea', 'river', 2, 'Danube (Braila-Macin)'],
+  ['braila', 'galati', 'river', 2, 'Siret/Danube'],
+  ['ismail', 'tulcea', 'river', 2, 'Danube delta'],
+  ['timisoara', 'belgrade', 'river', 2, 'Tisza/Danube'],
+  ['belgrade', 'resita', 'river', 2, 'Danube (Banat shore)'],
+  ['kragujevac', 'resita', 'river', 2, 'Danube gorge'],
+  // Prut crossings (Moldavia <-> Russian Bessarabia)
+  ['iasi', 'chisinau', 'river', 2, 'Prut (Ungheni)'],
+  ['husi', 'chisinau', 'river', 2, 'Prut'],
+  ['husi', 'bender', 'river', 2, 'Prut'],
+  ['husi', 'ismail', 'river', 2, 'Prut'],
+  ['galati', 'ismail', 'river', 2, 'Prut mouth/Danube'],
+  ['barlad', 'ismail', 'river', 2, 'Prut'],
+  ['botosani', 'balti', 'river', 2, 'Prut'],
+  ['cernauti', 'botosani', 'river', 2, 'Prut (Hertsa)'],
+  // Straits (short water crossings; also SEA_LINKS). The Bosphorus needs
+  // no link: the istanbul province holds both shores, and its drawn
+  // borders with edirne (Thrace) and ankara/izmir (Anatolia) are land.
+  ['london', 'lille', 'strait', 6, 'Dover-Calais (Channel)'],
+  ['seville', 'fez', 'strait', 6, 'Gibraltar'],
+  ['copenhagen', 'malmo', 'strait', 6, 'Oresund (Danish straits)'],
+  ['copenhagen', 'kiel', 'strait', 6, 'Danish straits (Fehmarn)'],
+  ['edirne', 'izmir', 'strait', 6, 'Dardanelles'],
+  ['dublin', 'liverpool', 'strait', 8, 'Irish Sea'],
+  ['belfast', 'edinburgh', 'strait', 6, 'North Channel'],
+  ['palermo', 'naples', 'strait', 6, 'Messina'],
+  ['havana', 'florida', 'strait', 8, 'Florida Strait'],
+  ['seoul', 'osaka', 'strait', 8, 'Korea Strait'],
+  ['sapporo', 'tokyo', 'strait', 6, 'Tsugaru Strait'],
+  ['fuzhou', 'taipei', 'strait', 8, 'Taiwan Strait'],
+  ['dar_es_salaam', 'zanzibar', 'strait', 6, 'Zanzibar Channel'],
+  // Sea crossings to island provinces (also SEA_LINKS)
+  ['cagliari', 'rome', 'sea', 10, 'Tyrrhenian Sea'],
+  ['athens', 'izmir', 'sea', 10, 'Aegean Sea'],
+  ['patras', 'naples', 'sea', 10, 'Ionian Sea'],
+  ['havana', 'port_au_prince', 'sea', 10, 'Windward Passage'],
+  ['port_au_prince', 'san_juan', 'sea', 10, 'Mona Passage'],
+  ['manila', 'taipei', 'sea', 10, 'Luzon Strait'],
+  ['singapore', 'batavia', 'sea', 10, 'Java Sea'],
+  ['sapporo', 'vladivostok', 'sea', 10, 'La Perouse Strait'],
+  ['antananarivo', 'maputo', 'sea', 12, 'Mozambique Channel'],
+];
+// Back-compat name: the explicit (non-geometry) adjacency edges.
+export const MANUAL_LINKS = FLAGGED_LINKS.map(([a, b]) => [a, b]);
+// Shared-border adjacency table: "id:neighbour,neighbour;..." for every
+// province pair sharing >= GEOMETRY_THRESHOLD of drawn border in
+// src/mapgeo.js BORDER_SEGMENTS (minus GEOMETRY_BLOCKED). Generated by
+// tools/build-adjacency.mjs; tests/adjacency.test.js re-derives it from
+// the geometry and fails if this table is stale.
+// <generated:geometry-links> (tools/build-adjacency.mjs; do not hand-edit)
+const GEOMETRY_LINKS = [
+  'london:cardiff,liverpool,manchester;manchester:edinburgh,liverpool,london;',
+  'liverpool:cardiff,london,manchester;cardiff:liverpool,london;edinburgh:manchester;dublin:belfast;',
+  'belfast:dublin;paris:bordeaux,brussels,liege,lille,lyon,nantes,rouen,strasbourg;',
+  'lille:antwerp,brussels,paris;rouen:nantes,paris;nantes:bordeaux,paris,rouen;',
+  'bordeaux:bilbao,lyon,madrid,nantes,paris,toulouse;',
+  'toulouse:barcelona,bordeaux,lyon,madrid,marseille;marseille:genoa,lyon,toulouse;',
+  'lyon:bordeaux,geneva,genoa,marseille,paris,strasbourg,stuttgart,toulouse,turin,zurich;',
+  'strasbourg:cologne,liege,lyon,paris,stuttgart;',
+  'madrid:barcelona,bilbao,bordeaux,lisbon,porto,seville,toulouse,valencia;',
+  'barcelona:madrid,toulouse,valencia;valencia:barcelona,madrid,seville;',
+  'seville:lisbon,madrid,valencia;bilbao:bordeaux,madrid,porto;lisbon:madrid,porto,seville;',
+  'porto:bilbao,lisbon,madrid;amsterdam:essen,hanover,liege,rotterdam;',
+  'rotterdam:amsterdam,antwerp,essen,liege;brussels:antwerp,liege,lille,paris;',
+  'antwerp:brussels,liege,lille,rotterdam;',
+  'liege:amsterdam,antwerp,brussels,cologne,paris,rotterdam,strasbourg;',
+  'zurich:geneva,innsbruck,lyon,milan,stuttgart,turin;geneva:lyon,turin,zurich;',
+  'berlin:breslau,danzig,dresden,hamburg,hanover,leipzig,posen;',
+  'koenigsberg:danzig,riga,vilnius,warsaw;danzig:berlin,koenigsberg,posen;',
+  'breslau:berlin,dresden,posen,prague;cologne:essen,liege,strasbourg,stuttgart;',
+  'essen:amsterdam,cologne,hanover,rotterdam;posen:berlin,breslau,danzig,prague,warsaw;',
+  'munich:innsbruck,nuremberg,prague,vienna;nuremberg:hanover,leipzig,munich,prague,stuttgart;',
+  'stuttgart:cologne,hanover,lyon,nuremberg,strasbourg,zurich;dresden:berlin,breslau,leipzig,prague;',
+  'leipzig:berlin,dresden,hanover,nuremberg,prague;',
+  'hanover:amsterdam,berlin,essen,hamburg,leipzig,nuremberg,stuttgart;hamburg:berlin,hanover,kiel;',
+  'copenhagen:;kiel:hamburg;stockholm:bergen,christiania,gothenburg,helsinki,malmo;',
+  'gothenburg:christiania,malmo,stockholm;malmo:gothenburg,stockholm;',
+  'christiania:bergen,gothenburg,stockholm;bergen:christiania,helsinki,stockholm;',
+  'vienna:budapest,graz,innsbruck,munich,prague,pressburg;',
+  'prague:breslau,dresden,leipzig,munich,nuremberg,posen,pressburg,vienna,warsaw;',
+  'budapest:belgrade,graz,oradea,pressburg,satu_mare,timisoara,vienna,zagreb;',
+  'graz:budapest,innsbruck,venice,vienna,zagreb;krakow:lemberg,pressburg,warsaw;',
+  'lemberg:cernauti,kiev,krakow,pressburg,satu_mare,warsaw;',
+  'pressburg:budapest,krakow,lemberg,prague,satu_mare,vienna,warsaw;',
+  'zagreb:budapest,graz,sarajevo,trieste;trieste:sarajevo,venice,zagreb;',
+  'innsbruck:graz,milan,munich,venice,vienna,zurich;',
+  'milan:bologna,florence,genoa,innsbruck,turin,venice,zurich;',
+  'venice:bologna,graz,innsbruck,milan,trieste;turin:geneva,genoa,lyon,milan,zurich;',
+  'genoa:florence,lyon,marseille,milan,turin;cagliari:;florence:bologna,genoa,milan,rome;',
+  'rome:bologna,florence,naples;bologna:florence,milan,naples,rome,venice;naples:bologna,rome;',
+  'palermo:;st_petersburg:helsinki,kazan,minsk,moscow,riga,vilnius,yekaterinburg;',
+  'moscow:kazan,minsk,st_petersburg,tula;',
+  'kiev:balti,cernauti,chisinau,dnipro,kharkov,lemberg,minsk,odessa,vilnius,warsaw;',
+  'odessa:bender,chisinau,dnipro,ismail,kiev;kharkov:dnipro,kiev,minsk,tula;',
+  'minsk:kharkov,kiev,moscow,st_petersburg,tula,vilnius;',
+  'warsaw:kiev,koenigsberg,krakow,lemberg,posen,prague,pressburg,vilnius;',
+  'vilnius:kiev,koenigsberg,minsk,riga,st_petersburg,warsaw;riga:koenigsberg,st_petersburg,vilnius;',
+  'helsinki:bergen,st_petersburg,stockholm;tula:dnipro,kazan,kharkov,minsk,moscow;',
+  'dnipro:kazan,kharkov,kiev,odessa,tbilisi,tula;',
+  'tbilisi:dnipro,erzurum,kazan,tehran,trabzon,yerevan;yerevan:erzurum,tbilisi,tehran;',
+  'istanbul:ankara,edirne,izmir;edirne:istanbul,plovdiv,salonica,varna;',
+  'salonica:athens,edirne,patras,plovdiv,skopje,sofia;',
+  'sofia:craiova,kragujevac,nis,plovdiv,ruse,salonica,skopje;',
+  'varna:calarasi,constanta,edirne,plovdiv,ruse;',
+  'ruse:calarasi,craiova,giurgiu,plovdiv,slatina,sofia,varna;',
+  'plovdiv:edirne,ruse,salonica,sofia,varna;skopje:cetinje,kragujevac,nis,salonica,sofia;',
+  'sarajevo:belgrade,cetinje,kragujevac,trieste,zagreb;ankara:adana,erzurum,istanbul,izmir,trabzon;',
+  'izmir:adana,ankara,istanbul;trabzon:ankara,erzurum,tbilisi;',
+  'erzurum:adana,aleppo,ankara,baghdad,tbilisi,tehran,trabzon,yerevan;',
+  'aleppo:adana,baghdad,damascus,erzurum;damascus:aleppo,baghdad,jerusalem,mecca;',
+  'jerusalem:damascus,mecca,suez;baghdad:aleppo,damascus,erzurum,isfahan,mecca,tehran;',
+  'adana:aleppo,ankara,erzurum,izmir;nis:craiova,drobeta,kragujevac,skopje,sofia;',
+  'athens:patras,salonica;patras:athens,salonica;',
+  'belgrade:budapest,kragujevac,resita,sarajevo,timisoara;',
+  'kragujevac:belgrade,cetinje,drobeta,nis,resita,sarajevo,skopje,sofia;',
+  'cetinje:kragujevac,sarajevo,skopje;cairo:alexandria,aswan,suez,tanta;',
+  'alexandria:aswan,cairo,tanta,tripoli;tanta:alexandria,cairo,suez;',
+  'bucharest:buzau,calarasi,giurgiu,ploiesti,targoviste;',
+  'craiova:deva,drobeta,nis,ramnicu_valcea,resita,ruse,slatina,sofia;',
+  'ploiesti:brasov,bucharest,buzau,targoviste;',
+  'pitesti:brasov,ramnicu_valcea,sibiu,slatina,targoviste;',
+  'buzau:braila,brasov,bucharest,calarasi,focsani,ploiesti;',
+  'giurgiu:bucharest,calarasi,ruse,slatina,targoviste;drobeta:craiova,kragujevac,nis,resita;',
+  'targoviste:bucharest,giurgiu,pitesti,ploiesti;ramnicu_valcea:craiova,deva,pitesti,sibiu,slatina;',
+  'slatina:craiova,giurgiu,pitesti,ramnicu_valcea,ruse;',
+  'calarasi:braila,bucharest,buzau,constanta,giurgiu,ruse,tulcea,varna;',
+  'braila:buzau,calarasi,focsani,galati,tulcea;',
+  'focsani:bacau,barlad,braila,brasov,buzau,galati,tecuci;',
+  'iasi:botosani,chisinau,husi,roman,suceava,vaslui;galati:barlad,braila,focsani,husi,ismail,tecuci;',
+  'bacau:barlad,brasov,focsani,piatra_neamt,roman,targu_mures,vaslui;',
+  'botosani:balti,cernauti,iasi,suceava;piatra_neamt:bacau,roman,suceava,targu_mures;',
+  'barlad:bacau,focsani,galati,husi,ismail,tecuci,vaslui;vaslui:bacau,barlad,husi,iasi,roman;',
+  'roman:bacau,iasi,piatra_neamt,vaslui;husi:barlad,bender,chisinau,galati,iasi,ismail,vaslui;',
+  'tecuci:barlad,focsani,galati;brasov:bacau,buzau,focsani,pitesti,ploiesti,sibiu,targu_mures;',
+  'sibiu:alba_iulia,brasov,deva,pitesti,ramnicu_valcea,targu_mures;',
+  'cluj:alba_iulia,arad,bistrita,oradea,satu_mare,targu_mures;',
+  'timisoara:arad,belgrade,budapest,deva,resita;',
+  'cernauti:balti,bistrita,botosani,kiev,lemberg,satu_mare,suceava;',
+  'suceava:bistrita,botosani,cernauti,iasi,piatra_neamt,targu_mures;',
+  'alba_iulia:cluj,deva,sibiu,targu_mures;',
+  'targu_mures:alba_iulia,bacau,bistrita,brasov,cluj,piatra_neamt,sibiu,suceava;',
+  'oradea:arad,budapest,cluj,satu_mare;arad:cluj,deva,oradea,timisoara;',
+  'resita:belgrade,craiova,deva,drobeta,kragujevac,timisoara;',
+  'deva:alba_iulia,arad,craiova,ramnicu_valcea,resita,sibiu,timisoara;',
+  'bistrita:cernauti,cluj,satu_mare,suceava,targu_mures;',
+  'satu_mare:bistrita,budapest,cernauti,cluj,lemberg,oradea,pressburg;',
+  'chisinau:balti,bender,husi,iasi,ismail,kiev,odessa;balti:bender,botosani,cernauti,chisinau,kiev;',
+  'ismail:barlad,bender,chisinau,galati,husi,odessa,tulcea;bender:balti,chisinau,husi,ismail,odessa;',
+  'constanta:calarasi,tulcea,varna;tulcea:braila,calarasi,constanta,ismail;',
+  'washington:philadelphia,richmond;new_york:boston,philadelphia,toronto;',
+  'boston:halifax,montreal,new_york,quebec;',
+  'philadelphia:detroit,new_york,richmond,toronto,washington;',
+  'richmond:atlanta,charleston,detroit,nashville,philadelphia,washington;',
+  'atlanta:charleston,florida,montgomery,nashville,richmond;charleston:atlanta,florida,richmond;',
+  'new_orleans:houston,jackson,little_rock;',
+  'nashville:atlanta,chicago,detroit,jackson,kansas_city,montgomery,richmond,st_louis;',
+  'st_louis:chicago,kansas_city,nashville;',
+  'chicago:detroit,kansas_city,minneapolis,nashville,omaha,st_louis;',
+  'detroit:chicago,minneapolis,nashville,philadelphia,richmond,toronto;',
+  'minneapolis:chicago,denver,detroit,omaha,regina,toronto,winnipeg;',
+  'kansas_city:chicago,dallas,denver,jackson,little_rock,nashville,omaha,santa_fe,st_louis;',
+  'little_rock:dallas,houston,jackson,kansas_city,new_orleans;',
+  'jackson:kansas_city,little_rock,montgomery,nashville,new_orleans;',
+  'montgomery:atlanta,florida,jackson,nashville;florida:atlanta,charleston,montgomery;',
+  'austin:dallas,houston,monterrey;houston:austin,dallas,little_rock,monterrey,new_orleans;',
+  'dallas:austin,houston,kansas_city,little_rock;mexico_city:guadalajara,monterrey,veracruz;',
+  'veracruz:guatemala,merida,mexico_city,monterrey;',
+  'monterrey:austin,guadalajara,hermosillo,houston,mexico_city,santa_fe,veracruz;',
+  'guadalajara:hermosillo,mexico_city,monterrey;merida:guatemala,veracruz;',
+  'hermosillo:guadalajara,los_angeles,monterrey,phoenix,santa_fe;',
+  'san_francisco:denver,los_angeles,portland,salt_lake;',
+  'los_angeles:hermosillo,phoenix,salt_lake,san_francisco;',
+  'santa_fe:denver,hermosillo,kansas_city,monterrey,phoenix;',
+  'phoenix:hermosillo,los_angeles,salt_lake,santa_fe;',
+  'salt_lake:denver,los_angeles,phoenix,san_francisco,seattle;',
+  'denver:edmonton,kansas_city,minneapolis,omaha,portland,regina,salt_lake,san_francisco,santa_fe,seattle;',
+  'omaha:chicago,denver,kansas_city,minneapolis;',
+  'seattle:denver,edmonton,portland,salt_lake,vancouver;portland:denver,san_francisco,seattle;',
+  'toronto:detroit,minneapolis,montreal,new_york,philadelphia,quebec,winnipeg;',
+  'montreal:boston,quebec,toronto;quebec:boston,halifax,montreal,toronto;halifax:boston,quebec;',
+  'winnipeg:minneapolis,regina,toronto;vancouver:edmonton,prince_george,seattle;',
+  'edmonton:denver,prince_george,regina,seattle,vancouver;',
+  'regina:denver,edmonton,minneapolis,winnipeg;prince_george:anchorage,edmonton,vancouver;',
+  'anchorage:prince_george;havana:;san_juan:;port_au_prince:;guatemala:merida,panama,veracruz;',
+  'bogota:caracas,lima,manaus,panama,quito;panama:bogota,guatemala;caracas:bogota,manaus;',
+  'quito:bogota,lima;lima:arequipa,bogota,la_paz,manaus,quito;arequipa:antofagasta,la_paz,lima;',
+  'la_paz:antofagasta,arequipa,asuncion,lima,manaus,potosi,sao_paulo;',
+  'potosi:antofagasta,asuncion,cordoba,la_paz;antofagasta:arequipa,cordoba,la_paz,potosi,santiago;',
+  'santiago:antofagasta,buenos_aires,cordoba,valparaiso;valparaiso:cordoba,santiago;',
+  'buenos_aires:asuncion,cordoba,montevideo,santiago,sao_paulo;',
+  'cordoba:antofagasta,asuncion,buenos_aires,potosi,santiago,valparaiso;',
+  'montevideo:buenos_aires,sao_paulo;asuncion:buenos_aires,cordoba,la_paz,potosi,sao_paulo;',
+  'rio:salvador,sao_paulo;sao_paulo:asuncion,buenos_aires,la_paz,manaus,montevideo,rio,salvador;',
+  'salvador:belem,manaus,recife,rio,sao_paulo;recife:salvador;belem:manaus,salvador;',
+  'manaus:belem,bogota,caracas,la_paz,lima,salvador,sao_paulo;',
+  'beijing:dunhuang,irkutsk,krasnoyarsk,lanzhou,nanjing,shenyang,tianjin,urumqi,xian;',
+  'tianjin:beijing,nanjing,shenyang;shenyang:beijing,irkutsk,seoul,tianjin,vladivostok;',
+  'urumqi:beijing,delhi,dunhuang,kabul,krasnoyarsk,lahore,lhasa,novosibirsk,omsk;',
+  'dunhuang:beijing,lanzhou,lhasa,urumqi;lanzhou:beijing,chengdu,dunhuang,lhasa,xian;',
+  'xian:beijing,chengdu,lanzhou,nanjing,wuhan;chengdu:kunming,lanzhou,lhasa,wuhan,xian;',
+  'wuhan:chengdu,fuzhou,guangzhou,kunming,nanjing,shanghai,xian;',
+  'nanjing:beijing,shanghai,tianjin,wuhan,xian;shanghai:fuzhou,nanjing,wuhan;',
+  'fuzhou:guangzhou,shanghai,wuhan;guangzhou:fuzhou,hanoi,hong_kong,kunming,wuhan;',
+  'hong_kong:guangzhou;taipei:;kunming:bangkok,chengdu,guangzhou,hanoi,lhasa,rangoon,wuhan;',
+  'lhasa:calcutta,chengdu,delhi,dunhuang,kunming,lahore,lanzhou,rangoon,urumqi;',
+  'vladivostok:irkutsk,seoul,shenyang;tokyo:kyoto,nagoya;kyoto:nagoya,osaka,tokyo;',
+  'osaka:kyoto,nagoya;nagoya:kyoto,osaka,tokyo;sapporo:;seoul:shenyang,vladivostok;',
+  'delhi:bombay,karachi,lahore,lhasa,lucknow,urumqi;',
+  'bombay:bangalore,calcutta,delhi,hyderabad,karachi,lucknow,patna;',
+  'calcutta:bombay,dhaka,hyderabad,lhasa,madras,patna,rangoon;madras:bangalore,calcutta,hyderabad;',
+  'patna:bombay,calcutta,lucknow;dhaka:calcutta,rangoon;lahore:delhi,kabul,karachi,lhasa,urumqi;',
+  'hyderabad:bangalore,bombay,calcutta,madras;bangalore:bombay,hyderabad,madras;',
+  'lucknow:bombay,delhi,patna;karachi:bombay,delhi,herat,isfahan,kabul,kandahar,lahore;',
+  'rangoon:bangkok,calcutta,dhaka,kunming,lhasa;bangkok:hanoi,kuala_lumpur,kunming,rangoon,saigon;',
+  'saigon:bangkok,hanoi;hanoi:bangkok,guangzhou,kunming,saigon;batavia:surabaya;surabaya:batavia;',
+  'manila:;singapore:kuala_lumpur;kuala_lumpur:bangkok,singapore;',
+  'tehran:baghdad,erzurum,herat,isfahan,kabul,kazan,tbilisi,yerevan;',
+  'isfahan:baghdad,herat,karachi,tehran;',
+  'kabul:herat,kandahar,karachi,kazan,lahore,omsk,tehran,urumqi;',
+  'herat:isfahan,kabul,kandahar,karachi,kazan,tehran;kandahar:herat,kabul,karachi;',
+  'mecca:baghdad,damascus,jerusalem;',
+  'kazan:dnipro,herat,kabul,moscow,omsk,st_petersburg,tbilisi,tehran,tula,yekaterinburg;',
+  'yekaterinburg:kazan,omsk,st_petersburg;',
+  'omsk:kabul,kazan,krasnoyarsk,novosibirsk,urumqi,yekaterinburg;',
+  'novosibirsk:krasnoyarsk,omsk,urumqi;krasnoyarsk:beijing,irkutsk,novosibirsk,omsk,urumqi;',
+  'irkutsk:beijing,krasnoyarsk,shenyang,vladivostok;suez:aswan,cairo,jerusalem,tanta;',
+  'aswan:alexandria,cairo,kano,khartoum,suez,tripoli;khartoum:aswan,gondar,juba,kano,kinshasa;',
+  'addis_ababa:gondar,harar,juba,nairobi;gondar:addis_ababa,harar,juba,khartoum;',
+  'harar:addis_ababa,gondar,mogadishu,nairobi;mogadishu:harar,nairobi;',
+  'nairobi:addis_ababa,dar_es_salaam,harar,juba,kampala,mogadishu;',
+  'dar_es_salaam:kampala,kinshasa,lusaka,maputo,nairobi;zanzibar:;',
+  'kinshasa:brazzaville,dar_es_salaam,juba,kampala,kano,khartoum,libreville,luanda,lusaka;',
+  'brazzaville:kinshasa,libreville,luanda;libreville:brazzaville,kano,kinshasa,lagos;',
+  'lagos:accra,kano,libreville,sokoto_city,timbuktu;accra:abidjan,lagos,timbuktu;',
+  'dakar:algiers,freetown,marrakech,timbuktu;abidjan:accra,freetown,monrovia,timbuktu;',
+  'sokoto_city:kano,lagos,timbuktu;',
+  'kano:aswan,khartoum,kinshasa,lagos,libreville,sokoto_city,timbuktu,tripoli;',
+  'timbuktu:abidjan,accra,algiers,dakar,freetown,kano,lagos,sokoto_city,tripoli;',
+  'algiers:dakar,fez,marrakech,timbuktu,tripoli,tunis;tunis:algiers,tripoli;',
+  'tripoli:alexandria,algiers,aswan,kano,timbuktu,tunis;fez:algiers,marrakech;',
+  'marrakech:algiers,dakar,fez;cape_town:bloemfontein,durban,kimberley,windhoek;',
+  'durban:bloemfontein,cape_town,zululand;',
+  'pretoria:bloemfontein,harare,johannesburg,kimberley,maputo,windhoek,zululand;',
+  'bloemfontein:cape_town,durban,johannesburg,kimberley,pretoria;',
+  'johannesburg:bloemfontein,kimberley,pretoria;',
+  'kimberley:bloemfontein,cape_town,johannesburg,pretoria,windhoek;zululand:durban,maputo,pretoria;',
+  'windhoek:benguela,cape_town,kimberley,lusaka,pretoria;',
+  'lusaka:benguela,dar_es_salaam,harare,kinshasa,luanda,maputo,windhoek;',
+  'harare:lusaka,maputo,pretoria;maputo:dar_es_salaam,harare,lusaka,pretoria,zululand;',
+  'luanda:benguela,brazzaville,kinshasa,lusaka;benguela:luanda,lusaka,windhoek;antananarivo:;',
+  'monrovia:abidjan,freetown;freetown:abidjan,dakar,monrovia,timbuktu;',
+  'juba:addis_ababa,gondar,kampala,khartoum,kinshasa,nairobi;',
+  'kampala:dar_es_salaam,juba,kinshasa,nairobi',
+].join('');
+// </generated:geometry-links>
+// Continent groups (kept for callers/tests that classify provinces):
+// Europe+Asia are one landmass; Africa joins via Sinai/Gibraltar; the
+// Americas join nothing by land. Adjacency itself no longer uses this:
+// drawn borders + FLAGGED_LINKS decide, so cross-group neighbours are
+// exactly the Sinai land border (suez-jerusalem, drawn) and the flagged
+// Gibraltar strait.
 export function continentGroupOf(province) {
   const r = province.region || 'europe';
   if (r === 'americas') return 'americas';
@@ -9828,33 +10182,39 @@ export function continentGroupOf(province) {
 const ADJ = (() => {
   const adj = new Map(PROVINCES.map((p) => [p.id, new Set()]));
   const link = (a, b) => { if (adj.has(a) && adj.has(b) && a !== b) { adj.get(a).add(b); adj.get(b).add(a); } };
-  for (const a of PROVINCES) {
-    const ga = continentGroupOf(a);
-    const near = PROVINCES
-      .filter((b) => b.id !== a.id && continentGroupOf(b) === ga
-        && (!a.islandGroup && !b.islandGroup || a.islandGroup === b.islandGroup)
-        && !BLOCKED_LINKS.has(a.id + '|' + b.id))
-      .map((b) => [Math.hypot(a.x - b.x, a.y - b.y), b.id])
-      .sort((u, v) => u[0] - v[0]);
-    // Dense regions (Romania/Europe): all close neighbours. Sparse world:
-    // up to 5 nearest within reach, so frontiers still connect by land.
-    // Dense Europe/Romania: short reach (no Baltic/North Sea crossings).
-    // Sparse world: long reach so frontiers connect by land.
-    const dense = ['europe', 'germany', 'italy', 'balkans', 'romania'].includes(a.region);
-    const maxD = dense ? 34 : 86;
-    for (const [d, id] of near) if (d <= 8) link(a.id, id);
-    for (const [d, id] of near.slice(0, 5)) if (d <= maxD) link(a.id, id);
+  for (const entry of GEOMETRY_LINKS.split(';')) {
+    if (!entry) continue;
+    const [id, list] = entry.split(':');
+    for (const nb of (list ? list.split(',') : [])) link(id, nb);
   }
-  for (const [a, b] of MANUAL_LINKS) link(a, b);
+  for (const [a, b] of FLAGGED_LINKS) link(a, b);
   return adj;
 })();
 export function neighborsOf(provinceId) {
   return [...(ADJ.get(provinceId) || [])].sort();
 }
+const FLAGGED_BY_PAIR = new Map(FLAGGED_LINKS.map(([a, b, type, penalty, label]) =>
+  [[a, b].sort().join('|'), { type, penalty, label }]));
+// Crossing metadata for an adjacent pair, or null if the provinces are not
+// neighbours and not sea-linked. type: 'land' (drawn shared border),
+// 'pass' | 'river' | 'strait' | 'sea' (FLAGGED_LINKS; strait/sea are also
+// SEA_LINKS), or 'sea' for a pure sea route. penalty = suggested extra
+// movement days; sea=true means army movement pays the sea-leg cost and is
+// blockade-interdictable today (military.js isSeaEdge over SEA_LINKS).
+export function linkInfo(a, b) {
+  const flagged = FLAGGED_BY_PAIR.get([a, b].sort().join('|'));
+  if (flagged) return { ...flagged, sea: flagged.type === 'strait' || flagged.type === 'sea' };
+  if (ADJ.get(a)?.has(b)) return { type: 'land', penalty: 0, label: 'land border', sea: false };
+  if (SEA_ADJ.get(a)?.has(b)) return { type: 'sea', penalty: 12, label: 'sea route', sea: true };
+  return null;
+}
 // Sea links: coastal province pairs across oceans that army/fleet movement may
-// traverse slowly (military.js pathfinding). NOT land adjacency: armies need
-// transport, and these never make provinces neighbours for other purposes.
-export const SEA_LINKS = [
+// traverse slowly (military.js pathfinding). Pure sea routes are NOT land
+// adjacency: armies need transport, and they never make provinces neighbours
+// for other purposes. Flagged strait/sea crossings (FLAGGED_LINKS) are added
+// to SEA_LINKS below, so movement over them also pays the sea-leg cost and
+// can be blockade-interdicted, even though they count as neighbours.
+const SEA_ROUTE_LINKS = [
   ['london', 'new_york'], ['london', 'boston'], ['liverpool', 'new_york'], ['london', 'halifax'],
   ['london', 'cape_town'], ['london', 'bombay'], ['london', 'calcutta'], ['london', 'singapore'],
   ['london', 'lagos'], ['london', 'accra'], ['london', 'freetown'],
@@ -9876,7 +10236,19 @@ export const SEA_LINKS = [
   ['rio', 'luanda'], ['recife', 'lagos'], ['dakar', 'recife'], ['monrovia', 'new_york'],
   ['istanbul', 'alexandria'], ['istanbul', 'odessa'], ['athens', 'alexandria'], ['naples', 'tunis'],
   ['palermo', 'tunis'], ['marseille', 'tunis'], ['algiers', 'seville'], ['stockholm', 'st_petersburg'],
+  // Black Sea / Red Sea coastal routes (formerly distance-adjacency hacks;
+  // sea only now, not neighbours: Odessa-Constanta and Varna-Istanbul have
+  // no land border, and Cairo-Mecca is a Red Sea crossing).
+  ['odessa', 'constanta'], ['istanbul', 'varna'], ['cairo', 'mecca'],
 ];
+export const SEA_LINKS = (() => {
+  const seen = new Set(SEA_ROUTE_LINKS.map(([a, b]) => [a, b].sort().join('|')));
+  const flaggedSea = FLAGGED_LINKS
+    .filter(([, , type]) => type === 'strait' || type === 'sea')
+    .map(([a, b]) => [a, b])
+    .filter(([a, b]) => !seen.has([a, b].sort().join('|')));
+  return [...SEA_ROUTE_LINKS, ...flaggedSea];
+})();
 const SEA_ADJ = (() => {
   const m = new Map(PROVINCES.map((p) => [p.id, new Set()]));
   for (const [a, b] of SEA_LINKS) { m.get(a).add(b); m.get(b).add(a); }
@@ -9885,3 +10257,140 @@ const SEA_ADJ = (() => {
 export function seaLinksOf(provinceId) {
   return [...(SEA_ADJ.get(provinceId) || [])].sort();
 }
+
+// =====================================================================
+// ROUND 2 / WORKSTREAM 3 ADDITIONS (politics depth + naval classes).
+// Appended section: ship classes, movement definitions, party templates
+// and company detail. Everything above is untouched by this workstream.
+// =====================================================================
+
+// Ship classes to the 1900 ceiling (no dreadnoughts/submarines/carriers).
+// guns/armor/speed/range/hull are abstract combat stats; transport is
+// brigade-equivalents (3,000 men) one hull can lift; blockade is the
+// class's weight on a close blockade; goods are consumed (priced at the
+// market) when a hull is laid down; upkeep is £k/week; shipyard is the
+// minimum shipyard building level in the building province (a naval base
+// is port + shipyard); steam hulls need coaling stations in range.
+export const SHIP_CLASSES = {
+  man_o_war: { name: "Man-o'-War", tech: null, guns: 10, armor: 1, speed: 4, range: 1, hull: 10, transport: 0.2, blockade: 1.0, upkeep: 0.22, buildDays: 240, shipyard: 0, steam: false,
+    goods: { timber: 1.6, fabric: 0.5, artillery: 0.35 }, desc: 'Ship of the line: a floating fortress of oak and broadside guns, hostage to wind and tide.' },
+  frigate: { name: 'Frigate', tech: null, guns: 6, armor: 0, speed: 6, range: 1, hull: 6, transport: 0.3, blockade: 0.8, upkeep: 0.16, buildDays: 180, shipyard: 0, steam: false,
+    goods: { timber: 1.0, fabric: 0.4, artillery: 0.2 }, desc: 'Fast cruiser of the sailing navy: scouting, convoy escort and showing the flag.' },
+  clipper_transport: { name: 'Clipper Transport', tech: null, guns: 1, armor: 0, speed: 7, range: 1, hull: 4, transport: 1.6, blockade: 0.15, upkeep: 0.1, buildDays: 120, shipyard: 0, steam: false,
+    goods: { timber: 0.9, fabric: 0.6 }, desc: 'Tall-masted merchant hull chartered to lift a brigade and its horses across an ocean.' },
+  commerce_raider: { name: 'Commerce Raider', tech: 'naval_steam', guns: 4, armor: 0, speed: 9, range: 2, hull: 5, transport: 0.1, blockade: 0.55, upkeep: 0.2, buildDays: 200, shipyard: 1, steam: true,
+    goods: { steel: 0.5, coal: 0.4, artillery: 0.15 }, desc: 'Steam sloop in the Alabama mould: evades battle fleets, burns merchantmen, strangles trade.' },
+  steam_transport: { name: 'Steam Transport', tech: 'naval_steam', guns: 1, armor: 0, speed: 7, range: 1, hull: 5, transport: 2.4, blockade: 0.15, upkeep: 0.16, buildDays: 150, shipyard: 0, steam: true,
+    goods: { steel: 0.45, coal: 0.5 }, desc: 'Iron steamer that moves brigades on a timetable, weather and wind be damned - coal permitting.' },
+  ironclad: { name: 'Ironclad', tech: 'ironclads', guns: 14, armor: 6, speed: 6, range: 2, hull: 14, transport: 0.1, blockade: 1.3, upkeep: 0.42, buildDays: 420, shipyard: 1, steam: true,
+    goods: { steel: 1.6, coal: 0.6, artillery: 0.5 }, desc: 'Armoured hull, rifled guns: wooden fleets become firewood the day she commissions.' },
+  monitor: { name: 'Monitor', tech: 'ironclads', guns: 11, armor: 7, speed: 4, range: 2, hull: 11, transport: 0, blockade: 1.1, upkeep: 0.34, buildDays: 320, shipyard: 1, steam: true,
+    goods: { steel: 1.2, coal: 0.45, artillery: 0.4 }, desc: 'Low-freeboard turret ship: a coastal-defence hammer, miserable in an ocean swell.' },
+  cruiser: { name: 'Cruiser', tech: 'battleships', guns: 13, armor: 4, speed: 10, range: 3, hull: 12, transport: 0.2, blockade: 1.2, upkeep: 0.5, buildDays: 480, shipyard: 2, steam: true,
+    goods: { steel: 1.9, coal: 0.7, artillery: 0.45 }, desc: 'Steel-hulled, quick-firing, triple-expansion: the empire-policing ship of the 1880s-90s.' },
+  early_battleship: { name: 'Early Battleship', tech: 'battleships', guns: 22, armor: 8, speed: 7, range: 3, hull: 20, transport: 0, blockade: 1.6, upkeep: 0.85, buildDays: 720, shipyard: 2, steam: true,
+    goods: { steel: 3.0, coal: 0.9, artillery: 0.8 }, desc: 'Pre-dreadnought: heavy guns in barbettes, belt armour, and a budget line that frightens cabinets.' },
+};
+// Era composition used to migrate legacy fleets ({ships, strength} only)
+// and to seed starting fleets. Ratios need not sum to 1.
+export function defaultFleetComposition(ships, techs = []) {
+  const n = Math.max(0, Math.round(ships || 0));
+  const has = (t) => (techs || []).includes(t);
+  const mix = has('battleships')
+    ? { early_battleship: 0.14, cruiser: 0.3, ironclad: 0.14, commerce_raider: 0.14, steam_transport: 0.28 }
+    : has('ironclads')
+      ? { ironclad: 0.24, monitor: 0.1, frigate: 0.24, commerce_raider: 0.14, steam_transport: 0.28 }
+      : has('naval_steam')
+        ? { man_o_war: 0.2, frigate: 0.3, commerce_raider: 0.12, steam_transport: 0.2, clipper_transport: 0.18 }
+        : { man_o_war: 0.42, frigate: 0.36, clipper_transport: 0.22 };
+  const classes = {};
+  let assigned = 0;
+  const entries = Object.entries(mix);
+  entries.forEach(([id, share], i) => {
+    const count = i === entries.length - 1 ? n - assigned : Math.round(n * share);
+    if (count > 0) { classes[id] = count; assigned += count; }
+  });
+  if (n > 0 && !Object.keys(classes).length) classes.frigate = n;
+  return classes;
+}
+
+// Political movements: formed from conditions (see src/politics.js), each
+// with a concrete demand the government can concede, repress or ignore.
+// Legacy type ids (abolitionism/chartism/socialism/separatism/liberalism)
+// are kept so existing saves, events and tests keep working.
+export const MOVEMENT_DEFS = {
+  liberalism: { name: 'Liberal Movement', demand: { group: 'governance', lawId: 'constitutional_monarchy', label: 'a constitution and ministerial responsibility' },
+    igs: ['intelligentsia', 'industrialists', 'petite_bourgeoisie'], opposedBy: ['landowners', 'clergy'],
+    desc: 'Lawyers, journalists and merchants demanding constitutions, press freedom and careers open to talent.' },
+  chartism: { name: 'Suffrage Movement', demand: { group: 'voting', lawId: 'census_suffrage', label: 'the vote for working men' },
+    igs: ['trade_unions', 'rural_folk', 'intelligentsia'], opposedBy: ['landowners'],
+    desc: 'Chartists and suffrage leagues: the franchise is the master key to every other reform.' },
+  suffrage: { name: 'Universal Suffrage Movement', demand: { group: 'voting', lawId: 'universal_suffrage', label: 'universal manhood suffrage' },
+    igs: ['trade_unions', 'rural_folk', 'intelligentsia'], opposedBy: ['landowners', 'industrialists'],
+    desc: 'One man, one vote - and, whispered at the edges of the meeting, one woman too.' },
+  socialism: { name: 'Socialist Movement', demand: { group: 'labor', lawId: 'workers_protections', label: 'factory law, unions and the eight-hour day' },
+    igs: ['trade_unions'], opposedBy: ['industrialists', 'landowners'],
+    desc: 'Organized labour and its intellectuals: the factory system made them, and they intend to remake it.' },
+  abolitionism: { name: 'Abolitionist Movement', demand: { group: 'slavery', lawId: 'abolition', label: 'immediate emancipation' },
+    igs: ['intelligentsia', 'clergy', 'trade_unions'], opposedBy: ['landowners'],
+    desc: 'Pamphlets, petitions and pulpits against the ownership of human beings.' },
+  separatism: { name: 'Separatist Movement', demand: { group: null, lawId: null, label: 'national autonomy, and independence if refused' },
+    igs: ['intelligentsia', 'rural_folk', 'clergy'], opposedBy: ['military', 'landowners'],
+    desc: 'A subject nation counting its schools, its language and its dead, and drawing conclusions.' },
+  reactionary: { name: 'Reactionary Movement', demand: { group: 'governance', lawId: 'absolute_monarchy', label: 'order, throne and altar restored' },
+    igs: ['landowners', 'clergy', 'military'], opposedBy: ['intelligentsia', 'trade_unions'],
+    desc: 'Boyars, bishops and colonels who have seen reform and want the clock turned back by force.' },
+};
+
+// Party templates: IG base, law platform (preferred law per group) and the
+// movement whose strength feeds the party. Support is computed monthly in
+// src/politics.js; elections seat a government whose platform then bends
+// law-enactment support.
+export const PARTY_TEMPLATES = {
+  conservative: { name: 'Conservative Party', color: '#3a4a7a', igs: ['landowners', 'clergy', 'military'], movement: 'reactionary',
+    platform: { governance: 'constitutional_monarchy', voting: 'landed_voting', economy: 'interventionism', trade: 'protectionism', labor: 'tenant_farming', religion_citizenship: 'state_religion', military_service: 'limited_conscription', education: 'religious_schools', slavery: 'slavery_allowed', migration: 'restricted_borders' },
+    desc: 'Throne, altar, property and gradual change at most.' },
+  liberal: { name: 'Liberal Party', color: '#c9a227', igs: ['industrialists', 'intelligentsia', 'petite_bourgeoisie'], movement: 'liberalism',
+    platform: { governance: 'constitutional_monarchy', voting: 'census_suffrage', economy: 'laissez_faire', trade: 'free_trade', labor: 'free_labor', religion_citizenship: 'tolerated_minorities', military_service: 'professional_army', education: 'public_schools', slavery: 'abolition', migration: 'open_borders' },
+    desc: 'Constitutions, free trade, schools and careers open to talent.' },
+  labour: { name: 'Labour Party', color: '#b03a3a', igs: ['trade_unions', 'rural_folk'], movement: 'socialism',
+    platform: { governance: 'parliamentary_republic', voting: 'universal_suffrage', economy: 'cooperative_ownership', trade: 'protectionism', labor: 'workers_protections', religion_citizenship: 'separation_church_state', military_service: 'national_militia', education: 'compulsory_education', slavery: 'abolition', migration: 'restricted_borders' },
+    desc: 'Factory law, universal suffrage and bread before battleships.' },
+  agrarian: { name: 'Agrarian Party', color: '#4a8c4a', igs: ['rural_folk', 'petite_bourgeoisie', 'clergy'], movement: 'separatism',
+    platform: { governance: 'constitutional_monarchy', voting: 'census_suffrage', economy: 'interventionism', trade: 'protectionism', labor: 'free_labor', religion_citizenship: 'tolerated_minorities', military_service: 'national_militia', education: 'public_schools', slavery: 'abolition', migration: 'restricted_borders' },
+    desc: 'Smallholders, village schools, cheap credit and no conscription for foreign adventures.' },
+};
+// Nation-flavoured party names (Romania deepest, then the great powers).
+export const PARTY_NAMES = {
+  WAL: { conservative: 'Boyar Conservative Party', liberal: 'National Liberal Party', labour: 'Peasantist Circle', agrarian: 'Unionist Party' },
+  MOL: { conservative: 'Boyar Conservative Party', liberal: 'National Liberal Party', labour: 'Peasantist Circle', agrarian: 'Unionist Party' },
+  ROM: { conservative: 'Conservative Party', liberal: 'National Liberal Party (PNL)', labour: 'Social Democratic Party', agrarian: 'Peasants Party' },
+  GBR: { conservative: 'Conservative Party', liberal: 'Liberal Party', labour: 'Labour Representation', agrarian: 'Irish Parliamentary Party' },
+  FRA: { conservative: 'Legitimist Right', liberal: 'Opportunist Republicans', labour: 'Radical-Socialists', agrarian: 'Agrarian Republicans' },
+  PRU: { conservative: 'German Conservative Party', liberal: 'National Liberal Party', labour: 'Social Democratic Party (SPD)', agrarian: 'Centre Party' },
+  GER: { conservative: 'German Conservative Party', liberal: 'National Liberal Party', labour: 'Social Democratic Party (SPD)', agrarian: 'Centre Party' },
+  AUS: { conservative: 'Feudal-Conservative Party', liberal: 'German Liberal Party', labour: 'Social Democratic Party', agrarian: 'National Clubs' },
+  USA: { conservative: 'Democratic Party', liberal: 'Republican Party', labour: 'Populist Party', agrarian: 'Farmers Alliance' },
+  SPA: { conservative: 'Conservative Party', liberal: 'Liberal Party', labour: 'Socialist Party (PSOE)', agrarian: 'Regionalists' },
+  ITA: { conservative: 'Historical Right', liberal: 'Historical Left', labour: 'Socialist Party (PSI)', agrarian: 'Catholic Movement' },
+  RUS: { conservative: 'Court Party', liberal: 'Zemstvo Liberals', labour: 'Social Democrats', agrarian: 'Narodniks' },
+  OTT: { conservative: 'Palace Party', liberal: 'Young Ottomans', labour: 'Artisan Guilds', agrarian: 'Provincial Notables' },
+};
+
+// Company detail layered over COMPANIES above: what prosperity feeds on
+// and the unique effect beyond raw throughput. Headquarters province,
+// prosperity and expansion level live in nation.companyState (politics.js).
+export const COMPANY_DETAILS = {
+  east_india_company: { effect: 'throughput', prestige: 0.05, dividend: 0.10, note: 'Charter renewals are political events; prosperity buys influence in London and Calcutta alike.' },
+  krupp_works: { effect: 'throughput', prestige: 0.06, dividend: 0.08, note: 'Artillery contracts follow prosperity; every army in Europe is a customer or a target.' },
+  siemens: { effect: 'throughput', prestige: 0.05, dividend: 0.08, note: 'Telegraph concessions and dynamos: prosperity wires the state together.' },
+  standard_oil: { effect: 'throughput', prestige: 0.04, dividend: 0.14, note: 'Pipelines and rebates: prosperity is measured in rivals ruined.' },
+  carnegie_steel: { effect: 'throughput', prestige: 0.05, dividend: 0.12, note: 'Rails, bridges and armour plate at a scale that sets the world price.' },
+  rothschild_bank: { effect: 'prestige', prestige: 0.10, dividend: 0.10, note: 'Credit is a weapon: a prosperous house floats loans governments cannot.' },
+  suez_company: { effect: 'prestige', prestige: 0.09, dividend: 0.11, note: 'Tolls on the road to India; prosperity rises with every steamer through the cut.' },
+  rio_tinto: { effect: 'throughput', prestige: 0.03, dividend: 0.10, note: 'Copper and pyrites for the chemical age, dug by an army of miners.' },
+  de_beers: { effect: 'prestige', prestige: 0.08, dividend: 0.13, note: 'Diamonds under one syndicate: prosperity is literally dug from Kimberley earth.' },
+  mitsui: { effect: 'throughput', prestige: 0.06, dividend: 0.09, note: 'The old merchant house becomes a zaibatsu: mines, mills, ships and a bank.' },
+  tata_mills: { effect: 'throughput', prestige: 0.06, dividend: 0.08, note: 'Indian-owned industry challenging Lancashire on its own ground.' },
+  hudsons_bay: { effect: 'throughput', prestige: 0.04, dividend: 0.09, note: 'Furs and timber across half a continent, governed from a fort.' },
+};

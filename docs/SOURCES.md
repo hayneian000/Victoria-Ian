@@ -84,6 +84,36 @@ in the text itself (legend labelled as legend).
   Irish famine policy, Indian reprisals 1857) is described as policy and
   violence, not adventure.
 
+## Late-game additions (1886-1900, round 2 wave B)
+
+New events written from the standard accounts (consulted from knowledge;
+no URL asserted, per the convention above):
+
+- Fashoda 1898 (Marchand/Kitchener standoff, Delcassé's November
+  back-down, road to the 1904 Entente Cordiale) — standard diplomatic
+  history; cf. Christopher Clark, *The Sleepwalkers*, on the alliance
+  system's formation.
+- Spanish-American War from the US side (Maine, Dewey at Manila,
+  Rough Riders, Treaty of Paris, Philippine-American War) — the Spanish
+  "Disaster of 1898" event already existed; this is its counterpart.
+- Dreyfus Affair (1894 conviction, Esterhazy, Zola's *J'accuse...!*
+  Jan 1898, pardon/rehabilitation, 1905 separation as sequel).
+- Witte's system (finance minister 1892, gold standard 1897, French
+  loans, Trans-Siberian, vodka monopoly).
+- German Naval Laws 1898/1900, Tirpitz risk theory, Weltpolitik.
+- Triple Intervention 1895 (Russia/Germany/France force return of
+  Liaodong; indemnity-funded expansion; Anglo-Japanese Alliance 1902
+  as sequel).
+- Badeni crisis 1897 (Bohemian language ordinances, Reichsrat
+  obstruction, rule by emergency decree thereafter).
+- Romania constitutional era (rotativă under Carol I, Brătianu
+  National Liberals, 1884 revision, 1887 protective tariff, Prahova
+  oil, peasant question toward 1907) — Hitchins, *Romania 1866-1947*.
+- Late techs: internal combustion (Otto/Diesel), chemical industry
+  (BASF synthetic dyes), germ theory (Pasteur/Koch) before modern
+  medicine, smokeless powder (Poudre B 1884, cordite), compulsory
+  education. All pre-1900; dreadnoughts/tanks/aircraft remain cut.
+
 ## Map geography — sources, licences, historical check (Dec 21, 2026)
 
 The map is a real-geography atlas base, not tiles: Natural Earth shaded
