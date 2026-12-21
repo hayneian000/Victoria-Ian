@@ -87,9 +87,15 @@ All visually inspected; defects found were fixed and re-shot.
 - `npm test`: **170/170 pass** (161 round-2 + 9 new generals-era tests,
   incl. full 1836–1900 sweep: nobody offered before born+18/rank year or
   after death; Carol I absent 1836, present ROM 1866; prune on load/tick).
-- Observer spot-check seeds 11–13: see below (sim untouched proof).
-- Live verification: responsive harness + map audit re-run against
-  https://hayneian000.github.io/Victoria-Ian/ after push (results below).
+- Observer spot-check seeds 11–13 (1836–1900): Germany/Italy/Romania
+  formed 3/3, Romanian independence 3/3, Civil War 3/3, Suez 3/3,
+  Ethiopia survives 3/3, Japan GP 2/3, Africa ~88% colonized, zero AI
+  errors/NaNs. (Germany/Italy province-count survival remains the known
+  round-2 gap; unchanged by this round.)
+- Live verification: after push (commits `c311327`, `2d2df3c`), responsive
+  harness re-run against https://hayneian000.github.io/Victoria-Ian/ —
+  iPhone 390×844 30/30, landscape 844×390 30/30, laptop 1280×720 30/30,
+  no console errors. Live page serves the new build.
 
 ## Remaining rough edges
 
