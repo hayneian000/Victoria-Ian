@@ -47,7 +47,28 @@ function newId(state, prefix, table) {
   return id;
 }
 export function provincesList(state) { return Object.values(state.provinces || {}); }
-export function provincesOwned(state, nationId) { return provincesList(state).filter(p => p.owner === nationId); }
+// R6 perf: per-day membership indexes. Army/fleet/province membership only
+// changes on recruit/remove/annex; keying on day+table size catches those
+// within a day, and the day rollover catches owner flips. Callers must not
+// mutate the returned arrays (none do; they filter/map/reduce).
+const _idxCache = new WeakMap();
+function membershipIndex(state, table, key) {
+  // Version = day + nextId (army/fleet creation bumps nextId; province
+  // owner flips settle on day rollover). Avoids Object.keys() per call,
+  // which cost more than the filter it replaced.
+  const version = (state.day || 0) * 1000000 + (state.nextId || 0);
+  let c = _idxCache.get(state);
+  if (!c || c.version !== version) { c = { version }; _idxCache.set(state, c); }
+  if (!c[key] || c[key].table !== table) {
+    const map = {};
+    for (const item of Object.values(table || {})) (map[item.nation ?? item.owner] ||= []).push(item);
+    c[key] = { table, map };
+  }
+  return c[key].map;
+}
+export function provincesOwned(state, nationId) {
+  return membershipIndex(state, state.provinces, 'provs')[nationId] || [];
+}
 function nation(state, id) { return state.nations?.[id] || null; }
 function nationName(state, id) { return nation(state, id)?.name || NATIONS[id]?.name || id; }
 function yearOf(state) { return state.date?.y ?? (1836 + Math.floor((state.day || 0) / 365)); }
@@ -336,7 +357,7 @@ export function migrateFleet(state, fleet) {
 }
 export function fleetsOf(state, nationId) {
   ensure(state);
-  return Object.values(state.fleets).filter(f => f.nation === nationId);
+  return membershipIndex(state, state.fleets, 'fleets')[nationId] || [];
 }
 function classEntries(fleet) {
   return Object.entries(fleet?.classes || {}).filter(([cid, n]) => SHIP_CLASSES[cid] && n > 0);
@@ -754,7 +775,7 @@ function returnPops(p, amount, prof = 'farmers') {
 // ---------- armies ----------
 export function armiesOf(state, nationId) {
   ensure(state);
-  return Object.values(state.armies).filter(a => a.nation === nationId);
+  return membershipIndex(state, state.armies, 'armies')[nationId] || [];
 }
 export function brigadeCount(state, nationId) {
   return armiesOf(state, nationId).reduce((s, a) => s + a.brigades.length, 0);
@@ -784,6 +805,7 @@ function createArmy(state, nationId, provinceId, brigades, name) {
     general: null, brigades, move: null, inBattle: null, stance: 'normal',
     enteredDay: state.day || 0, riverCrossing: false, shattered: false,
   };
+  state.nextId++; // membership index version: cache rebuilt above predates this army
   return state.armies[id];
 }
 function removeArmy(state, army) {
@@ -959,6 +981,17 @@ export function pruneInvalidGenerals(state) {
 }
 const servesNation = (g, nationId) =>
   g.nation === nationId || (g.nations || []).includes(nationId);
+const _namedIndex = {};
+function namedByNation(kind) {
+  if (!_namedIndex[kind]) {
+    const map = {};
+    for (const [id, g] of Object.entries(kind === 'admiral' ? ADMIRALS : GENERALS)) {
+      for (const n of [g.nation, ...(g.nations || [])]) if (n) (map[n] ||= []).push(id);
+    }
+    _namedIndex[kind] = map;
+  }
+  return _namedIndex[kind];
+}
 // Unassigned, in-era commanders of one kind for a nation: named pool
 // plus promoted generals waiting for a command. Detail objects, best
 // first - this is the army/fleet picker option list.
@@ -969,9 +1002,11 @@ export function availableCommanders(state, nationId, kind = 'general') {
     ...Object.values(state.armies).map(a => a.general),
     ...Object.values(state.fleets || {}).map(f => f.admiral),
   ].filter(Boolean));
-  const named = Object.entries(kind === 'admiral' ? ADMIRALS : GENERALS)
-    .filter(([id, g]) => servesNation(g, nationId) && !assigned.has(id) && generalEraOk(g, year))
-    .map(([id]) => id);
+  // R6 perf: named pool indexed by nation once (was full scan per
+  // nation per week in aiRecruitAndGenerals).
+  const named = (namedByNation(kind)[nationId] || [])
+    .filter(id => !assigned.has(id)
+      && generalEraOk((kind === 'admiral' ? ADMIRALS : GENERALS)[id], year));
   const promoted = Object.entries(state.generals)
     .filter(([id, g]) => (g.kind || 'general') === kind && g.nation === nationId
       && !assigned.has(id) && generalEraOk(g, year))

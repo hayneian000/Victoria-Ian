@@ -442,7 +442,13 @@ function refreshNationCache(state, nation, provs = provincesOf(state, nation.id)
     // per head, tech depth); settleWeek overwrites it within a week.
     const levels = provs.reduce((a, p) =>
       a + Object.values(p.buildings || {}).reduce((x, b) => x + (b.level || 0), 0), 0);
-    nation.gdp = Math.round(pop * (0.34 + Math.min(0.55, levels / pop * 85)
+    // R6: province pops are unevenly compressed (Qing 359M vs France
+    // 9.6M), so primed GDP scales sub-linearly past 20M headcount -
+    // subsistence output of a mega-population is not market GDP at
+    // European per-capita rates. Qing still primes largest, ~3x Britain
+    // not 15x; settleWeek's marketed-share VA (below) takes over weekly.
+    const effPop = pop <= 20000 ? pop : 20000 + Math.sqrt(pop - 20000) * 90;
+    nation.gdp = Math.round(effPop * 0.42 * (0.34 + Math.min(0.55, levels / pop * 85)
       + Math.min(0.3, (nation.techs?.length || 0) * 0.014)));
     nation.debtLimit = Math.max(900, nation.gdp * 0.6);
   }
@@ -764,7 +770,7 @@ export function settleWeek(state) {
   // Per-nation weekly accounts.
   const acct = {};
   for (const n of Object.values(state.nations)) {
-    acct[n.id] = { incomeBase: 0, rgoTaxable: 0, wageBill: 0, profit: 0, govService: 0, tradeNet: 0, tariff: 0, va: 0, constructionGoods: 0 };
+    acct[n.id] = { incomeBase: 0, rgoTaxable: 0, wageBill: 0, profit: 0, govService: 0, tradeNet: 0, tariff: 0, va: 0, indVa: 0, colVa: 0, constructionGoods: 0 };
   }
   const priceOf = (nationId, gid) => marketByNation[nationId]?.goods[gid]?.price
     ?? state.market[gid]?.price ?? GOODS[gid].basePrice;
@@ -931,7 +937,14 @@ export function settleWeek(state) {
       }
     }
     prov._rgoIncomePerFarmer = rgoLabor > 0 ? rgoValue / rgoLabor : 0;
-    a.va += rgoValue;
+    // R6 marketed share: RGO output is mostly subsistence/local barter
+    // where market access and incorporation are low (Qing interior,
+    // colonial Java); only the marketed fraction is GDP at market
+    // prices. Supply/tax paths above are unchanged - this is GDP
+    // accounting, and it is what stops headcount empires reading as
+    // 3-15x the industrial powers' economies.
+    const marketed = clamp(0.04 + 0.96 * Math.pow(prov.marketAccess, 2.5), 0.04, 1) * (0.15 + 0.85 * incorp);
+    a.va += rgoValue * marketed; if (incorp < 0.6) a.colVa += rgoValue * marketed;
     const taxableShare = nation.laws.labor === 'serfdom' ? 0.4 : nation.laws.labor === 'tenant_farming' ? 0.55 : 0.8;
     // Fiscal reach follows incorporation: unincorporated provinces pay
     // tribute and fees, not assessed taxes.
@@ -977,15 +990,18 @@ export function settleWeek(state) {
       a.wageBill += wages;
       a.profit += Math.max(0, va - wages);
       a.incomeBase += wages + Math.max(0, va - wages) * 0.8;
-      a.va += Math.max(0, va);
-      buildingVa += Math.max(0, va);
+      // Colonial/unincorporated building VA likewise only partly
+      // registers in the metropole's GDP ledger.
+      const vaCounted = Math.max(0, va) * (0.2 + 0.8 * incorp);
+      a.va += vaCounted; a.indVa += vaCounted; if (incorp < 0.6) a.colVa += vaCounted;
+      buildingVa += vaCounted;
       if (bid === 'university' || bid === 'barracks') a.govService += wages + inputCost;
       if (bid === 'construction_sector') a.govService += (wages + inputCost) * 0.5;
     }
     prov._wagePerWorker = employedJobs > 0 ? wageIncome / employedJobs : 0;
     prov._employedJobs = employedJobs;
     prov._rgoValue = rgoValue; // for buildingEconomics RGO-boost previews
-    prov._valueAdded = rgoValue + buildingVa; // weekly; stateStats annualizes
+    prov._valueAdded = rgoValue * marketed + buildingVa; // weekly, marketed share; stateStats annualizes
 
     // --- Pop consumption demand ---
     const solFactor = clamp(prov.sol / 15, 0.5, 1.8);
@@ -1374,6 +1390,11 @@ export function settleWeek(state) {
     nation.treasury += balance;
     nation.weeklyBalance = balance;
     nation.gdp = Math.max(0, a.va * 52);
+    // Share of counted VA from buildings vs RGOs: agrarian/colonial
+    // GDP (Qing, Brazil, Dutch East Indies) is not usable state power
+    // the way industrial GDP is; rank/prestige weight it accordingly.
+    nation.industrialShare = a.va > 0 ? clamp(a.indVa / a.va, 0, 1) : 0;
+    nation.colonialShare = a.va > 0 ? clamp(a.colVa / a.va, 0, 1) : 0;
     nation._taxIncome = taxIncome; nation._tribute = tribute; nation._govCost = govCost;
     nation._budget = { taxIncome, tariffs: tariffKept, dividends: (nation.dividends || 0) * 0.5,
       tradeNet: a.tradeNet, canalTolls: canalTolls[nation.id] || 0,
@@ -1443,7 +1464,20 @@ export function settleMonth(state) {
       { urbanShare, effectsRadicals: EFF[nation.id].radicals || 0 });
     // Literacy.
     const univ = prov.buildings.university ? prov.buildings.university.level * prov.buildings.university.employment : 0;
-    const litGain = (0.012 + nation.govSpending * 0.05 + univ * 0.05) * (1 + (EFF[nation.id].literacy || 0)) * (100 - prov.literacy) / 100;
+    // R6: mass literacy needs a school system, not just spending.
+    // Religious-schools states (Qing, Austria, Russia at start) gain
+    // slowly until they reform education law; public/compulsory
+    // systems gain at the old rate or faster. Qing literacy was
+    // reaching 47% by 1880 with no school reform - the root of its
+    // research/prestige over-modernization.
+    const eduLaw = nation.laws.education;
+    const eduFactor = eduLaw === 'compulsory_education' ? 1.25
+      : eduLaw === 'public_schools' ? 1.0 : 0.3;
+    // A university in a 28M-person Qing province is not a mass school
+    // system: its literacy reach scales down with province population.
+    const univReach = univ * 0.05 / Math.sqrt(Math.max(1, prov.pop / 1500));
+    const litGain = (0.012 + nation.govSpending * 0.05 + univReach) * eduFactor
+      * (1 + (EFF[nation.id].literacy || 0)) * (100 - prov.literacy) / 100;
     prov.literacy = clamp(prov.literacy + litGain, 2, 97);
     // Population growth: logistic toward a soft carrying capacity (stored at
     // creation so Qing/Indian mega-provinces do not shrink to European size;
@@ -1571,7 +1605,10 @@ export function settleMonth(state) {
       // Research capacity scales with educated population (Japan's 28M at
       // Edo literacy can catch up once it chooses to; Qing's mass counts
       // too but its literacy drags). Soft cap keeps minors in the race.
-      const popFactor = clamp(0.72 + pop / 45000, 0.72, 1.55);
+      // R6: raw headcount is not research capacity - the pop term is
+      // gated by literacy, so Qing's 359M at 11% literacy no longer
+      // out-researches France; a literate Japan still can.
+      const popFactor = clamp(0.72 + (pop / 45000) * clamp(nation.literacy / 45, 0.15, 1), 0.72, 1.55);
       // Frontier drag: each tech beyond the first twelve is harder
       // original research, not imitation - leaders slow down instead of
       // exhausting the tree by 1870, while diffusion (below) lets
@@ -1599,10 +1636,10 @@ export function settleMonth(state) {
     // the concert of modern states, which a low-literacy mega-empire
     // (Qing) does not get for headcount and a modernizing Japan earns.
     let prestigeTarget = clamp(9 + 30 * (1 - Math.exp(-industryScore / 48))
-      + 36 * (1 - Math.exp(-Math.max(0, nation.gdp || 0) / 16000))
+      + 36 * (1 - Math.exp(-Math.max(0, nation.gdp || 0) * (0.3 + 0.7 * (nation.industrialShare ?? 0.4)) / 16000))
       + Math.min(nation.techs.length, 28) * 0.55 + Math.min(brigades, 30) * 0.38
       + (EFF[nation.id].prestige || 0) * 30, 2, 125);
-    prestigeTarget *= clamp(0.78 + (nation.literacy || 0) / 220, 0.78, 1.18);
+    prestigeTarget *= clamp(0.72 + (nation.literacy || 0) / 200, 0.72, 1.18);
     // Unrecognized/traditional powers cap out below industrial great powers.
     if (nation.techs.length <= 2 && (nation.region === 'asia' || nation.region === 'africa')) prestigeTarget = Math.min(prestigeTarget, 38);
     if (nation.suzerain) prestigeTarget *= 0.68; // subjects are not independent powers
@@ -1828,6 +1865,26 @@ export function queueColonization(state, nationId, provinceId) {
     }
     if (!prov.coastal && !prov.port && yearNow < 1860 && !adjacentOwned && prov.region !== 'africa') {
       return { ok: false, msg: `${prov.name} is an interior claim with no adjacent foothold; effective occupation needs a coastal or border base first.` };
+    }
+    // R6 range parity: player/event colonization obeys the same
+    // expedition-range rule as AI colonization and R5 army sea
+    // movement (range table mirrored from military.expeditionRange;
+    // sim.js cannot import military.js without a cycle - keep in sync).
+    if (!adjacentOwned) {
+      const techs = nation.techs || [];
+      const range = (techs.includes('battleships') ? 680
+        : techs.includes('ironclads') ? 560
+        : techs.includes('naval_steam') ? 460 : 300)
+        + (techs.includes('colonial_administration') ? 40 : 0);
+      let nearest = Infinity;
+      for (const p of Object.values(state.provinces)) {
+        if (p.owner === nationId && (p.coastal || p.port)) {
+          nearest = Math.min(nearest, Math.hypot(p.x - prov.x, p.y - prov.y));
+        }
+      }
+      if (nearest > range + 120) {
+        return { ok: false, msg: `${prov.name} is beyond expedition range of your nearest port (${Math.round(nearest)} > ${range + 120}): take or ally a nearer base, or research better steamships first.` };
+      }
     }
   }
   state.colonization = state.colonization || [];
@@ -2414,7 +2471,12 @@ function scoreAll(state) {
         industryScore += b.level * (SERVICE.has(bid) ? 0.7 : 1.4) * (0.4 + 0.6 * b.employment);
       }
     }
-    let militaryScore = (milBy[nation.id] || 0) + (fleetBy[nation.id] || 0);
+    // Naval power counts, but a colonial/merchant fleet is not a
+    // great-power army: fleet score is discounted and capped so the
+    // Netherlands cannot rank top-4 on hulls alone (R5: NLD GP 10/10,
+    // ranks 1-4; Britain's genuinely dominant navy still registers).
+    let militaryScore = (milBy[nation.id] || 0)
+      + Math.min(38, (fleetBy[nation.id] || 0) * 0.55);
     // Barracks/forts count a little even before military module runs.
     militaryScore += provs.reduce((sum, p) => sum + (p.buildings.barracks?.level || 0) * 0.25 + (p.fort || 0) * 0.15, 0);
     // Diminishing industry/military terms: province-count empires and
@@ -2422,9 +2484,14 @@ function scoreAll(state) {
     // Saturating industry term: the 200th building level does not add
     // great-power weight like the 20th (province-count empires and the
     // USA's building mass otherwise swamp the ledger by mid-century).
-    let totalScore = nation.prestige * 0.75 + 55 * (1 - Math.exp(-industryScore / 85))
-      + Math.sqrt(Math.max(0, militaryScore)) * 6.5 + gdpScore(nation.gdp);
-    if (nation.suzerain) totalScore *= 0.72;
+    // R6 rebalance: prestige was ~40% of a GP score and drifts to a
+    // formula target everyone reaches (Netherlands prestige 98 by
+    // 1860), while sqrt(military) let fleet tonnage (Dutch colonial
+    // navy) rival land armies. Prestige weight down, industry/GDP
+    // (earned, marketed) up; military raw is split land/naval below.
+    let totalScore = nation.prestige * 0.55 + 62 * (1 - Math.exp(-industryScore / 85))
+      + Math.sqrt(Math.max(0, militaryScore)) * 6.0 + gdpScore((nation.gdp || 0) * (0.3 + 0.7 * (nation.industrialShare ?? 0.4)) * (1 - 0.55 * (nation.colonialShare || 0))) * 1.15;
+    if (nation.suzerain) totalScore *= 0.45; // subjects are not concert powers (IND ranked #5 raw)
     // Modernization factor for every nation: rankings judge usable
     // power, and literacy is the century's proxy for a state that can
     // tax, conscript, engineer and borrow. This lifts literate France/
@@ -2435,6 +2502,12 @@ function scoreAll(state) {
     // adopt modern statecraft (techs), however large they are.
     if ((nation.region === 'asia' || nation.region === 'africa')
       && nation.techs.length <= 2) totalScore *= 0.9;
+    // Recognition: a traditional empire the concert does not treat as a
+    // peer (Qing at ~50% literacy, however many techs it bought) does
+    // not hold great-power rank on mass alone. Japan escapes by
+    // genuinely reaching high literacy, as it did.
+    if ((nation.region === 'asia' || nation.region === 'africa')
+      && (nation.literacy || 0) < 55) totalScore *= 0.82;
     scores[nation.id] = { pop, provs, industryScore, militaryScore, totalScore };
   }
   return scores;

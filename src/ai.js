@@ -298,6 +298,12 @@ function aiLaws(state, n, mem) {
         ? SIM.lawSupport(state, n.id, group, law.id) : 0;
       if (idx > curIdx) support += 0.25;
       support += lawBonus - failPenalty;
+      // Mass-school reform in a low-literacy absolutist empire is a
+      // post-shock programme (Self-Strengthening, Tanzimat, 1860s
+      // Russia), not an 1840s AI default: Qing was reaching 59%
+      // literacy by 1900 on early school reform + university reach.
+      if (group === 'education' && (n.literacy || 0) < 25 && yearOf(state) < 1860
+        && ['QIN', 'OTT', 'RUS'].includes(n.id)) return;
       // Don't gut military service mid-war.
       if (/military|service|conscription/.test(group) &&
           state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id))) return;
@@ -426,8 +432,18 @@ function aiRecruitAndGenerals(state, n) {
   }
   const target = Math.min(46, Math.round(targetBrigades(state, n.id) * threatMult)
     + (atWarNow ? 4 : 0) + (ambitious ? 2 : 0) + defensive);
-  const standing = armiesOf(state, n.id).reduce((s, a) => s + a.brigades.filter(b => !b.reserve).length, 0);
-  if (standing >= target) return;
+  // R6: establishment is effective strength, not brigade shells.
+  // Austria fielded 41 brigades at ~1/3 strength in 1860 (mil raw 27
+  // vs peers ~90) and the AI, counting shells, never recruited or
+  // refilled its way back; by 1880 it had zero brigades. Recruit
+  // while effective strength is short, capping shell count so supply
+  // limits are not blown by hollow stacks.
+  const standingBrigades = armiesOf(state, n.id)
+    .reduce((s, a) => s + a.brigades.filter(b => !b.reserve).length, 0);
+  const standing = armiesOf(state, n.id)
+    .reduce((s, a) => s + a.brigades.filter(b => !b.reserve)
+      .reduce((x, b) => x + Math.min(1, (b.strength || 0) / 3000), 0), 0);
+  if (standing >= target || standingBrigades >= target * 1.35 + 6) return;
   // Majors below establishment recruit on credit rather than leaving the
   // frontier empty; minors still avoid bankruptcy recruiting.
   const major = popOf(state, n.id) >= 8000 || ['OTT','RUS','AUS','FRA','GBR','PRU','GER','ITA','JPN'].includes(n.id);

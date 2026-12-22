@@ -38,6 +38,9 @@ export const atWarWith = (s, a, b) => !!(s && Array.isArray(s.wars) && s.wars.so
   ((w.attackers || []).includes(b) && (w.defenders || []).includes(a))));
 export const atWar = (s, a) => !!(s && Array.isArray(s.wars) && s.wars.some(w => w &&
   ((w.attackers || []).includes(a) || (w.defenders || []).includes(a))));
+export const warBetween = (s, a, b) => (s?.wars || []).find(w => w &&
+  (((w.attackers || []).includes(a) && (w.defenders || []).includes(b)) ||
+   ((w.attackers || []).includes(b) && (w.defenders || []).includes(a)))) || null;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, isFinite(v) ? v : lo));
 function bump(n, key, delta, lo = -1e9, hi = 1e9) {
   if (!n) return 0; n[key] = clamp((typeof n[key] === 'number' ? n[key] : 0) + delta, lo, hi); return n[key];
@@ -1943,8 +1946,23 @@ E({ id: 'qin_opium_prohibition', category: 'asia', nation: 'QIN', major: true,
   ] }),
 E({ id: 'qin_opium_war_treaty', category: 'asia', nation: 'QIN', major: true,
   title: '1842: The Treaty of Nanjing — Unequal Treaties Begin',
-  trigger: s => alive(s, 'QIN') && yearBetween(s, 1840, 1848) &&
-    (atWarWith(s, 'QIN', 'GBR') || getFlag(s, 'opium_prohibited') || year(s) >= 1842),
+  // R6: Nanjing is dictated by gunboats, not the calendar. The old
+  // trigger fired in 1842 with no war, or while Qing was winning.
+  // Now Britain must actually be able to enforce terms: war score,
+  // treaty ports held, or a long blockade stalemate. If Qing repels
+  // Britain, no Nanjing - correct alt-history.
+  trigger: s => {
+    if (!alive(s, 'QIN') || !alive(s, 'GBR') || !yearBetween(s, 1840, 1848)) return false;
+    const w = warBetween(s, 'GBR', 'QIN');
+    if (!w) return false;
+    const gbr = w.score?.GBR ?? 0;
+    const yrs = ((s.day || 0) - (w.startDay || 0)) / 365;
+    const ports = ['hong_kong', 'guangzhou', 'shanghai', 'fuzhou']
+      .filter(p => s.provinces?.[p]?.controller === 'GBR').length;
+    return gbr >= 10
+      || (yrs >= 1.5 && gbr > 0 && ports > 0)
+      || (yrs >= 2.5 && gbr >= -5 && (w.blockadeScore || 0) > 6);
+  },
   text: () => `British steam gunboats ascend the Yangtze and dictate peace: five treaty ports open, Hong Kong ceded in perpetuity, a 21-million-dollar indemnity, and the Canton system abolished. The Treaty of Nanjing is the first of the "unequal treaties" — extraterritoriality, fixed tariffs, most-favoured-nation clauses — that will structure China's foreign relations for a century and furnish the founding grievance of modern Chinese nationalism, the "century of humiliation." The Qing court reads the defeat as a coastal disturbance; the more perceptive officials understand that a military-technological gap has opened that no amount of classical learning closes. That understanding, delayed a generation, becomes Self-Strengthening.`,
   choices: [
     C('Sign Nanjing: ports, Hong Kong, indemnity', 'Peace at sovereignty\'s price.', (s, n) => { transferList(s, ['hong_kong'], 'GBR', 'QIN'); T(s, n, -200); P(s, n, -30); endWarSafe(s, n, 'GBR'); addModifier(s, n, 'unequal_treaties', 'Unequal treaties', 20 * 365, { taxEfficiency: -0.04, radicals: 0.03 }); setFlag(s, 'nanjing_treaty'); return 'Hong Kong is ceded and five ports open. The dynasty survives; the tribute order does not.'; }),

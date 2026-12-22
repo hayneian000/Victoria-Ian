@@ -103,3 +103,15 @@ Perf: 877–2120s per seed (avg 1420s, 37–89 ms/day) at 2-parallel under heavy
 parallel-worker load on a 1.5-CPU-shared VM, vs R2 avg 247s — wall-clock is mostly
 contention (plus two VM restarts killed in-flight seeds, re-run), not a clean
 code-speed measurement; re-measure unloaded at integration.
+
+
+## Round 6 (seeds 11-16, final build; see QA_REPORT_R6.md)
+
+6 clean seeds (20 not feasible: ~15 min CPU/seed on shared 1.5-CPU VM).
+Austria GP 1/6 (dead 2/6), Britain 4/6, France 6/6, Russia 5/6,
+Germany 5/6, Italy 2/6, Japan 5/6, Netherlands GP 6/6 ranks 1-8,
+Qing GP 1/6 ranks 8-17 GDP ~110k. GER/ITA/ROM formation 6/6,
+Romania independent 6/6, Civil War 6/6 Union 6/6, Suez/Bulgaria/
+Taiping 6/6, Ethiopia 5/6, Brazil abolition 6/6, Ottoman Europe
+1-5/10 provs, Africa 89-93%, US immigration 1.67-2.57M, AI errors 0,
+NaN 0, no eternal wars. Raw: docs/qa/r6-seed-11..16.json.

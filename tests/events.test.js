@@ -501,6 +501,11 @@ test('Asia chains: Opium, Meiji, Self-Strengthening, Hundred Days', () => {
   eventById('qin_opium_prohibition').choices[0].effects(s, 'QIN');
   assert.ok(s.wars.some(w => w.attackers.includes('GBR') && w.defenders.includes('QIN')));
   s.date.y = 1842;
+  // R6: Nanjing needs Britain actually winning, not just the calendar.
+  const opiumWar = s.wars.find(w => w.attackers.includes('GBR') && w.defenders.includes('QIN'));
+  opiumWar.score = { GBR: -40, QIN: 40 };
+  assert.ok(!eventById('qin_opium_war_treaty').trigger(s, 'QIN'), 'no treaty while Qing winning');
+  opiumWar.score = { GBR: 25, QIN: -25 };
   assert.ok(eventById('qin_opium_war_treaty').trigger(s, 'QIN'));
   eventById('qin_opium_war_treaty').choices[0].effects(s, 'QIN');
   assert.equal(s.provinces.hong_kong.owner, 'GBR', 'Hong Kong ceded');
