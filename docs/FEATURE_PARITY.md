@@ -105,3 +105,32 @@ Legend: ✅ implemented · 🟡 approximated/simplified · ❌ missing/deferred
 - ✅ Event pacing tiers (major/minor/flavour, calm/normal/lively setting)
 - 🟡 Vic3 parity checklist vs the wiki: docs/VIC3_PARITY.md (7 implemented,
   23 partial, 5 missing, 2 out of scope of 37 systems)
+
+## Round 5 (flags + observer/general QA + Ian playtest fixes)
+- ✅ Flags: 68/68 nations era-aware historical flags (1836 audit, era changes
+  e.g. Romania 1859 horizontal -> 1867 vertical, Germany 1867, USA stars);
+  docs/FLAGS.md; coverage test enumerates data ids, no color-chip fallback
+- ✅ Observer re-confirmation seeds 11-20 vs round-2 baseline:
+  docs/QA_OBSERVER_RUNS.md (GER 9/10, ITA/ROM 10/10, Civil War 10/10,
+  Japan GP 9/10, ITA survival >=8 provs 8/10; Austria GP regressed 1/10,
+  Qing/Netherlands rank distortion persists; code-in-flux caveat)
+- ✅ General QA: docs/QA_REPORT_R5.md; event pause state machine (restore
+  prior playing/paused after decision); building IO cards + detail + good
+  popup reconciling with settlement; Buildings menu tabs/capacity/subsidy;
+  custom detailed pickers (zero native select); main menu + map country
+  selection; generals promotion from officer pops + admirals
+- ✅ Overseas warfare: embarked-only sea crossing, transport capacity,
+  expedition range, interception, fleet sailing time; Qing takes London
+  0/10 Opium War seeds (was: free merchant lift + direct sea links)
+- ✅ Politics: change-driven radicals/loyalists, IG approval with named
+  reasons summing exactly, angry powerful IGs drive movements/revolution
+  risk; Politics panel leads with IG cards
+- ✅ Map: blue tiered rivers + labels, alive animation (flow, march arrows,
+  battle pulse, construction pins, trade arcs) with toggle; nation label
+  zoom tiers fixed; culture mode (saturation=share, minority hatch);
+  Ireland full UK colour; Iceland/Crimea clickable; Budapest/Habsburg and
+  global states audit vs Vic2 state logic (docs/STATES_AUDIT.md), spurious
+  frontier length 15,700 -> 303 map units
+- 🟡 Known open: Austria GP frequency, Qing/Netherlands GDP rank distortion,
+  Oceania unmodelled, Iceland/Crimea merged into Denmark/Odessa provinces,
+  mobile pan fps unverified on real device, responsive harness re-run due

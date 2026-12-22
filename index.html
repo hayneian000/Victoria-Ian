@@ -18,47 +18,89 @@
 <body>
 <div id="app">
 
-  <!-- ============ NATION SELECT ============ -->
-  <section id="nationSelect" aria-label="Choose your nation">
-    <header class="select-head">
+  <!-- ============ MAIN MENU (round 5 start flow) ============ -->
+  <section id="mainMenu" class="menu-screen" aria-label="Main menu">
+    <div id="menuBackdrop" class="menu-backdrop" aria-hidden="true"></div>
+    <div class="menu-vignette" aria-hidden="true"></div>
+    <div class="menu-card">
       <div class="select-ornament" aria-hidden="true">❦</div>
       <h1>Pax Industria</h1>
       <p class="tagline">The world, 1836–1900 · Build the industrial nation, then lead it to war<br><small>(working title · repository: Victoria-Ian)</small></p>
-      <p class="select-intro">
-        A hybrid grand-strategy game focused on the first fifty years especially — 1836 to 1886 in depth, closing in 1900 — on a world map with graded density: Romania is drawn
-        province-by-province in the densest detail, Europe and the Americas at medium density,
-        Asia and Africa more coarsely — so the flagship campaign keeps its depth without the
-        rest of the century becoming a stub. Build industry, pass laws and court interest
-        groups like Victoria&nbsp;3, then fight province-by-province brigade wars like
-        Victoria&nbsp;2. Colonize uncolonized lands, watch migration and the slavery question
-        reshape the Americas, and race for the Suez megaproject. The flagship campaign is
-        still Romania — two Ottoman-suzerain principalities, Wallachia and Moldavia, on the
-        road to union, independence and a kingdom.
-      </p>
-      <div class="select-actions">
-        <button type="button" class="btn btn-gold" data-action="help">How to play</button>
-        <button type="button" class="btn" data-action="load">Load saved game</button>
+      <p class="menu-intro">Victoria 3 economy and politics, Victoria 2 brigade warfare, on a graded-density
+      world map — Romania province-by-province, the rest of the century in full. The flagship
+      campaign: Wallachia and Moldavia, Ottoman-suzerain principalities on the road to union,
+      independence and a kingdom.</p>
+      <nav class="menu-buttons" aria-label="Main menu">
+        <button type="button" class="menu-btn menu-btn-play" data-action="menu-play">
+          <span class="menu-btn-label">Play</span>
+          <span class="menu-btn-sub">Choose your nation on the 1836 map</span>
+        </button>
+        <button type="button" class="menu-btn" id="menuContinue" data-action="load" hidden>
+          <span class="menu-btn-label">Continue</span>
+          <span class="menu-btn-sub" id="menuContinueSub">Load your saved game</span>
+        </button>
+        <button type="button" class="menu-btn" data-action="start-observer">
+          <span class="menu-btn-label">Observer</span>
+          <span class="menu-btn-sub">Watch history unfold, 1836–1900 — take control any time</span>
+        </button>
+        <button type="button" class="menu-btn" data-action="help">
+          <span class="menu-btn-label">How to play</span>
+          <span class="menu-btn-sub">The loop, the panels, the Romania campaign</span>
+        </button>
+        <button type="button" class="menu-btn" data-action="menu-settings">
+          <span class="menu-btn-label">Settings</span>
+          <span class="menu-btn-sub">Event frequency · map animation · text size</span>
+        </button>
+      </nav>
+      <button type="button" id="romanianWord" class="romanian-word" data-action="flavor-next"
+        title="Another Romanian word, tip and quote" hidden></button>
+      <button type="button" id="flavorFooter" class="flavor-footer" data-action="flavor-next"
+        title="Another tip and quote" hidden></button>
+    </div>
+  </section>
+
+  <!-- ============ NATION SELECTION: map + side panel (round 5) ============ -->
+  <section id="nationSelect" class="sel-screen" aria-label="Choose your nation" hidden>
+    <header class="sel-toolbar">
+      <button type="button" class="btn sel-back" data-action="sel-back">‹ Menu</button>
+      <div class="sel-title">
+        <h2>Choose your nation</h2>
+        <span>1 January 1836 · click a country on the map</span>
       </div>
-      <button type="button" class="observer-card" data-action="start-observer">
-        <span class="observer-eye" aria-hidden="true">👁</span>
-        <span class="observer-text">
-          <b>Observer Mode — watch history unfold</b>
-          <small>Every nation is run by the AI, 1836–1900, and you just watch: will Germany and
-          Italy unify? Will the American Civil War come, and who wins it? Will Japan modernize,
-          Qing survive, Suez open, Africa be colonized? Will Wallachia and Moldavia become
-          Romania? Jump between World / Romania / Europe / Americas / Asia / Africa, inspect
-          any nation's economy, politics and armies, follow the History watch checklist — and
-          take control of any nation, mid-run, whenever the story grabs you.</small>
-        </span>
-        <span class="observer-go" aria-hidden="true">Watch →</span>
-      </button>
-      <div class="nation-search">
-        <label for="nationSearch">Search nations</label>
+      <div class="sel-search">
+        <label class="sel-search-label" for="nationSearch">Search nations</label>
         <input type="search" id="nationSearch" data-bind="nation-search"
-          placeholder="Try Romania, Japan, Brazil, Ethiopia…" autocomplete="off">
+          placeholder="Romania, Japan, Brazil, Ethiopia…" autocomplete="off">
+        <div id="selSearchResults" class="sel-search-results" hidden></div>
       </div>
+      <nav class="sel-regions" aria-label="Jump to region">
+        <button type="button" data-action="sel-region" data-region="world">World</button>
+        <button type="button" data-action="sel-region" data-region="romania">Romania</button>
+        <button type="button" data-action="sel-region" data-region="europe">Europe</button>
+        <button type="button" data-action="sel-region" data-region="americas">Americas</button>
+        <button type="button" data-action="sel-region" data-region="asia">Asia</button>
+        <button type="button" data-action="sel-region" data-region="africa">Africa</button>
+      </nav>
+      <button type="button" class="btn" id="selListToggle" data-action="sel-toggle-list"
+        aria-pressed="false">List view</button>
+      <button type="button" class="btn" data-action="start-observer" title="Watch history unfold instead">Observer</button>
     </header>
 
+    <div class="sel-recommended" id="selRecommended" aria-label="Recommended starts"></div>
+
+    <div class="sel-body">
+      <div id="selMapWrap" class="sel-map-wrap">
+        <svg id="selMap" class="sel-map" role="application"
+          aria-label="1836 political map. Drag to pan, scroll or pinch to zoom, click a country to select it."></svg>
+        <div id="selHover" class="sel-hover" hidden></div>
+        <div class="sel-map-hint">Drag to pan · wheel / pinch to zoom · click a country to inspect it</div>
+        <div class="sel-zoom" role="group" aria-label="Zoom">
+          <button type="button" data-action="sel-zoom" data-dir="1" title="Zoom in">+</button>
+          <button type="button" data-action="sel-zoom" data-dir="-1" title="Zoom out">−</button>
+        </div>
+      </div>
+
+      <div id="selList" class="sel-list" hidden>
     <details class="how60" open>
       <summary><b>How to play in 60 seconds</b> — new here? Start with Wallachia (guided) or a Great Power (easy)</summary>
       <ol>
@@ -70,50 +112,49 @@
         <li>Phone: panels are a bottom sheet — drag it up. Laptop: Space pauses, 1–5 set speed, R jumps to Romania.</li>
       </ol>
     </details>
-
     <div data-nation-section="featured">
       <h2 class="select-section-title">★ Featured: learn Romania</h2>
       <button type="button" id="romanianWord" class="romanian-word" data-action="flavor-next"
         title="Another Romanian word, tip and quote" hidden></button>
       <div id="featuredNations" class="featured-grid"></div>
     </div>
-
     <div data-nation-section="greatPowers">
       <h2 class="select-section-title">The Great Powers</h2>
       <p class="select-intro" style="text-align:left;margin:0 0 1rem">The old European powers, plus the
       flavour majors of the wider world — the United States, Qing China and Japan.</p>
       <div id="greatPowerGrid" class="nation-grid"></div>
     </div>
-
     <div data-nation-section="europe">
       <h2 class="select-section-title">Europe</h2>
       <div id="europeGrid" class="nation-grid"></div>
     </div>
-
     <div data-nation-section="americas">
       <h2 class="select-section-title">The Americas</h2>
       <div id="americasGrid" class="nation-grid"></div>
     </div>
-
     <div data-nation-section="asia">
       <h2 class="select-section-title">Asia</h2>
       <div id="asiaGrid" class="nation-grid"></div>
     </div>
-
     <div data-nation-section="africa">
       <h2 class="select-section-title">Africa &amp; the Middle East</h2>
       <div id="africaGrid" class="nation-grid"></div>
     </div>
+        <p id="nationSearchEmpty" class="empty-note" hidden>No nation matches that search.</p>
+      </div>
 
-    <p id="nationSearchEmpty" class="empty-note" hidden>No nation matches that search.</p>
+      <aside id="selPanel" class="sel-panel" aria-label="Selected nation" aria-live="polite"></aside>
+    </div>
 
-    <footer class="select-foot">
-      <button type="button" id="flavorFooter" class="flavor-footer" data-action="flavor-next"
-        title="Another tip and quote" hidden></button>
-      <p>1836. The Carpathians divide Romanian lands between Austria, Russia and the Ottoman
-      suzerains, while across the oceans republics, empires and uncolonized peoples face the
-      same century. Nothing is scripted to happen to you — history is a set of pressures, and
-      you may diverge from it. The journal will tell you when you do.</p>
+    <footer class="sel-actionbar" aria-label="Selection actions">
+      <button type="button" class="sel-bar-btn" data-action="sel-back">‹ Back</button>
+      <button type="button" class="sel-bar-btn" data-action="sel-random"
+        title="Pick a random nation">⚄ Random nation</button>
+      <button type="button" class="sel-bar-btn" data-action="start-observer">Observe</button>
+      <span class="sel-bar-spacer"></span>
+      <span class="sel-bar-note">Starts paused · 1 January 1836</span>
+      <button type="button" class="sel-bar-btn sel-bar-start" id="selStartBtn"
+        data-action="sel-play">Start</button>
     </footer>
   </section>
 
@@ -132,6 +173,7 @@
           <button type="button" data-action="map-mode" data-mode="terrain" data-tip="Terrain — mountains, hills, forest, plains. Terrain decides battle frontage and defender bonuses." class="mode-btn">Terrain</button>
           <button type="button" data-action="map-mode" data-mode="population" data-tip="Population — where the people are. Dense provinces tax, recruit and industrialize best." class="mode-btn">Population</button>
           <button type="button" data-action="map-mode" data-mode="industry" data-tip="Industry — factory and building levels. Your war economy lives here." class="mode-btn">Industry</button>
+          <button type="button" data-action="map-mode" data-mode="religion" data-tip="Religion — province faith. State religion and citizenship law decide who is discriminated against." class="mode-btn">Religion</button>
           <button type="button" data-action="map-mode" data-mode="military" data-tip="Military — armies, fleets, forts and occupation. Foreign counters show at every zoom." class="mode-btn">Military</button>
         </div>
 

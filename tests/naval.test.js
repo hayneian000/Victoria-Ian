@@ -116,26 +116,30 @@ test('blockade strength by composition cuts market access and trade', () => {
 });
 
 test('transport capacity limits army sea movement', () => {
+  // Round 5 overseas-warfare rules: lift is transport hulls physically at
+  // the embark shore, consumed per army - no free merchant ocean lift.
   const s = fresh('WAL');
   const capacity = seaTransportCapacity(s, 'WAL');
-  assert.ok(capacity >= 2 && capacity < 8, `WAL sea lift ${capacity}`);
-  // A huge army cannot embark; a small one can (sea link giurgiu is coastal
-  // but needs a sea edge: use a GBR army cut down to WAL-like lift instead).
+  assert.equal(capacity, 0, 'WAL starts with no transport fleet, so no sea lift');
   const s2 = fresh('GBR');
-  // Strip GBR lift: no fleets, demolish ports.
-  s2.fleets = {};
-  for (const p of Object.values(s2.provinces)) {
-    if (p.owner === 'GBR') { delete p.buildings.port; p.port = Math.min(p.port || 0, 1); }
-  }
   declareWar(s2, 'GBR', 'USA', { nation: 'GBR', type: 'humiliate', target: 'USA' });
-  const cap2 = seaTransportCapacity(s2, 'GBR');
   const army = armiesOf(s2, 'GBR').sort((a, b) => b.brigades.length - a.brigades.length)[0];
   army.province = 'london'; army.move = null;
-  while (army.brigades.length <= cap2) army.brigades.push({ ...army.brigades[0] });
+  // No fleet at London: even a small army cannot cross the Atlantic.
+  for (const f of Object.values(s2.fleets)) if (f.nation === 'GBR') f.province = 'dublin';
+  army.brigades = army.brigades.slice(0, 2);
+  const noLift = orderMove(s2, army.id, 'new_york');
+  assert.equal(noLift.ok, false, noLift.msg);
+  assert.equal(noLift.code, 'no-lift');
+  // A small transport fleet at London lifts a small army, not a huge one.
+  s2.fleets = { lift: { id: 'lift', nation: 'GBR', province: 'london', ships: 2,
+    strength: 100, blockading: null, classes: { clipper_transport: 2 },
+    homePort: 'london', buildQueue: [], name: 'lift' } };
+  while (army.brigades.length <= 4) army.brigades.push({ ...army.brigades[0] });
   const blocked = orderMove(s2, army.id, 'new_york');
   assert.equal(blocked.ok, false, blocked.msg);
-  assert.match(blocked.msg, /sea lift|transport/i);
-  army.brigades = army.brigades.slice(0, Math.max(1, Math.floor(cap2)));
+  assert.match(blocked.msg, /transport/i);
+  army.brigades = army.brigades.slice(0, 3);
   const allowed = orderMove(s2, army.id, 'new_york');
   assert.ok(allowed.ok, allowed.msg);
 });

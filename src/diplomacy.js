@@ -690,6 +690,14 @@ export function startPlay(state, initiator, target, goal) {
     } catch { /* ignore */ }
   }
   const primaryGoal = normalizeGoal(state, goal || { type: 'humiliate' }, initiator, target);
+  // Overseas-warfare reachability: no play demanding territory the initiator
+  // cannot land on (no land border, landing beyond expedition range).
+  if (typeof MIL.warGoalReachable === 'function') {
+    try {
+      const reach = MIL.warGoalReachable(state, initiator, target, primaryGoal);
+      if (!reach.ok) return { ok: false, code: reach.code, msg: reach.msg };
+    } catch { /* military layer unavailable: play proceeds */ }
+  }
   const play = {
     id: newId(state, 'play'), initiator, target, primaryGoal,
     backers: {}, phase: 'escalation', escalation: 0,
@@ -727,6 +735,12 @@ export function backPlay(state, playId, nationId, side, goal = null) {
     return { ok: false, msg: `${nationName(state, nationId)} is already at war with ${nationName(state, opponent)}.` };
   }
   const backerGoal = goal ? normalizeGoal(state, goal, nationId, opponent) : null;
+  if (backerGoal && typeof MIL.warGoalReachable === 'function') {
+    try {
+      const reach = MIL.warGoalReachable(state, nationId, opponent, backerGoal);
+      if (!reach.ok) return { ok: false, code: reach.code, msg: reach.msg };
+    } catch { /* ignore */ }
+  }
   play.backers[nationId] = { side: normSide, goal: backerGoal, joinedDay: state.day };
   addRelation(state, nationId, leader, 15);
   addRelation(state, nationId, opponent, -20);
@@ -1322,6 +1336,16 @@ export function tickFrontOrders(state) {
         break;
       }
       if (typeof orderMove !== 'function') break;
+      // Staff orders obey the same overseas rules as manual orders, and the
+      // staff will not launch a hopeless transoceanic expedition on its own
+      // (out of range, no lift, steam gap, naval inferiority). The player can
+      // still order it manually where mechanically legal.
+      if (typeof MIL.expeditionAssessment === 'function') {
+        try {
+          const assess = MIL.expeditionAssessment(state, army, dest.id);
+          if (!assess.ok && assess.chains?.length) continue;
+        } catch { /* fall through to orderMove validation */ }
+      }
       let res;
       try { res = orderMove(state, army.id, dest.id); } catch { res = null; }
       if (res?.ok) {

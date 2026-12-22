@@ -8,10 +8,13 @@ import { startPlay, activePlays, signPact } from './diplomacy.js'; // imperial p
 import {
   armiesOf, brigadeCount, armyStrength, armyOrg, militaryScore, atWar, warBetween,
   orderMove, recruitBrigade, assignGeneral, availableGenerals, mobilize, demobilize,
+  promoteGeneral, promotionStatus, availableAdmirals, assignAdmiral, // generals worker (round 5)
   declareWar, peaceOffer, makePeace, mergeArmies, targetBrigades, suzerainOf,
   provincesOwned, provincesList, neighborsOf, isAlly, truceBetween, sideScore, addWarGoal, initArmies,
   fleetsOf, fleetPower, recruitFleet, orderBlockade, returnFleetToPort, isSeaEdge,
-  retireObsoleteShips, coalingStatus, seaTransportCapacity,
+  retireObsoleteShips, coalingStatus, seaTransportCapacity, moveFleet,
+  expeditionAssessment, expeditionRange, friendlyPortDistance, warGoalReachable,
+  fleetTransportCapacity, seaChainsOf, findPath, fleetReservedAsConvoy, provDist,
 } from './military.js'; // WS3 naval hooks
 
 const BUILDINGS = DATA.BUILDINGS || {};
@@ -348,10 +351,36 @@ function aiTrade(state, n) {
 // ---------- military stewardship ----------
 function aiRecruitAndGenerals(state, n) {
   const armies = armiesOf(state, n.id);
-  // Assign generals to leaderless stacks, biggest first.
+  // Assign generals to leaderless stacks, biggest first. (Generals
+  // worker, round 5: when the named pool runs dry the AI promotes from
+  // its officer pops like the player - cap/cooldown/cost all apply, so
+  // observer balance stays symmetric. Peace: only with a healthy
+  // treasury; war: a leaderless stack at -1 a roll is worth the fee.)
   const gens = availableGenerals(state, n.id);
   armies.filter(a => !a.general).sort((a, b) => b.brigades.length - a.brigades.length)
     .forEach((a, i) => { if (gens[i]) assignGeneral(state, a.id, gens[i].id); });
+  const aiAtWar = state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id));
+  const leaderless = armiesOf(state, n.id).filter(a => !a.general && a.brigades.length)
+    .sort((a, b) => b.brigades.length - a.brigades.length)[0];
+  if (leaderless) {
+    const st = promotionStatus(state, n.id, 'general');
+    if (st.ok && (aiAtWar || (n.treasury || 0) > st.cost * 2.5))
+      promoteGeneral(state, n.id, { assignArmyId: leaderless.id });
+  }
+  // Admirals: assign the named pool, else promote for the biggest fleet.
+  const fleets = fleetsOf(state, n.id).filter(f => !f.admiral)
+    .sort((a, b) => (b.ships || 0) - (a.ships || 0));
+  if (fleets.length) {
+    const adms = availableAdmirals(state, n.id);
+    fleets.forEach((f, i) => { if (adms[i]) assignAdmiral(state, f.id, adms[i].id); });
+    const stillLeaderless = fleetsOf(state, n.id).filter(f => !f.admiral)
+      .sort((a, b) => (b.ships || 0) - (a.ships || 0))[0];
+    if (stillLeaderless) {
+      const st = promotionStatus(state, n.id, 'admiral');
+      if (st.ok && (aiAtWar || (n.treasury || 0) > st.cost * 3))
+        promoteGeneral(state, n.id, { kind: 'admiral', assignFleetId: stillLeaderless.id });
+    }
+  }
   // Merge same-province fragments (keeps supply sane).
   const byProv = {};
   for (const a of armies) if (!a.inBattle && !a.move) (byProv[a.province] ||= []).push(a);
@@ -496,6 +525,73 @@ function aiGarrison(state, n, mem) {
     }
   }
 }
+// Overseas expedition discipline (round 5): the AI must not order hopeless
+// transoceanic invasions (Qing -> London in the Opium Wars). An army may be
+// sent across the sea against an enemy only if the landing is in expedition
+// range, lift is present or stageable, naval supremacy/steam parity holds
+// (expeditionAssessment), and a home garrison remains behind.
+function aiExpeditionOk(state, n, army, destId) {
+  const dest = state.provinces[destId];
+  if (!dest) return false;
+  const path = findPath(state, n.id, army.province, destId);
+  if (!path) return false;
+  const chains = seaChainsOf(state, army.province, path);
+  if (!chains.length) return true; // land march
+  const ocean = Math.max(...chains.map(c => c.dist)) > 80;
+  const hostileLanding = dest.owner !== n.id && !isAlly(state, n.id, dest.owner);
+  if (ocean && hostileLanding) {
+    const assess = expeditionAssessment(state, army, destId);
+    // no-lift is stageable (fleet sails to the embark port); the rest are not.
+    if (!assess.ok && assess.code !== 'no-lift') return false;
+    // Do not land into a massed defender: blockade and wait for the coast
+    // to thin out (or pick a weaker landing) instead of feeding brigades
+    // into a prepared beachhead defence piecemeal.
+    const defenders = armiesOf(state, dest.owner)
+      .filter(a => a.province === destId)
+      .reduce((sum, a) => sum + armyStrength(a), 0);
+    if (defenders > armyStrength(army) * 1.35) return false;
+    // Home reserve: do not strip the capital region for an ocean expedition
+    // unless mobilized (reserves garrison the capital) or already overseas.
+    const cap = state.provinces[n.capital];
+    const armyHome = cap && state.provinces[army.province]?.region === cap.region;
+    if (armyHome && !n.mobilized) {
+      const remaining = armiesOf(state, n.id)
+        .filter(a => a.id !== army.id && state.provinces[a.province]?.region === cap.region)
+        .reduce((sum, a) => sum + a.brigades.length, 0);
+      if (remaining < 2) return false;
+    }
+  }
+  return true;
+}
+// Order a move; if it fails only for want of a transport fleet at the embark
+// shore, stage one: sail the best idle transport fleet there and march the
+// army to the port meanwhile. Returns the orderMove result (or staging note).
+function aiTryMove(state, n, army, destId) {
+  const res = orderMove(state, army.id, destId);
+  if (res.ok || res.code !== 'no-lift') return res;
+  const chain = (res.seaChains || [])[0];
+  if (!chain) return res;
+  // Stage the nearest unreserved transport fleet - never the home fleet at
+  // the capital in wartime, and never a fleet already reserved as another
+  // army's convoy (that theft cancelled the London expedition every week).
+  const atWarNow = state.wars.some(w => w.attackers.includes(n.id) || w.defenders.includes(n.id));
+  const fleet = fleetsOf(state, n.id)
+    .filter(f => !f.blockading && !f.sail && !f.embarkedArmyId
+      && !fleetReservedAsConvoy(state, f.id) && fleetTransportCapacity(f) >= 1
+      && !(atWarNow && f.province === n.capital))
+    .sort((a, b) => provDist(state, a.province, chain.embark) - provDist(state, b.province, chain.embark))[0];
+  if (!fleet) return res;
+  if (fleet.province !== chain.embark) {
+    const sail = moveFleet(state, fleet.id, chain.embark);
+    if (!sail.ok) return res;
+  }
+  // March to the embark port while the transports sail (land leg only).
+  if (army.province !== chain.embark) {
+    const toPort = orderMove(state, army.id, chain.embark);
+    if (toPort.ok) return { ok: true, staging: true, msg: `staging at ${chain.embark}` };
+  }
+  return { ok: true, staging: true, msg: `waiting for transports at ${chain.embark}` };
+}
 function aiWarConduct(state, n) {
   const myWars = state.wars.filter(w => w.attackers.includes(n.id) || w.defenders.includes(n.id));
   if (!myWars.length) {
@@ -520,7 +616,15 @@ function aiWarConduct(state, n) {
   }
   const occupiedOwn = owned(state, n.id).filter(p => p.controller !== n.id).map(p => p.id);
   const foeArmies = foeNations.flatMap(id => armiesOf(state, id));
-  const foeBorder = provincesList(state)
+  // Prefer the foe's provinces bordering OUR territory (incl. sea links to
+  // our bases, e.g. Hong Kong facing Singapore) over a subject ally's land
+  // border (Britain marching over the Himalayas from India instead of
+  // sailing to the China coast).
+  const foeBorderOwn = provincesList(state)
+    .filter(p => foeNations.includes(p.owner) && neighborsOf(state, p.id)
+      .some(id => state.provinces[id]?.owner === n.id))
+    .map(p => p.id);
+  const foeBorder = foeBorderOwn.length ? foeBorderOwn : provincesList(state)
     .filter(p => foeNations.includes(p.owner) && neighborsOf(state, p.id)
       .some(id => { const q = state.provinces[id]; return q && (q.owner === n.id || isAlly(state, n.id, q.owner)); }))
     .map(p => p.id);
@@ -530,14 +634,16 @@ function aiWarConduct(state, n) {
     if (army.inBattle || army.move) continue;
     const org = armyOrg(army);
     if (army.shattered || org < 22 || armyStrength(army) < 900) {
-      if (capital && army.province !== capital) orderMove(state, army.id, capital);
+      if (capital && army.province !== capital) aiTryMove(state, n, army, capital);
       continue;
     }
     // Tiny fragments consolidate toward the biggest friendly stack.
     if (army.brigades.length <= 1) {
       const big = armiesOf(state, n.id).filter(a => a.id !== army.id && a.brigades.length >= 3)
         .sort((a, b) => b.brigades.length - a.brigades.length)[0];
-      if (big && big.province !== army.province) { orderMove(state, army.id, big.province); continue; }
+      if (big && big.province !== army.province && aiExpeditionOk(state, n, army, big.province)) {
+        aiTryMove(state, n, army, big.province); continue;
+      }
     }
     let targets = occupiedOwn.length ? occupiedOwn
       : goalProvinces.length ? goalProvinces
@@ -548,12 +654,37 @@ function aiWarConduct(state, n) {
       .map(a => a.province);
     if (!occupiedOwn.length && !goalProvinces.length && beatable.length && rng(state) < 0.6)
       targets = beatable;
+    // Expedition discipline: drop targets that need a hopeless ocean
+    // crossing (out of range / steam gap / naval inferiority / no home
+    // reserve). If that empties the list, defend the coast instead: garrison
+    // own coastal provinces facing the foe, or the capital.
+    targets = targets.filter(id => id === army.province || aiExpeditionOk(state, n, army, id));
+    if (!targets.length) {
+      // Whole coast, not only the province facing the foe: otherwise every
+      // stack piles into Hong Kong and the rest of the coast is bare.
+      const facing = owned(state, n.id)
+        .filter(p => (p.coastal || p.port) && neighborsOf(state, p.id)
+          .some(id => foeNations.includes(state.provinces[id]?.owner)))
+        .map(p => p.id);
+      const allCoast = owned(state, n.id)
+        .filter(p => p.coastal || p.port).map(p => p.id);
+      const coast = [...new Set([...facing, ...allCoast])];
+      targets = coast.length ? coast : (capital ? [capital] : []);
+    }
     if (!targets.length) continue;
+    // Do not pile the whole army into one coastal province (Qing massing 30
+    // brigades at Hong Kong starves itself and leaves the rest of the coast
+    // bare): if a target already holds a big friendly stack, prefer another.
+    const friendlyAt = id => armiesOf(state, n.id)
+      .filter(a => a.id !== army.id && a.province === id)
+      .reduce((sum, a) => sum + a.brigades.length, 0);
+    const uncrowded = targets.filter(id => friendlyAt(id) < 11);
+    if (uncrowded.length) targets = uncrowded;
     const dest = nearestProvince(state, army.province, targets);
     if (dest && dest !== army.province) {
-      const res = orderMove(state, army.id, dest);
+      const res = aiTryMove(state, n, army, dest);
       if (!res.ok && capital && army.province !== capital && rng(state) < 0.3)
-        orderMove(state, army.id, capital); // regroup rather than sit stranded
+        aiTryMove(state, n, army, capital); // regroup rather than sit stranded
     }
   }
   // Balkan liberation: winning a war vs the Porte after 1876, demand a
@@ -578,7 +709,11 @@ function aiWarConduct(state, n) {
     const years = (state.day - war.startDay) / 365;
     const exhausted = (n.warExhaustion || 0) > (n.id === 'OTT' ? 0.35 : 0.55); // overextended Porte folds sooner
     const wantPeace = (offer.score < -18) || (exhausted && offer.score < 10) ||
-      (years > 3 && offer.score < 12) || (offer.terms.length && offer.score > offer.required + 12);
+      (years > 3 && offer.score < 12) || (offer.terms.length && offer.score > offer.required + 12) ||
+      // Long colonial wars settled by blockade pressure: after ~2.5 years a
+      // clear score lead enforces terms instead of stalemating forever
+      // (Opium War shape: indemnity/treaty terms, not annexation).
+      (years > 2.5 && offer.acceptable && Math.abs(offer.score) > 4);
     if (wantPeace && (offer.acceptable || offer.score < -35 || exhausted)) {
       makePeace(state, war.id, { terms: offer.terms });
     }
@@ -847,7 +982,7 @@ export function objectiveInfo(state, n, targetId) {
   // Britain: colonial empire + India + naval policing; quiet in Europe.
   if (me === 'GBR') {
     if (targetId === 'QIN') return (year >= 1839 && year <= 1865)
-      ? { bonus: 1.8, minRatio: 0.35, probMult: 1.8 } : { bonus: -0.5, minRatio: 1.2, probMult: 0.2 }; // Opium Wars
+      ? { bonus: 1.8, minRatio: 0.35, probMult: 1.8, goalType: 'humiliate' } : { bonus: -0.5, minRatio: 1.2, probMult: 0.2 }; // Opium Wars: treaty ports/indemnity, not annexing Guangdong
     if (targetId === 'EGY') return year >= 1880 ? { bonus: 1.6, minRatio: 0.7, probMult: 1.4 } : { bonus: -0.5, minRatio: 1.5, probMult: 0.2 };
     if (targetId === 'ZUL') return year >= 1875 ? { bonus: 1.6, minRatio: 0.8, probMult: 1.4 } : { bonus: -0.5, minRatio: 1.6, probMult: 0.15 };
     if (targetId === 'BUR') return year >= 1895 ? { bonus: 1.6, minRatio: 0.9, probMult: 1.4 } : { bonus: -0.8, minRatio: 1.7, probMult: 0.12 };
@@ -955,6 +1090,20 @@ function aiDeclareWar(state, n, mem) {
       state.day - (mem.lastWarDay || -99999) < 420 * (1.3 - pers.boldness * 0.6)) return; // cooldown ~14 months, bold sooner
   // Era pressure: quiet 1836-47, rising through unification/Crimean/Balkan decades.
   const era = year < 1848 ? 0.35 : year < 1860 ? 0.85 : year < 1885 ? 1.3 : year < 1914 ? 1.05 : 0.7;
+  // Expedition objectives beyond the land/sea border (France -> Mexico,
+  // USA -> Cuba): a nation with a strong objective whose coast lies within
+  // expedition range of a friendly port is a candidate even without a
+  // shared border. Without this those wars could never be declared at all;
+  // with only this (no range check) unreachable wars were declared instead.
+  for (const t of Object.values(state.nations)) {
+    if (!t || t.alive === false || t.id === n.id || borderNations.has(t.id)) continue;
+    const obj = objectiveInfo(state, n, t.id);
+    if (!obj || obj.forbidden || (obj.bonus || 0) < 1.2) continue;
+    const range = expeditionRange(state, n.id);
+    const reachable = owned(state, t.id).some(p => (p.coastal || p.port)
+      && friendlyPortDistance(state, n.id, p.id) <= range);
+    if (reachable) borderNations.add(t.id);
+  }
   const candidates = [];
   for (const targetId of borderNations) {
     const t = state.nations[targetId];
@@ -1044,11 +1193,15 @@ function aiDeclareWar(state, n, mem) {
     ((n.id === 'FRA' && pick.targetId === 'GER') || (['PRU','GER'].includes(n.id) && pick.targetId === 'FRA'));
   const limitedGoal = pick.goalType === 'humiliate' ||
     (gpCore && !irredenta && !francoGerman1870 && !pick.goalState);
-  const goal = pick.goalType === 'independence'
+  let goal = pick.goalType === 'independence'
     ? { nation: n.id, type: 'independence', target: pick.targetId }
     : limitedGoal || !goalProv
       ? { nation: n.id, type: 'humiliate', target: pick.targetId }
       : { nation: n.id, type: 'annex_state', target: pick.targetId, state: goalProv.state };
+  // Never declare for a territorial goal we cannot reach: downgrade to a
+  // humiliation/reparations war (blockade can enforce that) instead.
+  if (goal.type === 'annex_state' && !warGoalReachable(state, n.id, pick.targetId, goal).ok)
+    goal = { nation: n.id, type: 'humiliate', target: pick.targetId };
   const res = declareWar(state, n.id, pick.targetId, goal);
   if (res.ok) mem.lastWarDay = state.day;
 }
@@ -1291,7 +1444,12 @@ function aiColonization(state, n, mem) {
   const scored = choices.map(q => ({
     q, score: (adjacent.includes(q) ? 2 : 0) - (q.resistance || 30) / 45 + rng(state) * 1.4,
   })).sort((a, b) => b.score - a.score);
-  const target = scored[0]?.q;
+  // A claim must be reachable: adjacent foothold, or a coast within
+  // expedition range (+ margin for a one-way settler fleet) of a friendly
+  // port. No teleporting expeditions to the far side of the world.
+  const inRange = scored.filter(({ q }) => adjacent.includes(q)
+    || friendlyPortDistance(state, n.id, q.id) <= expeditionRange(state, n.id) + 120);
+  const target = inRange[0]?.q;
   if (!target) return;
   mem.lastColonyDay = state.day;
   try { SIM.queueColonization(state, n.id, target.id); } catch { /* API shape guard */ }
@@ -1322,6 +1480,31 @@ function aiNaval(state, n, mem) {
   if (!ports.length) return;
   const fleets = fleetsOf(state, n.id);
   const myWars = state.wars.filter(w => w.attackers.includes(n.id) || w.defenders.includes(n.id));
+  const idleFleets = fleets.filter(f => !f.blockading && !f.sail && !f.embarkedArmyId
+    && !fleetReservedAsConvoy(state, f.id) && f.ships >= 3);
+  if (myWars.length && idleFleets.length) {
+    // Interception: an enemy convoy embarked for our coast gets met by the
+    // strongest idle fleet sailing to the threatened landing province.
+    const threatened = Object.values(state.armies || {}).find(a =>
+      a.move?.embarked && atWar(state, n.id, a.nation)
+      && (a.move.currentChain?.landing || a.move.landingProvince)
+      && state.provinces[a.move.currentChain?.landing || a.move.landingProvince]?.owner === n.id);
+    if (threatened) {
+      const landing = threatened.move.currentChain?.landing || threatened.move.landingProvince;
+      const fleet = idleFleets.slice().sort((a, b) => fleetPower(state, b) - fleetPower(state, a))[0];
+      if (fleet && fleet.province !== landing) moveFleet(state, fleet.id, landing);
+    } else if (fleets.length >= 2) {
+      // Home defence: keep a fleet in home waters (capital province) while
+      // at war - the Royal Navy does not leave London uncovered to blockade.
+      const cap = state.provinces[n.capital];
+      if (cap && (cap.coastal || cap.port)
+          && !fleets.some(f => f.province === cap.id && !f.sail)) {
+        const fleet = idleFleets.slice()
+          .sort((a, b) => fleetPower(state, a) - fleetPower(state, b))[0];
+        if (fleet) moveFleet(state, fleet.id, cap.id);
+      }
+    }
+  }
   // Wartime blockade: strongest idle fleet to the richest enemy port it can
   // reach without starving for coal; raiders prefer trade ports.
   if (myWars.length) {
@@ -1330,6 +1513,7 @@ function aiNaval(state, n, mem) {
       .filter(p => foes.includes(p.owner) && (p.coastal || p.port))
       .sort((a, b) => ((b.port || 0) * 400 + (b.pop || 0)) - ((a.port || 0) * 400 + (a.pop || 0)));
     for (const fleet of fleets) {
+      if (fleet.embarkedArmyId || fleet.sail || fleetReservedAsConvoy(state, fleet.id)) continue; // convoy / under way
       if (fleet.blockading) {
         const coal = coalingStatus(state, fleet);
         if (!coal.inRange && fleet.strength < 45) returnFleetToPort(state, fleet.id);
@@ -1382,8 +1566,8 @@ function aiNaval(state, n, mem) {
     classId = (counts.commerce_raider || 0) / totalShips < 0.12 && yardLevel >= 1 ? 'commerce_raider'
       : (counts.steam_transport || 0) / totalShips < 0.2 ? 'steam_transport' : 'frigate';
   } else {
-    classId = (counts.man_o_war || 0) / totalShips < 0.4 ? 'man_o_war'
-      : seaTransportCapacity(state, n.id) < 6 ? 'clipper_transport' : 'frigate';
+    classId = seaTransportCapacity(state, n.id) < 8 ? 'clipper_transport'
+      : (counts.man_o_war || 0) / totalShips < 0.4 ? 'man_o_war' : 'frigate';
   }
   recruitFleet(state, n.id, yard.id, classId, 1);
 }

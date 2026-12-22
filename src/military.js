@@ -238,41 +238,76 @@ function canEnter(state, nationId, p) {
   }
   return false;
 }
-// BFS path (excluding start, including dest). opts.ignoreBorders for retreats/evacuation.
+// Dijkstra path (excluding start, including dest). opts.ignoreBorders for
+// retreats/evacuation. Neutral coastal provinces may be used as SEA-TRANSIT
+// waypoints (port of call on a sea lane, e.g. France sailing Bordeaux ->
+// New Orleans -> Havana -> Veracruz in a war with Mexico): the army stays
+// embarked there, cannot march inland through neutral territory, and cannot
+// end its move in a neutral province. Without this, legitimate expeditions
+// were unreachable while direct sea links let anyone sail anywhere.
 export function findPath(state, nationId, fromId, destId, opts = {}) {
   if (fromId === destId) return [];
   if (!state.provinces?.[destId]) return null;
-  const cost = { [fromId]: 0 }, prev = { [fromId]: null };
-  const open = [[0, fromId]];
   const edgeCost = (a, b) => {
     if (isSeaEdge(a, b)) {
       const pa = state.provinces[a], pb = state.provinces[b];
       const dist = pa && pb && isNum(pa.x) && isNum(pb.x) ? Math.hypot(pa.x - pb.x, pa.y - pb.y) : 300;
-      return 18 + dist / 22; // slow ocean transport
+      // Route-preference cost (not days): sea lanes are the highway of empire.
+      // Pricing ocean legs at their true duration made Dijkstra land an army
+      // in Calcutta and march it over Tibet to Guangzhou instead of sailing
+      // London -> Singapore -> Hong Kong.
+      return dist <= SHORT_STRAIT_DIST ? 4 + dist / 10 : 8 + dist / 22;
     }
     const base = { plains: 6, hills: 9, forest: 9, marsh: 12, desert: 10, mountains: 15, pass: 13, jungle: 13, tundra: 11 }[terrainKind(state.provinces[b])] || 7;
     const link = crossingInfo(a, b);
-    // Flagged pass/river crossings cost their penalty on top of terrain
-    // (a Danube crossing or Carpathian pass is slower than open plains
-    // even when the destination province itself is flat).
-    return base + (link && (link.type === 'pass' || link.type === 'river') ? (link.penalty || 0) : 0);
+    const foreign = state.provinces[b]?.owner !== nationId ? 4 : 0;
+    return base + foreign + (link && (link.type === 'pass' || link.type === 'river') ? (link.penalty || 0) : 0);
   };
+  // Node key carries transit flag: a province entered as neutral sea-transit
+  // may only be left by sea.
+  const keyOf = (id, transit) => `${id}|${transit ? 1 : 0}`;
+  const cost = { [keyOf(fromId, false)]: 0 }, prev = {};
+  const open = [[0, fromId, false]];
+  let destKey = null;
   while (open.length) {
     open.sort((x, y) => x[0] - y[0]);
-    const [c, cur] = open.shift();
-    if (c > (cost[cur] ?? Infinity)) continue;
-    if (cur === destId) break;
+    const [c, cur, transit] = open.shift();
+    const curKey = keyOf(cur, transit);
+    if (c > (cost[curKey] ?? Infinity)) continue;
+    if (cur === destId && !transit) { destKey = curKey; break; }
     for (const nb of neighborsOf(state, cur)) {
       const p = state.provinces[nb];
-      if (!opts.ignoreBorders && !canEnter(state, nationId, p)) continue;
+      if (!p) continue;
+      const sea = isSeaEdge(cur, nb);
+      if (transit && !sea) continue; // no marching inland from a port of call
+      let nbTransit = false;
+      if (!opts.ignoreBorders && !canEnter(state, nationId, p)) {
+        // Neutral port of call: sea in, sea out, never the destination,
+        // never a province we are at war with (that is canEnter already).
+        if (!sea || nb === destId || !(p.coastal || p.port)) continue;
+        if (p.owner && atWar(state, nationId, p.owner)) continue;
+        nbTransit = true;
+      }
       const nc = c + edgeCost(cur, nb);
-      if (nc < (cost[nb] ?? Infinity)) { cost[nb] = nc; prev[nb] = cur; open.push([nc, nb]); }
+      const nbKey = keyOf(nb, nbTransit);
+      if (nc < (cost[nbKey] ?? Infinity)) {
+        cost[nbKey] = nc; prev[nbKey] = curKey;
+        open.push([nc, nb, nbTransit]);
+      }
     }
   }
-  if (!(destId in prev)) return null;
+  if (!destKey) {
+    // Destination may have been reached with a recorded prev but the loop
+    // ended on cost order; accept the non-transit key if it exists.
+    if (!(keyOf(destId, false) in prev)) return null;
+    destKey = keyOf(destId, false);
+  }
   const path = [];
-  let c = destId;
-  while (c && c !== fromId) { path.unshift(c); c = prev[c]; }
+  let k = destKey;
+  while (k && k !== keyOf(fromId, false)) {
+    path.unshift(k.split('|')[0]);
+    k = prev[k];
+  }
   return path;
 }
 // ---------- naval classes (WS3) ----------
@@ -369,8 +404,17 @@ export function fleetRawPower(fleet) {
 }
 export function fleetPower(state, fleet) {
   migrateFleet(state, fleet);
+  // Steam hulls fight and manoeuvre better than sail of equal gun count;
+  // this is part of why a sail navy cannot escort an invasion past the RN.
+  const steamQuality = 1 + steamShare(fleet) * 0.45;
+  // Admiral factor (generals worker): atk/def average and maneuver.
+  const adm = fleet.admiral && commanderById(state, fleet.admiral);
+  const admiralQuality = adm && adm.kind === 'admiral' && generalEraOk(adm, yearOf(state))
+    ? 1 + clamp((commanderTraits(adm).attack + commanderTraits(adm).defense) / 2, -1, 5) * 0.035
+      + commanderTraits(adm).maneuver * 0.01
+    : 1;
   return fleetRawPower(fleet) * (0.35 + 0.65 * (fleet.strength ?? 100) / 100)
-    * coalingStatus(state, fleet).effectiveness;
+    * coalingStatus(state, fleet).effectiveness * steamQuality * admiralQuality;
 }
 // Blockade strength 0..1 by composition: capital ships and cruisers close
 // a port; a lone transport does not. Feeds market access + warscore.
@@ -388,18 +432,253 @@ export function fleetTransportCapacity(fleet) {
   return classEntries(fleet).reduce((sum, [cid, n]) => sum + n * SHIP_CLASSES[cid].transport, 0)
     * (0.5 + 0.5 * (fleet.strength ?? 100) / 100);
 }
-// Army sea lift: chartered merchantmen (port infrastructure) + dedicated
-// transport hulls. One capacity point lifts one brigade.
+// Army sea lift: ONLY transport capacity physically present at the embark
+// province lifts brigades (round 5 overseas-warfare fix). The old model
+// granted every nation free merchant lift from its total port levels, checked
+// per-army without consuming it, and never required a fleet to be anywhere
+// near the army - so Qing armies marched Guangzhou -> Singapore -> London on
+// paper capacity. One capacity point lifts one brigade; capacity embarked by
+// another army is not available twice.
 export function seaTransportCapacity(state, nationId) {
   ensure(state);
-  const provs = provincesOwned(state, nationId);
-  const portLevels = provs.reduce((a, p) => a + (p.buildings?.port?.level || 0), 0);
-  const harbourLevels = provs.reduce((a, p) => a + (p.port || 0), 0);
-  const merchant = 2 + Math.min(7, portLevels * 0.7 + harbourLevels * 0.22);
   const naval = fleetsOf(state, nationId).reduce((a, f) => a + fleetTransportCapacity(f), 0);
-  return Math.round((merchant + naval) * 10) / 10;
+  return Math.round(naval * 10) / 10;
 }
 export const transportCapacity = seaTransportCapacity;
+
+export function provDist(state, aId, bId) {
+  const a = state.provinces?.[aId], b = state.provinces?.[bId];
+  if (!a || !b || !isNum(a.x) || !isNum(b.x)) return 9999;
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+// Era-scaled expedition range (map units) from the nearest friendly port:
+// a sail navy stages ~one ocean hop from its bases, steam + coaling stations
+// reach farther, ironclad/cruiser eras farther still. A landing farther than
+// this from every friendly/ally/subject/occupied port cannot be supplied and
+// the order is refused (homeward legs toward a friendly port are exempt, so
+// armies are never stranded by the rule that stops them invading).
+export function expeditionRange(state, nationId) {
+  const techs = nation(state, nationId)?.techs || [];
+  let range = techs.includes('battleships') ? 680
+    : techs.includes('ironclads') ? 560
+    : techs.includes('naval_steam') ? 460 : 300;
+  if (techs.includes('colonial_administration')) range += 40;
+  return range;
+}
+function isFriendlyPortProv(state, nationId, p) {
+  if (!p) return false;
+  const friendly = p.owner === nationId || p.controller === nationId
+    || (p.owner && isAlly(state, nationId, p.owner) && !atWar(state, nationId, p.owner));
+  if (!friendly) return false;
+  return isPort(p) || (p.coastal && (p.port || 0) > 0) || !!p.buildings?.port || !!p.buildings?.shipyard;
+}
+export function friendlyPortDistance(state, nationId, provinceId) {
+  const here = state.provinces?.[provinceId];
+  if (!here || !isNum(here.x)) return 9999;
+  let best = 9999;
+  const allyCache = {};
+  for (const p of provincesList(state)) {
+    if (!isNum(p.x)) continue;
+    if (!(isPort(p) || (p.coastal && (p.port || 0) > 0) || p.buildings?.port || p.buildings?.shipyard)) continue;
+    let friendly = p.owner === nationId || p.controller === nationId;
+    if (!friendly && p.owner) {
+      if (!(p.owner in allyCache))
+        allyCache[p.owner] = isAlly(state, nationId, p.owner) && !atWar(state, nationId, p.owner);
+      friendly = allyCache[p.owner];
+    }
+    if (!friendly) continue;
+    const d = Math.hypot(p.x - here.x, p.y - here.y);
+    if (d < best) best = d;
+  }
+  return best;
+}
+// Brigades already embarked on a fleet (capacity is consumed, not shared).
+function embarkedOnFleet(state, fleetId, exceptArmyId = null) {
+  let used = 0;
+  for (const a of Object.values(state.armies || {})) {
+    if (a.id === exceptArmyId || !a.move) continue;
+    const chains = a.move.seaChains || [];
+    if (chains.some(c => (c.fleetIds || []).includes(fleetId)) || (a.move.convoyFleetIds || []).includes(fleetId))
+      used += a.brigades.length;
+  }
+  return used;
+}
+// Transport lift physically at a province: own/allied fleets in port (not
+// blockading, not already sailing, not carrying another army).
+export function liftAt(state, nationId, provinceId, exceptArmyId = null) {
+  ensure(state);
+  const fleets = Object.values(state.fleets)
+    .filter(f => f.province === provinceId && !f.blockading && !f.sail && f.ships > 0
+      && (f.nation === nationId || (isAlly(state, nationId, f.nation) && !atWar(state, nationId, f.nation))))
+    .map(f => ({ fleet: f, free: Math.max(0, fleetTransportCapacity(f) - embarkedOnFleet(state, f.id, exceptArmyId)) }))
+    .filter(x => x.free > 0.05)
+    .sort((a, b) => b.free - a.free);
+  return { capacity: Math.round(fleets.reduce((s, x) => s + x.free, 0) * 10) / 10, fleets };
+}
+// Chartered merchant transports can be assembled at a friendly port for a
+// SHORT strait crossing only (Dover, Gibraltar, Oresund, Ireland): they are
+// still a transport fleet that must embark, sail and disembark under the same
+// interception rules, but they cannot cross an ocean. Ocean legs need real
+// transport hulls present.
+export const SHORT_STRAIT_DIST = 55;
+export function merchantLiftAt(state, nationId, provinceId, exceptArmyId = null) {
+  const p = state.provinces?.[provinceId];
+  if (!p || !isFriendlyPortProv(state, nationId, p)) return 0;
+  let used = 0;
+  for (const a of Object.values(state.armies || {})) {
+    if (a.id === exceptArmyId || !a.move) continue;
+    if ((a.move.seaChains || []).some(c => c.merchant && c.embark === provinceId)) used += a.brigades.length;
+  }
+  const total = 2 + (p.port || 0) * 1.5 + (p.buildings?.port?.level || 0) * 2;
+  return Math.max(0, Math.round((total - used) * 10) / 10);
+}
+// Split a path into consecutive sea-edge chains {embark, landing, legs, dist}.
+export function seaChainsOf(state, fromId, path) {
+  const chains = [];
+  let prev = fromId, cur = null;
+  for (const step of path || []) {
+    if (isSeaEdge(prev, step)) {
+      if (!cur) { cur = { embark: prev, landing: step, legs: [[prev, step]], dist: 0 }; chains.push(cur); }
+      else { cur.landing = step; cur.legs.push([prev, step]); }
+      cur.dist += provDist(state, prev, step);
+    } else cur = null;
+    prev = step;
+  }
+  return chains;
+}
+// Effective blue-water power: steam/iron hulls project, sail junks in home
+// waters do not impress a steam navy. Used for AI expedition gating.
+export function navalTechFactor(state, nationId) {
+  const techs = nation(state, nationId)?.techs || [];
+  return techs.includes('battleships') ? 1.9
+    : techs.includes('ironclads') ? 1.65
+    : techs.includes('naval_steam') ? 1.35 : 1;
+}
+export function effectiveNavalPower(state, nationId) {
+  return fleetsOf(state, nationId).reduce((s, f) => s + fleetPower(state, f), 0)
+    * navalTechFactor(state, nationId);
+}
+// Validate every sea chain in a proposed path. Returns
+// {ok, code, msg, chains:[{embark,landing,dist,fleetIds,merchant,capacity}]}.
+// opts: {evacuation} peacetime repatriation may charter merchantmen homeward;
+// {retreat} may embark from a hostile shore if a fleet is present.
+export function validateSeaPath(state, army, path, opts = {}) {
+  const chains = seaChainsOf(state, army.province, path);
+  if (!chains.length) return { ok: true, chains: [] };
+  const need = army.brigades.length;
+  const range = expeditionRange(state, army.nation);
+  for (const chain of chains) {
+    const embarkP = state.provinces[chain.embark];
+    const landingP = state.provinces[chain.landing];
+    for (const [a, b] of chain.legs) {
+      if (seaLegInterdicted(state, army.nation, a, b))
+        return { ok: false, code: 'interdicted', chains,
+          msg: `Sea route interdicted: enemy fleet blockades ${state.provinces[b]?.name || b}. Break the blockade first.` };
+    }
+    // Range/supply: the landing must be within expedition range of a
+    // friendly port, unless the leg is homeward (landing closer to a
+    // friendly port than the embark shore) or a peacetime evacuation.
+    const landDist = friendlyPortDistance(state, army.nation, chain.landing);
+    const embarkDist = friendlyPortDistance(state, army.nation, chain.embark);
+    chain.landDist = Math.round(landDist); chain.range = range;
+    if (!opts.evacuation && landDist > range && landDist >= embarkDist) {
+      return { ok: false, code: 'out-of-range', chains,
+        msg: `Beyond expedition range: ${landingP?.name || chain.landing} is ${Math.round(landDist)} from the nearest friendly port; ${nationName(state, army.nation)} can supply a landing up to ${range} (${(nation(state, army.nation)?.techs || []).includes('naval_steam') ? 'steam' : 'sail'} era). Take or ally a nearer base first (e.g. a treaty port or coaling station).` };
+    }
+    // Embark shore must be held by us/allies (or a retreat/evacuation).
+    const shoreHeld = embarkP && (embarkP.controller === army.nation || embarkP.owner === army.nation
+      || (embarkP.owner && isAlly(state, army.nation, embarkP.owner) && !atWar(state, army.nation, embarkP.owner)));
+    if (!shoreHeld && !opts.retreat && !opts.evacuation) {
+      return { ok: false, code: 'hostile-shore', chains,
+        msg: `Cannot embark at ${embarkP?.name || chain.embark}: the shore is not held by ${nationName(state, army.nation)} or an ally. Occupy the port first.` };
+    }
+    // Lift physically present at the embark province.
+    const lift = liftAt(state, army.nation, chain.embark, army.id);
+    const shortStrait = chain.dist <= SHORT_STRAIT_DIST && chain.legs.length === 1;
+    // Chartered merchantmen take time to assemble: not available to a
+    // routing army in retreat (peacetime evacuation may charter them).
+    const merchant = ((shortStrait && !opts.retreat) || opts.evacuation)
+      ? merchantLiftAt(state, army.nation, chain.embark, army.id) : 0;
+    chain.capacity = Math.round((lift.capacity + merchant) * 10) / 10;
+    chain.merchant = merchant > 0 && lift.capacity < need;
+    if (chain.capacity < need) {
+      return { ok: false, code: 'no-lift', chains,
+        msg: `No transport fleet at ${embarkP?.name || chain.embark}: ${need} brigades need ${need} transport capacity embarked there, only ${chain.capacity} is present${shortStrait ? ' (incl. chartered merchantmen)' : ''}. Move a fleet with transports to ${embarkP?.name || chain.embark} first, split the army, or build transports.` };
+    }
+    // Assign convoy fleets (largest lift first) until capacity covers need.
+    chain.fleetIds = [];
+    let covered = chain.merchant ? merchant : 0;
+    for (const { fleet, free } of lift.fleets) {
+      if (covered >= need) break;
+      chain.fleetIds.push(fleet.id); covered += free;
+    }
+    // A hostile battle fleet sitting on the landing, overwhelming the
+    // convoy escort, closes the landing outright (weaker forces intercept
+    // en route instead - see tickMovement).
+    const escort = chain.fleetIds.reduce((s, id) => s + fleetPower(state, state.fleets[id]), 0);
+    let raid = 0;
+    for (const fleet of Object.values(state.fleets || {})) {
+      if (fleet.province !== chain.landing && fleet.blockading !== chain.landing) continue;
+      if (atWar(state, army.nation, fleet.nation)) raid += fleetPower(state, fleet);
+    }
+    chain.escortPower = Math.round(escort); chain.raidPower = Math.round(raid);
+    if (raid > 60 && raid > escort * 2.6 && !opts.evacuation) {
+      return { ok: false, code: 'landing-closed', chains,
+        msg: `Enemy fleet controls the waters off ${landingP?.name || chain.landing} (power ${Math.round(raid)} vs convoy escort ${Math.round(escort)}). Defeat or draw off that fleet before landing.` };
+    }
+  }
+  return { ok: true, chains };
+}
+// Assessment for AI / staff orders: is an overseas move hopeless even if
+// mechanically legal (naval inferiority, steam gap, out of range, no lift)?
+export function expeditionAssessment(state, army, destId) {
+  const path = findPath(state, army.nation, army.province, destId);
+  if (!path) return { ok: false, hopeless: true, code: 'no-route', msg: 'No route.' };
+  const chains = seaChainsOf(state, army.province, path);
+  if (!chains.length) return { ok: true, hopeless: false, path, chains };
+  const dest = state.provinces[destId];
+  const foe = dest && atWar(state, army.nation, dest.owner) ? dest.owner : null;
+  const oceanDist = Math.max(...chains.map(c => c.dist));
+  // Hopelessness (steam gap / naval inferiority) outranks stageable problems
+  // like no lift yet: staging transports for a doomed expedition is waste.
+  if (foe && oceanDist > 80) {
+    const myTechs = nation(state, army.nation)?.techs || [];
+    const foeTechs = nation(state, foe)?.techs || [];
+    if (foeTechs.includes('naval_steam') && !myTechs.includes('naval_steam'))
+      return { ok: false, hopeless: true, code: 'steam-gap', path, chains,
+        msg: `${nationName(state, foe)} has a steam navy; a sail expedition against it would be intercepted. Defend the coast instead.` };
+    const mine = effectiveNavalPower(state, army.nation);
+    const theirs = effectiveNavalPower(state, foe);
+    if (theirs > 40 && mine < theirs * 0.85)
+      return { ok: false, hopeless: true, code: 'naval-inferiority', path, chains,
+        msg: `Naval inferiority vs ${nationName(state, foe)} (effective power ${Math.round(mine)} vs ${Math.round(theirs)}): transports would not survive the crossing.` };
+  }
+  const v = validateSeaPath(state, army, path);
+  if (!v.ok) return { ok: false, hopeless: true, code: v.code, msg: v.msg, path, chains: v.chains };
+  return { ok: true, hopeless: false, path, chains: v.chains };
+}
+// Can this nation plausibly enforce a territorial goal against the defender?
+// Land-contiguous goals always can; overseas goals need a landing within
+// expedition range of a friendly port (Britain->China via Singapore yes,
+// Qing->London no).
+export function warGoalReachable(state, attacker, defender, goal) {
+  if (!goal || !['annex_state', 'liberate', 'treaty_port'].includes(goal.type))
+    return { ok: true };
+  let provs = provincesList(state).filter(p => p.state === goal.state && p.owner === defender);
+  if (!provs.length && goal.province) provs = [state.provinces[goal.province]].filter(Boolean);
+  if (!provs.length) provs = provincesOwned(state, defender).filter(p => p.coastal || p.port);
+  if (!provs.length) return { ok: true };
+  const mine = new Set(provincesOwned(state, attacker).map(p => p.id));
+  const range = expeditionRange(state, attacker);
+  for (const p of provs) {
+    if (neighborsOf(state, p.id).some(id => mine.has(id) && !isSeaEdge(p.id, id)))
+      return { ok: true, via: 'land border' };
+    if (friendlyPortDistance(state, attacker, p.id) <= range)
+      return { ok: true, via: 'expedition range' };
+  }
+  return { ok: false, code: 'unreachable-goal',
+    msg: `${nationName(state, attacker)} cannot reach ${goal.state || 'that goal'}: no land border and every landing is beyond expedition range (${range}) of a friendly port. Secure a nearer base or choose a humiliation/reparations goal.` };
+}
 // Naval interdiction: a strong enemy blockade (strength >= 0.35) at either
 // endpoint closes a sea leg; a weak one only risks interception en route.
 export function seaLegInterdicted(state, nationId, a, b) {
@@ -509,7 +788,105 @@ function createArmy(state, nationId, provinceId, brigades, name) {
 }
 function removeArmy(state, army) {
   if (army.general) army.general = null;
+  for (const id of army.move?.convoyFleetIds || []) {
+    const fleet = state.fleets?.[id];
+    if (fleet && fleet.embarkedArmyId === army.id) fleet.embarkedArmyId = null;
+  }
   delete state.armies[army.id];
+}
+
+// ---------- generals & admirals: named pool + promotion ----------
+// Supply model (round 5): the 35 named generals (data.GENERALS) and the
+// named admirals (data.ADMIRALS) are era-gated flavour, NOT the whole
+// supply. Any nation can PROMOTE a generic commander from its officer
+// pops (promoteGeneral / promoteAdmiral): money scaled by officer-pool
+// quality, a 180-day cooldown, and a cap scaled by army/fleet size.
+// Promoted commanders live in state.generals (serialised with the save),
+// get a culture-appropriate name and attack/defense/maneuver/logistics
+// traits, and die of old age like the named pool. Wallachia 1836 has no
+// named general (Magheru is 1848, Carol I 1866) but can promote a
+// mediocre generic on day one - that is the answer to "how do I get
+// generals?".
+export const NO_GENERAL_PENALTY = -1; // battle-roll modifier with no general
+export const PROMOTION_COOLDOWN_DAYS = 180;
+const ADMIRALS = DATA.ADMIRALS || {};
+
+function ensureCommanders(state) {
+  state.generals ||= {}; // promoted generic commanders, by id
+  state.commanderMeta ||= {}; // nationId -> { lastPromotionDay: {general, admiral} }
+  return state;
+}
+// Resolve any commander id: promoted (state.generals), named general, or
+// named admiral. Returns a copy with id/kind/generic, or null.
+export function commanderById(state, id) {
+  if (!id) return null;
+  const generic = state?.generals?.[id];
+  if (generic) return { id, kind: generic.kind || 'general', generic: true, ...generic };
+  if (GENERALS[id]) return { id, kind: 'general', generic: false, ...GENERALS[id] };
+  if (ADMIRALS[id]) return { id, kind: 'admiral', generic: false, ...ADMIRALS[id] };
+  return null;
+}
+// All four trait numbers. Promoted commanders store them; named ones
+// derive maneuver/logistics from attack/defense + trait keywords, so
+// every commander can be shown (and fought) with the same four numbers.
+const _traitCache = new Map(); // named derivation is regex work; fleetPower is hot
+export function commanderTraits(g) {
+  if (!g) return { attack: 0, defense: 0, maneuver: 0, logistics: 0 };
+  const cacheKey = isNum(g.maneuver) && isNum(g.logistics) ? null
+    : `${g.name}|${g.attack}|${g.defense}|${g.trait || ''}`;
+  if (cacheKey && _traitCache.has(cacheKey)) return _traitCache.get(cacheKey);
+  const attack = isNum(g.attack) ? g.attack : 0;
+  const defense = isNum(g.defense) ? g.defense : 0;
+  const trait = `${g.trait || ''}`.toLowerCase();
+  const maneuver = isNum(g.maneuver) ? g.maneuver
+    : clamp(Math.round((attack + defense) / 3) - 1
+      + (/cavalry|guerrilla|maneuver|aggressive|white general/.test(trait) ? 2 : 0)
+      - (/cautious|entrench|fort|unlucky/.test(trait) ? 1 : 0), -1, 5);
+  const logistics = isNum(g.logistics) ? g.logistics
+    : clamp(Math.round((attack + defense) / 3) - 1
+      + (/organiz|reformer|staff|engineer|modernizer|strategist/.test(trait) ? 2 : 0), -1, 5);
+  const out = { attack, defense, maneuver, logistics };
+  if (cacheKey) _traitCache.set(cacheKey, out);
+  return out;
+}
+// The battle-roll modifier one general contributes (before best-of-side).
+function generalRollMod(g, kind) {
+  const t = commanderTraits(g);
+  let v = kind === 'attack' ? t.attack : t.defense;
+  if (v > 6) v = (v - 5) * 0.6; // tolerate 0..10 stat scales
+  // Named-trait keyword bonus only: a promoted general's label is
+  // derived from his traits, so bonusing it would double-count.
+  const trait = g.generic ? '' : `${g.trait || ''}`.toLowerCase();
+  if (kind === 'attack' && /offensive|aggressive|bold|shock/.test(trait)) v += 1;
+  if (kind === 'defense' && /defensive|stubborn|engineer|fort/.test(trait)) v += 1;
+  return clamp(v, -2, 5);
+}
+// Picker-ready detail: everything a detailed option row needs (name,
+// age, four traits, numeric effects, current assignment). The army
+// general picker and the Military > Generals section both render this.
+export function commanderDetail(state, id) {
+  const g = commanderById(state, id);
+  if (!g) return null;
+  const year = yearOf(state);
+  const traits = commanderTraits(g);
+  const army = Object.values(state.armies || {}).find(a => a.general === id);
+  const fleet = Object.values(state.fleets || {}).find(f => f.admiral === id);
+  return {
+    ...g, traits,
+    age: isNum(g.born) ? year - g.born : null,
+    assignedArmyId: army?.id || null, assignedArmyName: army?.name || null,
+    assignedFleetId: fleet?.id || null, assignedFleetName: fleet?.name || null,
+    availableYear: Math.max(g.from || 1836, (g.born || 0) + 18),
+    unavailableReason: generalUnavailableReason(g, year),
+    effects: {
+      attackRoll: generalRollMod(g, 'attack'),
+      defenseRoll: generalRollMod(g, 'defense'),
+      marchPct: traits.maneuver * 3, // % faster marching (moveDays)
+      orgRecoveryPct: traits.logistics * 8, // % faster org recovery
+      fleetPowerPct: Math.round(clamp((traits.attack + traits.defense) / 2, -1, 5) * 3.5
+        + traits.maneuver), // admiral: % fleet power
+    },
+  };
 }
 
 // Era gate for named generals: assignable only when
@@ -519,6 +896,8 @@ function removeArmy(state, army) {
 // high command then) - death is the hard upper bound, so Wellington
 // (1769-1852) cannot lead an army in 1890 and Carol I (b.1839) cannot
 // lead one in 1836. Missing born/died (legacy data) imposes no bound.
+// Promoted generals carry born/from/died too, so the same gate retires
+// them.
 export function generalEraOk(g, year) {
   if (!g) return false;
   if (year < (g.from || 1836)) return false;
@@ -531,72 +910,399 @@ export function generalUnavailableReason(g, year) {
   if (!g) return 'General not found.';
   if (isNum(g.died) && year > g.died)
     return `${g.name} died in ${g.died} and cannot command in ${year}.`;
+  const availableYear = Math.max(g.from || 1836, (g.born || 0) + 18);
+  if (isNum(g.born) && year < g.born)
+    return `${g.name} is not yet born in ${year} (born in ${g.born}); available from ${availableYear}.`;
   if (isNum(g.born) && year < g.born + 18)
-    return `${g.name} was born in ${g.born} and is only ${Math.max(0, year - g.born)} in ${year} - too young to command (of age from ${g.born + 18}).`;
+    return `${g.name} was born in ${g.born} and is only ${year - g.born} in ${year} - too young to command; available from ${availableYear}.`;
   if (year < (g.from || 1836))
-    return `${g.name} is not yet of an age or rank to command (available from ${g.from}).`;
+    return `${g.name} is not yet commissioned at army rank; available from ${g.from}.`;
   return null;
 }
-// Relieve any assigned general who is out of era (too young, not yet of
-// rank, or dead) or unknown - e.g. an old save with Carol I commanding a
-// Wallachian army in 1836, or Wellington still in post in 1853+. Called
-// from initArmies (save load / first setup) and every tickMilitary, so a
-// general who dies in post is relieved the following year at the latest.
-// Returns [{ armyId, generalId, reason }]; notifies only for the player.
+// Relieve any assigned commander who is out of era (too young, not yet
+// of rank, or dead) or unknown - e.g. an old save with Carol I
+// commanding a Wallachian army in 1836, or Wellington still in post in
+// 1853+. Called from initArmies (save load / first setup) and every
+// tickMilitary, so a general who dies in post is relieved the
+// following year at the latest. Fleets' admirals are pruned the same
+// way. Returns [{ armyId|fleetId, generalId, reason }]; notifies only
+// for the player.
 export function pruneInvalidGenerals(state) {
-  ensure(state);
+  ensure(state); ensureCommanders(state);
   const year = yearOf(state);
   const pruned = [];
   for (const army of Object.values(state.armies)) {
     if (!army.general) continue;
-    const g = GENERALS[army.general];
-    const reason = !g ? `unknown general '${army.general}'` : generalUnavailableReason(g, year);
+    const g = commanderById(state, army.general);
+    const reason = !g ? `unknown general '${army.general}'`
+      : g.kind !== 'general' ? `${g.name} is an admiral, not a general.`
+      : generalUnavailableReason(g, year);
     if (!reason) continue;
     pruned.push({ armyId: army.id, generalId: army.general, reason });
     if (army.nation === state.player && g)
       notify(state, `${g.name} is relieved of command of ${army.name}: ${reason}`, 'military');
     army.general = null;
   }
+  for (const fleet of Object.values(state.fleets || {})) {
+    if (!fleet.admiral) continue;
+    const g = commanderById(state, fleet.admiral);
+    const reason = !g ? `unknown admiral '${fleet.admiral}'`
+      : g.kind !== 'admiral' ? `${g.name} is a general, not an admiral.`
+      : generalUnavailableReason(g, year);
+    if (!reason) continue;
+    pruned.push({ fleetId: fleet.id, generalId: fleet.admiral, reason });
+    if (fleet.nation === state.player && g)
+      notify(state, `${g.name} is relieved of command of ${fleet.name}: ${reason}`, 'military');
+    fleet.admiral = null;
+  }
   return pruned;
 }
-export function availableGenerals(state, nationId) {
-  ensure(state);
+const servesNation = (g, nationId) =>
+  g.nation === nationId || (g.nations || []).includes(nationId);
+// Unassigned, in-era commanders of one kind for a nation: named pool
+// plus promoted generals waiting for a command. Detail objects, best
+// first - this is the army/fleet picker option list.
+export function availableCommanders(state, nationId, kind = 'general') {
+  ensure(state); ensureCommanders(state);
   const year = yearOf(state);
-  const assigned = new Set(Object.values(state.armies).map(a => a.general).filter(Boolean));
-  return Object.entries(GENERALS)
-    .filter(([id, g]) => (g.nation === nationId || (g.nations || []).includes(nationId)) && !assigned.has(id)
-      && generalEraOk(g, year))
-    .map(([id, g]) => ({ id, ...g }))
-    .sort((a, b) => ((b.attack || 0) + (b.defense || 0)) - ((a.attack || 0) + (a.defense || 0)));
+  const assigned = new Set([
+    ...Object.values(state.armies).map(a => a.general),
+    ...Object.values(state.fleets || {}).map(f => f.admiral),
+  ].filter(Boolean));
+  const named = Object.entries(kind === 'admiral' ? ADMIRALS : GENERALS)
+    .filter(([id, g]) => servesNation(g, nationId) && !assigned.has(id) && generalEraOk(g, year))
+    .map(([id]) => id);
+  const promoted = Object.entries(state.generals)
+    .filter(([id, g]) => (g.kind || 'general') === kind && g.nation === nationId
+      && !assigned.has(id) && generalEraOk(g, year))
+    .map(([id]) => id);
+  return [...named, ...promoted]
+    .map(id => commanderDetail(state, id))
+    .sort((a, b) => (b.traits.attack + b.traits.defense) - (a.traits.attack + a.traits.defense));
+}
+export function availableGenerals(state, nationId) {
+  return availableCommanders(state, nationId, 'general');
+}
+export function availableAdmirals(state, nationId) {
+  return availableCommanders(state, nationId, 'admiral');
 }
 export function assignGeneral(state, armyId, generalId) {
-  ensure(state);
+  ensure(state); ensureCommanders(state);
   const army = state.armies[armyId];
   if (!army) return { ok: false, msg: 'Army not found.' };
   if (!generalId) { army.general = null; return { ok: true, msg: 'General unassigned.' }; }
-  const g = GENERALS[generalId];
-  if (!g) return { ok: false, msg: 'General not found.' };
-  if (g.nation && g.nation !== army.nation && !(g.nations || []).includes(army.nation)) return { ok: false, msg: `${g.name} does not serve ${nationName(state, army.nation)}.` };
+  const g = commanderById(state, generalId);
+  if (!g || g.kind !== 'general') return { ok: false, msg: 'General not found.' };
+  if (!servesNation(g, army.nation)) return { ok: false, msg: `${g.name} does not serve ${nationName(state, army.nation)}.` };
   const reason = generalUnavailableReason(g, yearOf(state));
   if (reason) return { ok: false, msg: reason };
   for (const a of Object.values(state.armies)) if (a.general === generalId && a.id !== armyId) a.general = null;
   army.general = generalId;
   return { ok: true, msg: `${g.name} takes command of ${army.name}.` };
 }
+export function assignAdmiral(state, fleetId, admiralId) {
+  ensure(state); ensureCommanders(state);
+  const fleet = state.fleets?.[fleetId];
+  if (!fleet) return { ok: false, msg: 'Fleet not found.' };
+  if (!admiralId) { fleet.admiral = null; return { ok: true, msg: 'Admiral unassigned.' }; }
+  const g = commanderById(state, admiralId);
+  if (!g || g.kind !== 'admiral') return { ok: false, msg: 'Admiral not found.' };
+  if (!servesNation(g, fleet.nation)) return { ok: false, msg: `${g.name} does not serve ${nationName(state, fleet.nation)}.` };
+  const reason = generalUnavailableReason(g, yearOf(state));
+  if (reason) return { ok: false, msg: reason };
+  for (const f of Object.values(state.fleets)) if (f.admiral === admiralId && f.id !== fleetId) f.admiral = null;
+  fleet.admiral = admiralId;
+  return { ok: true, msg: `${g.name} takes command of ${fleet.name}.` };
+}
 function generalMod(state, armies, kind) {
   // Best general on the side counts (Vic2 uses the commanding general).
-  let best = 0, found = false;
+  // No general at all is worse than a mediocre one: NO_GENERAL_PENALTY
+  // to every daily roll, stated plainly in the army card.
+  let best = null;
   for (const a of armies) {
-    const g = a.general && GENERALS[a.general];
-    if (!g || !generalEraOk(g, yearOf(state))) continue; // dead/unborn generals give no bonus
-    let v = isNum(g[kind]) ? g[kind] : 0;
-    if (v > 6) v = (v - 5) * 0.6; // tolerate 0..10 stat scales
-    const trait = `${g.trait || ''}`.toLowerCase();
-    if (kind === 'attack' && /offensive|aggressive|bold|shock/.test(trait)) v += 1;
-    if (kind === 'defense' && /defensive|stubborn|engineer|fort/.test(trait)) v += 1;
-    if (!found || v > best) { best = v; found = true; }
+    const g = a.general && commanderById(state, a.general);
+    if (!g || g.kind !== 'general' || !generalEraOk(g, yearOf(state))) continue;
+    const v = generalRollMod(g, kind);
+    if (best === null || v > best) best = v;
   }
-  return found ? clamp(best, -2, 5) : 0;
+  return best === null ? NO_GENERAL_PENALTY : best;
+}
+// Battle-report / test view of both sides' general modifiers.
+export function battleGeneralMods(state, attArmies, defArmies) {
+  const side = (armies, kind) => {
+    let best = null;
+    for (const a of armies) {
+      const g = a.general && commanderById(state, a.general);
+      if (!g || g.kind !== 'general' || !generalEraOk(g, yearOf(state))) continue;
+      const mod = generalRollMod(g, kind);
+      if (!best || mod > best.mod) best = { generalId: g.id, name: g.name, mod, traits: commanderTraits(g) };
+    }
+    return best || { generalId: null, name: null, mod: NO_GENERAL_PENALTY, traits: null };
+  };
+  return { attacker: side(attArmies, 'attack'), defender: side(defArmies, 'defense') };
+}
+
+// ----- promotion economy -----
+const buildingLevelOf = (p, id) => {
+  const b = p?.buildings?.[id];
+  return isNum(b) ? b : (b?.level || 0);
+};
+// Officer pool size + quality for a nation. Quality (roughly 0.4-1.5)
+// sets promoted trait means; it is built from literacy, barracks and
+// university (staff-training) levels, military techs, and the
+// military-service / officer-selection laws when present.
+export function officerPool(state, nationId) {
+  ensure(state);
+  const n = nation(state, nationId);
+  const provs = provincesOwned(state, nationId);
+  const sumProf = prof => provs.reduce((s, p) => s + (p.professions?.[prof] || 0), 0);
+  const officers = sumProf('officers'); // thousands of men
+  const soldiers = sumProf('soldiers');
+  const barracks = provs.reduce((s, p) => s + buildingLevelOf(p, 'barracks'), 0);
+  const universities = provs.reduce((s, p) => s + buildingLevelOf(p, 'university'), 0);
+  const literacy = n?.literacy ?? 20;
+  const laws = Object.values(n?.laws || {}).join(' ');
+  let lawBonus = 0;
+  if (/professional_army/.test(laws)) lawBonus += 0.12;
+  else if (/limited_conscription/.test(laws)) lawBonus += 0.05;
+  else if (/universal_conscription/.test(laws)) lawBonus += 0.02;
+  else if (/national_militia/.test(laws)) lawBonus -= 0.08;
+  // Officer-selection law (when the law group exists): merit beats birth.
+  if (/meritocratic|merit_based|open_officer/.test(laws)) lawBonus += 0.15;
+  else if (/aristocratic_officers|officer_caste/.test(laws)) lawBonus -= 0.05;
+  else if (/purchase_of_commissions|commission_purchase/.test(laws)) lawBonus -= 0.10;
+  const techs = n?.techs || [];
+  const techBonus = (techs.includes('army_professionalism') ? 0.12 : 0)
+    + (techs.includes('military_staff') ? 0.15 : 0);
+  const quality = clamp(0.55 + literacy / 100 * 0.55
+    + Math.min(barracks, 6) * 0.045 + Math.min(universities, 4) * 0.05
+    + lawBonus + techBonus, 0.35, 1.6);
+  // Dominant culture (pop-weighted) drives the generated name.
+  const cultureWeight = {};
+  for (const p of provs) for (const [c, share] of Object.entries(p.cultures || {}))
+    cultureWeight[c] = (cultureWeight[c] || 0) + (p.pop || 0) * share;
+  const culture = Object.entries(cultureWeight).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  return {
+    officers, soldiers, barracks, universities, literacy, lawBonus, techBonus,
+    quality, culture,
+    qualityLabel: quality < 0.85 ? 'mediocre' : quality < 1.1 ? 'solid' : 'excellent',
+    expectedTrait: Math.round(quality * 2.6 * 10) / 10,
+  };
+}
+// Cap on total commanders of a kind (named in-era + promoted alive):
+// generals scale with brigades, admirals with fleets.
+export function commanderCap(state, nationId, kind = 'general') {
+  ensure(state);
+  if (kind === 'admiral') {
+    const fleets = Object.values(state.fleets || {}).filter(f => f.nation === nationId).length;
+    return fleets ? clamp(fleets + 1, 2, 6) : 0;
+  }
+  return clamp(2 + Math.floor(brigadeCount(state, nationId) / 5), 2, 10);
+}
+function commanderCount(state, nationId, kind) {
+  ensureCommanders(state);
+  const year = yearOf(state);
+  const named = Object.values(kind === 'admiral' ? ADMIRALS : GENERALS)
+    .filter(g => servesNation(g, nationId) && generalEraOk(g, year)).length;
+  const promoted = Object.values(state.generals)
+    .filter(g => (g.kind || 'general') === kind && g.nation === nationId && generalEraOk(g, year)).length;
+  return { named, promoted, total: named + promoted };
+}
+// Everything the UI (and AI) needs to explain promotion: cost, cap,
+// cooldown, officer pool, and plain-language reasons when blocked.
+export function promotionStatus(state, nationId, kind = 'general') {
+  ensure(state); ensureCommanders(state);
+  const n = nation(state, nationId);
+  const pool = officerPool(state, nationId);
+  const cap = commanderCap(state, nationId, kind);
+  const count = commanderCount(state, nationId, kind);
+  // Money scaled by pool quality and by how many you have already
+  // promoted; plus ~30 officer pops leave the pool for the staff.
+  const cost = Math.round(35 + pool.quality * 45 + count.promoted * 15);
+  const officersNeeded = 0.25; // thousands: a real cadre to draw from
+  const last = state.commanderMeta[nationId]?.lastPromotionDay?.[kind];
+  const cooldownDaysLeft = isNum(last)
+    ? Math.max(0, last + PROMOTION_COOLDOWN_DAYS - (state.day || 0)) : 0;
+  const reasons = [];
+  if (!n || n.alive === false) reasons.push('Nation not found.');
+  if (kind === 'admiral' && cap === 0)
+    reasons.push('No fleets to command - build or recruit a fleet first.');
+  else if (count.total >= cap)
+    reasons.push(`Commander cap reached (${count.total}/${cap} ${kind}s: ${count.named} named + ${count.promoted} promoted). Grow the ${kind === 'admiral' ? 'fleet' : 'army'} to raise the cap.`);
+  if (cooldownDaysLeft > 0)
+    reasons.push(`Promotion cooldown: the staff college needs ${cooldownDaysLeft} more days before the next ${kind} can be promoted.`);
+  if (pool.officers < officersNeeded)
+    reasons.push(`Officer pool too small (${Math.round(pool.officers * 1000)} officers, need ${officersNeeded * 1000}). Build barracks and grow soldier/officer pops.`);
+  if (n && (n.treasury || 0) < cost)
+    reasons.push(`Not enough treasury: promotion costs £${cost}k, you have £${Math.round(n.treasury || 0)}k.`);
+  return {
+    ok: reasons.length === 0, reasons, kind, cost, cap, count,
+    cooldownDaysLeft, cooldownDays: PROMOTION_COOLDOWN_DAYS,
+    officersNeeded, pool, treasury: n?.treasury || 0,
+  };
+}
+const CULTURE_NAME_GROUP = {
+  romanian: 'romanian', german: 'german', german_saxon: 'german', szekler: 'hungarian',
+  french: 'french', british: 'british', irish: 'british', american: 'american', texan: 'american',
+  russian: 'russian', ukrainian: 'slavic', belarusian: 'slavic', polish: 'slavic', czech: 'slavic',
+  slovak: 'slavic', croatian: 'slavic', slovenian: 'slavic', bosnian: 'slavic', serbian: 'slavic',
+  bulgarian: 'slavic', turkish: 'turkish', italian: 'italian', spanish: 'spanish', catalan: 'spanish',
+  basque: 'spanish', portuguese: 'latin', mexican: 'latin', brazilian: 'latin', colombian: 'latin',
+  peruvian: 'latin', chilean: 'latin', argentine: 'latin', bolivian: 'latin', venezuelan: 'latin',
+  ecuadorian: 'latin', uruguayan: 'latin', paraguayan: 'latin', filipino: 'latin',
+  greek: 'greek', hungarian: 'hungarian', swedish: 'scandinavian', norwegian: 'scandinavian',
+  danish: 'scandinavian', finnish: 'scandinavian', dutch: 'dutch', boer: 'dutch',
+  arab: 'arab', berber: 'arab', kurdish: 'arab', persian: 'persian', afghan: 'persian',
+  chinese_han: 'chinese', manchu: 'chinese', uyghur: 'chinese', tibetan: 'chinese', mongol: 'chinese',
+  japanese: 'japanese', ainu: 'japanese', korean: 'japanese', vietnamese: 'generic', thai: 'generic',
+  burmese: 'generic', malay: 'generic', indian_hindu: 'indian', indian_muslim: 'indian', sikh: 'indian',
+  swahili: 'african', yoruba: 'african', hausa: 'african', zulu: 'african', congolese: 'african',
+  ethiopian: 'african', malagasy: 'african', caribbean: 'african', african_enslaved: 'african',
+  armenian: 'generic', georgian: 'generic', lithuanian: 'generic', latvian: 'generic',
+  albanian: 'generic', jewish: 'generic', roma: 'generic', native_american: 'american',
+};
+function promotedName(state, culture) {
+  const lists = (DATA.COMMANDER_NAMES || {})[CULTURE_NAME_GROUP[culture] || 'generic']
+    || { first: ['Alexander'], last: ['Adler'] };
+  const taken = new Set([
+    ...Object.values(GENERALS).map(g => g.name),
+    ...Object.values(ADMIRALS).map(g => g.name),
+    ...Object.values(state.generals || {}).map(g => g.name),
+  ]);
+  for (let i = 0; i < 40; i++) {
+    const name = `${lists.first[Math.floor(rng(state) * lists.first.length)]} `
+      + `${lists.last[Math.floor(rng(state) * lists.last.length)].replace(/_/g, ' ')}`;
+    if (!taken.has(name)) return name;
+  }
+  return `${lists.first[0]} ${lists.last[0].replace(/_/g, ' ')} the Younger`;
+}
+// Promote a generic commander from the officer pops. opts:
+// { kind: 'general'|'admiral', assignArmyId, assignFleetId }.
+export function promoteGeneral(state, nationId, opts = {}) {
+  ensure(state); ensureCommanders(state);
+  const kind = opts.kind === 'admiral' ? 'admiral' : 'general';
+  const status = promotionStatus(state, nationId, kind);
+  if (!status.ok) return { ok: false, msg: status.reasons[0], reasons: status.reasons, status };
+  const n = nation(state, nationId);
+  const year = yearOf(state);
+  n.treasury -= status.cost;
+  // The new staff draws ~30 officers out of the pool (largest first).
+  let toDraw = 0.03;
+  for (const p of provincesOwned(state, nationId)
+    .sort((a, b) => (b.professions?.officers || 0) - (a.professions?.officers || 0))) {
+    if (toDraw <= 0) break;
+    const take = Math.min(toDraw, p.professions?.officers || 0);
+    if (take > 0) { p.professions.officers -= take; toDraw -= take; }
+  }
+  const mean = status.pool.quality * 2.6;
+  const traitCap = status.pool.quality < 0.85 ? 3 : 4; // named greats stay better
+  const roll = () => clamp(Math.round(mean + (rng(state) - 0.5) * 2.6), -1, traitCap);
+  const traits = { attack: roll(), defense: roll(), maneuver: roll(), logistics: roll() };
+  const keys = Object.keys(traits);
+  const specialty = keys[Math.floor(rng(state) * keys.length)];
+  let weakness = keys[Math.floor(rng(state) * keys.length)];
+  if (weakness === specialty) weakness = keys[(keys.indexOf(specialty) + 1) % keys.length];
+  traits[specialty] = clamp(traits[specialty] + 1, -1, traitCap);
+  traits[weakness] = clamp(traits[weakness] - 1, -1, 4);
+  const best = keys.slice().sort((a, b) => traits[b] - traits[a])[0];
+  const trait = Math.max(...Object.values(traits)) <= 1 ? 'Untested'
+    : { attack: 'Aggressive', defense: 'Entrencher', maneuver: 'Maneuverist', logistics: 'Logistician' }[best];
+  const age = 36 + Math.floor(rng(state) * 17); // 36-52
+  const born = year - age;
+  const id = newId(state, kind === 'admiral' ? 'adm' : 'gen', state.generals);
+  const commander = {
+    name: promotedName(state, status.pool.culture), nation: nationId,
+    nations: [nationId], kind, generic: true, trait,
+    attack: traits.attack, defense: traits.defense,
+    maneuver: traits.maneuver, logistics: traits.logistics,
+    from: year, born, died: Math.max(year + 9, born + 64 + Math.floor(rng(state) * 20)),
+    promotedDay: state.day || 0, culture: status.pool.culture,
+  };
+  state.generals[id] = commander;
+  const meta = (state.commanderMeta[nationId] ||= { lastPromotionDay: {} });
+  meta.lastPromotionDay = { ...(meta.lastPromotionDay || {}), [kind]: state.day || 0 };
+  let assignment = '';
+  if (kind === 'general' && opts.assignArmyId) {
+    const r = assignGeneral(state, opts.assignArmyId, id);
+    if (r.ok) assignment = ` ${r.msg}`;
+  }
+  if (kind === 'admiral' && opts.assignFleetId) {
+    const r = assignAdmiral(state, opts.assignFleetId, id);
+    if (r.ok) assignment = ` ${r.msg}`;
+  }
+  const msg = `${commander.name} promoted to ${kind} (atk ${traits.attack}, def ${traits.defense}, `
+    + `manoeuvre ${traits.maneuver}, logistics ${traits.logistics}) for £${status.cost}k.${assignment}`;
+  if (nationId === state.player) notify(state, msg, 'military');
+  return { ok: true, msg, general: commanderDetail(state, id), commander: commanderDetail(state, id), cost: status.cost };
+}
+export function promoteAdmiral(state, nationId, opts = {}) {
+  return promoteGeneral(state, nationId, { ...opts, kind: 'admiral' });
+}
+// Roster for the Military > Generals section: serving commanders
+// (assigned + waiting), locked named commanders with the year and
+// reason, and both promotion statuses.
+export function commanderRoster(state, nationId) {
+  ensure(state); ensureCommanders(state);
+  const year = yearOf(state);
+  const roster = (kind) => {
+    const namedIds = Object.entries(kind === 'admiral' ? ADMIRALS : GENERALS)
+      .filter(([, g]) => servesNation(g, nationId)).map(([id]) => id);
+    const promotedIds = Object.entries(state.generals)
+      .filter(([, g]) => (g.kind || 'general') === kind && g.nation === nationId)
+      .map(([id]) => id);
+    const all = [...namedIds, ...promotedIds].map(id => commanderDetail(state, id));
+    return {
+      serving: all.filter(g => generalEraOk(g, year))
+        .sort((a, b) => (b.traits.attack + b.traits.defense) - (a.traits.attack + a.traits.defense)),
+      locked: all.filter(g => !generalEraOk(g, year))
+        .sort((a, b) => (a.availableYear - b.availableYear) || a.name.localeCompare(b.name)),
+    };
+  };
+  const generals = roster('general'), admirals = roster('admiral');
+  return {
+    generals: generals.serving, lockedGenerals: generals.locked,
+    admirals: admirals.serving, lockedAdmirals: admirals.locked,
+    promotion: {
+      general: promotionStatus(state, nationId, 'general'),
+      admiral: promotionStatus(state, nationId, 'admiral'),
+    },
+  };
+}
+// Named commanders take up their commissions in era: toast + journal
+// for the player the first year each becomes available (Magheru 1848,
+// Carol I 1866...). Seeded silently on first tick / save load so the
+// starting pool does not spam.
+export function tickCommanderArrivals(state) {
+  ensure(state); ensureCommanders(state);
+  const year = yearOf(state);
+  if (state._commanderYear === year) return [];
+  state._commanderYear = year;
+  const player = state.player;
+  if (!player || !state.nations?.[player]) return [];
+  state._announcedCommanders ||= {};
+  const arrived = [];
+  for (const [pool, kind] of [[GENERALS, 'general'], [ADMIRALS, 'admiral']]) {
+    for (const [id, g] of Object.entries(pool)) {
+      if (!servesNation(g, player) || !generalEraOk(g, year)) continue;
+      const key = `${player}|${id}`;
+      if (state._announcedCommanders[key]) continue;
+      state._announcedCommanders[key] = year;
+      if (!state._commandersSeeded) continue; // starting pool: no toast
+      arrived.push(id);
+      const title = kind === 'admiral' ? 'Admiral' : 'General';
+      notify(state, `${title} ${g.name} has taken up his commission and is available in Military > Generals `
+        + `(atk ${g.attack}, def ${g.defense}, ${g.trait}).`, 'military');
+      (state.eventLog ||= []).push({
+        day: state.day || 0, date: state.date ? { ...state.date } : null,
+        title: `${g.name} takes up his commission`,
+        text: `${title} ${g.name} (${g.trait}, atk ${g.attack} / def ${g.defense}) is now available to command. `
+          + 'Assign him in Military > Generals, or promote your own commanders from the officer corps there.',
+        nation: player, eventId: `commander_${id}`,
+      });
+    }
+  }
+  state._commandersSeeded = true;
+  return arrived;
 }
 
 // Peacetime establishment scaled to population, provinces, era and military
@@ -732,13 +1438,21 @@ export function initArmies(state) {
     const gens = availableGenerals(state, n.id);
     made.sort((a, b) => b.brigades.length - a.brigades.length)
       .forEach((army, i) => { if (gens[i]) army.general = gens[i].id; });
-    // Fleets for naval powers (sizeable nations with ports).
+    // Fleets for naval powers. Sized by naval tradition / ports / prestige,
+    // NOT army size: the old army-scaled seeding gave Qing (huge army, coastal
+    // junks) a larger battle fleet than the Royal Navy, which is how its
+    // convoys could shrug off interception on the way to London.
     const ports = provs.filter(isPort).sort((a, b) => (b.pop || 0) - (a.pop || 0));
     if (ports.length && total >= 6) {
+      const NAVAL_TRADITION = { GBR: 2.3, FRA: 1.65, USA: 1.25, SPA: 1.2, NLD: 1.2,
+        RUS: 1.05, OTT: 0.95, POR: 0.9, DEN: 0.85, SWE: 0.8, QIN: 0.5, IND: 0.5,
+        JPN: 0.45, EGY: 0.6, BRA: 0.7, MEX: 0.5 };
+      const tradition = NAVAL_TRADITION[n.id] ?? 0.65;
+      const steamBonus = (n.techs || []).includes('naval_steam') ? 1.15 : 1;
       const nFleets = total >= 12 ? 2 : 1;
       for (let i = 0; i < Math.min(nFleets, ports.length); i++) {
         const id = newId(state, 'fleet', state.fleets);
-        const ships = clamp(Math.round(total * (i === 0 ? 1.4 : 0.8)), 4, 24);
+        const ships = clamp(Math.round(total * (i === 0 ? 1.05 : 0.6) * tradition * steamBonus), 3, 30);
         state.fleets[id] = { id, nation: n.id, province: ports[i].id, ships, strength: 100, blockading: null,
           classes: DATA.defaultFleetComposition ? DATA.defaultFleetComposition(ships, n.techs || []) : { frigate: ships },
           homePort: ports[i].id, buildQueue: [], name: `${nationName(state, n.id)} Fleet ${i + 1}` };
@@ -800,7 +1514,7 @@ export function mergeArmies(state, armyId, otherId) {
   if (a.province !== b.province) return { ok: false, msg: 'Armies must be in the same province to merge.' };
   if (a.inBattle || b.inBattle) return { ok: false, msg: 'Cannot merge during battle.' };
   a.brigades.push(...b.brigades);
-  if (!a.general && b.general && generalEraOk(GENERALS[b.general], yearOf(state))) a.general = b.general;
+  if (!a.general && b.general && generalEraOk(commanderById(state, b.general), yearOf(state))) a.general = b.general;
   a.move = null;
   removeArmy(state, b);
   return { ok: true, msg: `Merged into ${a.name} (${a.brigades.length} brigades).`, armyId: a.id };
@@ -814,40 +1528,42 @@ export function orderMove(state, armyId, destProvince) {
   const dest = state.provinces?.[destProvince];
   if (!dest) return { ok: false, msg: 'Destination not found.' };
   if (army.inBattle && armyOrg(army) > 20) return { ok: false, msg: `${army.name} is locked in battle.` };
+  if (army.move?.embarked && army.move.phase === 'sail')
+    return { ok: false, code: 'embarked', msg: `${army.name} is embarked at sea and cannot receive new orders until it lands.` };
   if (destProvince === army.province) { army.move = null; return { ok: true, msg: 'Already there.', path: [] }; }
   const path = findPath(state, army.nation, army.province, destProvince);
   if (!path) {
     const holder = dest.owner;
-    return { ok: false, msg: `No route to ${dest.name}: neutral borders block the way${holder && holder !== army.nation ? ` (${nationName(state, holder)} is neither ally nor enemy)` : ''}.` };
+    return { ok: false, code: 'no-route', msg: `No route to ${dest.name}: neutral borders block the way${holder && holder !== army.nation ? ` (${nationName(state, holder)} is neither ally nor enemy)` : ''}.` };
   }
-  let prevId = army.province;
-  for (const step of path) {
-    if (seaLegInterdicted(state, army.nation, prevId, step))
-      return { ok: false, msg: `Sea route interdicted: enemy fleet blockades ${state.provinces[step]?.name || step}. Break the blockade first.` };
-    prevId = step;
-  }
-  const seaLegs = path.filter((step, i) => isSeaEdge(i === 0 ? army.province : path[i - 1], step)).length;
-  if (seaLegs && !army.evacuating) {
-    const capacity = seaTransportCapacity(state, army.nation);
-    if (army.brigades.length > capacity) {
-      return { ok: false, msg: `Not enough sea lift: ${army.brigades.length} brigades need ${army.brigades.length} transport capacity, ${nationName(state, army.nation)} has ${capacity}. Split the army or build transports/ports.` };
-    }
-  }
-  army.move = { path, progress: 0 };
+  // Overseas rules (all nations, player included): transport fleet present
+  // at the embark shore with capacity for every brigade, landing within
+  // expedition range of a friendly port, no overwhelming enemy fleet on the
+  // landing. See validateSeaPath.
+  const sea = validateSeaPath(state, army, path);
+  if (!sea.ok) return { ok: false, code: sea.code, msg: sea.msg, path, seaChains: sea.chains };
+  army.move = { path, progress: 0, phase: 'march', phaseProgress: 0, embarked: false,
+    seaChains: sea.chains, convoyFleetIds: sea.chains[0]?.fleetIds || [] };
   army.stance = 'normal'; army.shattered = false; army.evacuating = false;
   if (army.inBattle) { // breaking off a losing battle
     const battle = state.battles[army.inBattle];
     if (battle) { battle.attackerArmies = battle.attackerArmies.filter(id => id !== armyId); battle.defenderArmies = battle.defenderArmies.filter(id => id !== armyId); }
     army.inBattle = null; army.stance = 'retreat';
   }
-  return { ok: true, msg: `${army.name} marching to ${dest.name} (${path.length} provinces).`, path };
+  const seaNote = sea.chains.length
+    ? ` Embarks at ${state.provinces[sea.chains[0].embark]?.name || sea.chains[0].embark} on ${sea.chains[0].merchant && !sea.chains[0].fleetIds.length ? 'chartered transports' : 'its transport fleet'}, lands at ${state.provinces[sea.chains[0].landing]?.name || sea.chains[0].landing}.`
+    : '';
+  return { ok: true, msg: `${army.name} marching to ${dest.name} (${path.length} provinces).${seaNote}`, path, seaChains: sea.chains };
 }
 export function moveDays(state, army, fromP, toP) {
   if (fromP && toP && isSeaEdge(fromP.id, toP.id)) {
     const dist = isNum(fromP.x) && isNum(toP.x) ? Math.hypot(fromP.x - toP.x, fromP.y - toP.y) : 300;
-    let days = 18 + dist / 22;
-    if (navalStrength(state, army.nation) > 10) days *= 0.8; // proper transports/escorts
-    return Math.max(10, days);
+    let days = dist <= SHORT_STRAIT_DIST ? 3 + dist / 10 : 16 + dist / 13;
+    // Steam transports in the convoy keep a timetable; sail waits on wind.
+    const convoy = (army.move?.convoyFleetIds || []).map(id => state.fleets?.[id]).filter(Boolean);
+    if (convoy.some(f => (f.classes?.steam_transport || 0) > 0)) days *= 0.78;
+    else if (navalStrength(state, army.nation) > 10) days *= 0.92;
+    return Math.max(3, days);
   }
   const base = { plains: 6, hills: 9, forest: 9, marsh: 12, desert: 10, mountains: 15, pass: 13, jungle: 13, tundra: 11 }[terrainKind(toP)] || 7;
   let days = base;
@@ -859,63 +1575,196 @@ export function moveDays(state, army, fromP, toP) {
   const cavShare = army.brigades.length
     ? army.brigades.filter(b => unitKind(b.type) === 'cavalry').length / army.brigades.length : 0;
   days *= 1 - cavShare * 0.25;
+  // General's maneuver trait: +/-3% march time per point (generals worker).
+  const cmd = army.general && commanderById(state, army.general);
+  if (cmd && generalEraOk(cmd, yearOf(state))) days *= 1 - commanderTraits(cmd).maneuver * 0.03;
   if (army.stance === 'retreat') days *= 0.65;
   return Math.max(2, days);
 }
+// Daily interception check for an embarking / sailing / disembarking army:
+// enemy fleets at either endpoint hunt the convoy, escort deters them. A
+// overwhelming raider can turn the convoy back to its embark shore with
+// heavy loss. Returns 'turned-back' if the move was aborted.
+function tickConvoyInterception(state, army, fromId, toId) {
+  let raid = 0, escort = 0;
+  const convoyIds = new Set(army.move?.convoyFleetIds || []);
+  for (const fleet of Object.values(state.fleets || {})) {
+    const here = fleet.province === fromId || fleet.province === toId
+      || fleet.blockading === fromId || fleet.blockading === toId;
+    if (convoyIds.has(fleet.id)) { escort += fleetPower(state, fleet); continue; }
+    if (!here) continue;
+    if (fleet.nation === army.nation || isAlly(state, army.nation, fleet.nation))
+      escort += fleetPower(state, fleet) * 0.7;
+    else if (atWar(state, army.nation, fleet.nation))
+      raid += fleetPower(state, fleet) * (fleet.blockading ? 1 : 0.85);
+  }
+  if (raid <= 0) return null;
+  const risk = clamp((raid - escort * 0.75) / 700, 0, 0.35);
+  if (risk <= 0 || rng(state) >= risk) return null;
+  const severity = clamp(raid / Math.max(30, escort + raid), 0.25, 1);
+  const lossRate = 0.012 + severity * 0.035;
+  for (const b of army.brigades) {
+    b.strength = Math.max(0, b.strength * (1 - lossRate));
+    b.org = Math.max(0, b.org - 4 - severity * 6);
+  }
+  army.move.interceptions = (army.move.interceptions || 0) + 1;
+  // Transports are sunk too: convoy readiness falls, hulls can be lost.
+  for (const id of convoyIds) {
+    const fleet = state.fleets[id];
+    if (!fleet) continue;
+    fleet.strength = clamp((fleet.strength ?? 100) - 6 - severity * 12, 5, 100);
+    if (severity > 0.65 && rng(state) < 0.4) {
+      for (const cid of ['clipper_transport', 'steam_transport', 'frigate']) {
+        if (fleet.classes?.[cid] > 0) {
+          fleet.classes[cid] -= 1;
+          if (fleet.classes[cid] <= 0) delete fleet.classes[cid];
+          fleet.ships = Math.max(0, (fleet.ships || 1) - 1);
+          break;
+        }
+      }
+    }
+  }
+  const toP = state.provinces[toId];
+  if (army.nation === state.player || toP?.owner === state.player)
+    notify(state, `Enemy fleet intercepts ${army.name}'s convoy off ${toP?.name || toId}: transports sunk, men lost.`, 'military');
+  // Overwhelming raider turns the convoy back to its embark shore.
+  if (raid > escort * 2.2 && army.move.phase === 'sail' && rng(state) < 0.55) {
+    const embark = army.move.currentChain?.embark || fromId;
+    army.province = embark;
+    army.move = null;
+    army.stance = 'normal';
+    for (const id of convoyIds) {
+      const fleet = state.fleets[id];
+      if (fleet) { fleet.province = embark; fleet.embarkedArmyId = null; }
+    }
+    if (army.nation === state.player)
+      notify(state, `${army.name}'s convoy is turned back to ${state.provinces[embark]?.name || embark} by a superior enemy fleet.`, 'military');
+    return 'turned-back';
+  }
+  return 'hit';
+}
+function releaseConvoy(state, army) {
+  for (const id of army.move?.convoyFleetIds || []) {
+    const fleet = state.fleets?.[id];
+    if (fleet && fleet.embarkedArmyId === army.id) fleet.embarkedArmyId = null;
+  }
+}
 function tickMovement(state) {
   for (const army of Object.values(state.armies)) {
-    if (!army.move?.path?.length || army.inBattle) continue;
-    const nextId = army.move.path[0];
-    const fromP = state.provinces[army.province], toP = state.provinces[nextId];
-    if (!toP) { army.move = null; continue; }
-    if (!army.evacuating && army.stance !== 'retreat' && !canEnter(state, army.nation, toP)) {
-      army.move = null; // borders closed under us (peace): stop; evacuation handles the rest
+    if (!army.move || army.inBattle) continue;
+    if (!army.move.path?.length && army.move.phase !== 'disembark') continue;
+    const move = army.move;
+    const nextId = move.path[0];
+    const fromP = state.provinces[army.province], toP = nextId ? state.provinces[nextId] : fromP;
+    if (nextId && !toP) { releaseConvoy(state, army); army.move = null; continue; }
+    if (!army.evacuating && army.stance !== 'retreat' && !move.embarked
+        && !canEnter(state, army.nation, toP) && !isSeaEdge(army.province, nextId)) {
+      releaseConvoy(state, army); army.move = null; // borders closed under us
       continue;
     }
-    if (seaLegInterdicted(state, army.nation, army.province, nextId)) {
-      // Blockade closed over the route mid-crossing: convoy holds, takes losses.
+    const seaLeg = isSeaEdge(army.province, nextId);
+    // --- disembark phase: unloading on a hostile shore under fire ---
+    if (move.phase === 'disembark') {
+      if (tickConvoyInterception(state, army, army.province, army.province) === 'turned-back') continue;
+      const defenders = Object.values(state.armies)
+        .filter(a => a.province === army.province && atWar(state, a.nation, army.nation));
+      if (defenders.length) {
+        const fire = clamp(defenders.reduce((s, a) => s + armyStrength(a), 0) / 60000, 0.001, 0.012);
+        for (const b of army.brigades) { b.strength = Math.max(0, b.strength * (1 - fire)); b.org = Math.max(0, b.org - 0.8); }
+      }
+      move.phaseProgress = (move.phaseProgress || 0) + 1 / (move.phaseDays || 5);
+      if (move.phaseProgress >= 1) {
+        const hostile = army.province === move.landingProvince
+          && state.provinces[army.province]?.controller !== army.nation
+          && !isAlly(state, army.nation, state.provinces[army.province]?.controller);
+        if (hostile) for (const b of army.brigades) b.org = Math.max(0, b.org - 12); // landing disorder
+        releaseConvoy(state, army);
+        if (move.currentChain) move.currentChain.done = true;
+        move.embarked = false; move.phase = 'march'; move.phaseProgress = 0;
+        move.convoyFleetIds = [];
+        if (!move.path.length) {
+          army.move = null;
+          if (army.stance === 'retreat') { army.stance = 'normal'; army.shattered = false; }
+          army.evacuating = false;
+        }
+      }
+      continue;
+    }
+    // --- embark phase: loading transports takes days, army is vulnerable ---
+    if (seaLeg && !move.embarked && move.phase !== 'embark') {
+      // Re-validate at the shore: the convoy may have sailed, sunk or been
+      // taken by another army since the order was given.
+      const v = validateSeaPath(state, army, move.path,
+        { evacuation: !!army.evacuating, retreat: army.stance === 'retreat' });
+      if (!v.ok) {
+        if (army.nation === state.player) notify(state, `${army.name} cannot embark: ${v.msg}`, 'military');
+        releaseConvoy(state, army); army.move = null;
+        continue;
+      }
+      move.seaChains = v.chains;
+      move.currentChain = v.chains[0];
+      move.convoyFleetIds = v.chains[0]?.fleetIds || [];
+      move.phase = 'embark';
+      move.phaseDays = clamp(3 + army.brigades.length, 4, 12);
+      move.phaseProgress = 0;
+      for (const id of move.convoyFleetIds) {
+        const fleet = state.fleets[id];
+        if (fleet) fleet.embarkedArmyId = army.id;
+      }
+    }
+    if (move.phase === 'embark') {
+      if (tickConvoyInterception(state, army, army.province, nextId) === 'turned-back') continue;
+      move.phaseProgress = (move.phaseProgress || 0) + 1 / (move.phaseDays || 5);
+      for (const b of army.brigades) b.org = Math.max(0, b.org - 0.15);
+      if (move.phaseProgress >= 1) {
+        move.embarked = true; move.phase = 'sail'; move.phaseProgress = 0; move.progress = 0;
+        army.embarkedDay = state.day;
+      }
+      continue;
+    }
+    if (seaLeg && seaLegInterdicted(state, army.nation, army.province, nextId)) {
+      // Blockade closed over the route: convoy holds in port / at sea, loses men.
       for (const b of army.brigades) b.strength = Math.max(0, b.strength * 0.998);
       continue;
     }
-    if (isSeaEdge(army.province, nextId)) {
-      // Interception: enemy raiders/blockaders at either endpoint hunt the
-      // convoy; friendly escort power at the endpoints deters them.
-      let raid = 0, escort = 0;
-      for (const fleet of Object.values(state.fleets || {})) {
-        if (fleet.province !== army.province && fleet.province !== nextId
-          && fleet.blockading !== army.province && fleet.blockading !== nextId) continue;
-        if (fleet.nation === army.nation || isAlly(state, army.nation, fleet.nation)) escort += fleetPower(state, fleet);
-        else if (atWar(state, army.nation, fleet.nation)) {
-          raid += classEntries(fleet).reduce((a, [cid, n]) =>
-            a + n * (cid === 'commerce_raider' ? 16 : SHIP_CLASSES[cid].guns * 0.55), 0)
-            * coalingStatus(state, fleet).effectiveness;
-        }
-      }
-      const risk = clamp((raid - escort * 0.55) / 2600, 0, 0.05);
-      if (risk > 0 && rng(state) < risk) {
-        for (const b of army.brigades) { b.strength = Math.max(0, b.strength * 0.991); b.org = Math.max(0, b.org - 2); }
-        army.move.interceptions = (army.move.interceptions || 0) + 1;
-        if (army.nation === state.player) notify(state, `Enemy raiders intercept ${army.name}'s convoy off ${toP.name}: transports sunk, men lost.`, 'military');
-      }
+    if (seaLeg && move.embarked) {
+      if (tickConvoyInterception(state, army, army.province, nextId) === 'turned-back') continue;
+      // Sea supply: long crossings waste men and horses even unopposed.
+      const waste = 0.00035 + provDist(state, army.province, nextId) / 900000;
+      for (const b of army.brigades) b.strength = Math.max(0, b.strength * (1 - waste));
     }
-    army.move.progress = (army.move.progress || 0) + 1 / moveDays(state, army, fromP, toP);
-    // Mountain/pass marching attrition, worse in winter.
+    move.progress = (move.progress || 0) + 1 / moveDays(state, army, fromP, toP);
     const kind = terrainKind(toP);
-    if (kind === 'mountains' || kind === 'pass') {
+    if (!seaLeg && (kind === 'mountains' || kind === 'pass')) {
       const winter = [11, 0, 1].includes((state.date?.m ?? 6) - 1);
       const rate = (kind === 'pass' ? 0.0016 : 0.0011) * (winter ? 1.8 : 1);
       for (const b of army.brigades) b.strength = Math.max(0, b.strength * (1 - rate));
     }
-    if (army.move.progress >= 1) {
+    if (move.progress >= 1) {
       const foreign = toP.owner !== army.nation && !isAlly(state, army.nation, toP.owner);
+      const wasSea = seaLeg;
       army.province = nextId;
       army.enteredDay = state.day;
       const crossing = crossingInfo(fromP?.id, nextId);
-      army.riverCrossing = crossing?.type === 'river' && foreign; // attacker penalty in the coming battle
+      army.riverCrossing = crossing?.type === 'river' && foreign;
       army.crossingLabel = army.riverCrossing ? (crossing.label || 'river') : null;
-      army.move.path.shift();
-      army.move.progress = 0;
-      if (!army.move.path.length) {
+      move.path.shift();
+      move.progress = 0;
+      // Convoy sails with the army.
+      if (wasSea) for (const id of move.convoyFleetIds || []) {
+        const fleet = state.fleets[id];
+        if (fleet) fleet.province = nextId;
+      }
+      const nextStep = move.path[0];
+      const chainContinues = wasSea && nextStep && isSeaEdge(nextId, nextStep);
+      if (wasSea && !chainContinues) {
+        // Landed: disembark over days before marching/fighting/occupying.
+        move.phase = 'disembark';
+        move.phaseDays = clamp(2 + Math.ceil(army.brigades.length / 2), 3, 9);
+        move.phaseProgress = 0;
+        move.landingProvince = nextId;
+      } else if (!move.path.length) {
+        releaseConvoy(state, army);
         army.move = null;
         if (army.stance === 'retreat') { army.stance = 'normal'; army.shattered = false; }
         army.evacuating = false;
@@ -1062,6 +1911,8 @@ export function declareWar(state, attacker, defender, goal) {
   const truce = truceBetween(state, attacker, defender);
   if (truce) return { ok: false, msg: `Truce with ${nationName(state, defender)} holds until day ${truce.untilDay}.` };
   const g = normalizeGoal(state, attacker, defender, goal);
+  const reach = warGoalReachable(state, attacker, defender, g);
+  if (!reach.ok) return { ok: false, code: reach.code, msg: reach.msg };
   const defenders = [defender];
   const notes = [];
   // Suzerain protection: attacking WAL/MOL brings in the Ottomans.
@@ -1117,6 +1968,8 @@ export function addWarGoal(state, warId, goal) {
   if (!g) return { ok: false, msg: 'No goal given.' };
   const side = war.attackers.includes(g.nation) ? war.attackers : war.defenders.includes(g.nation) ? war.defenders : null;
   if (!side) return { ok: false, msg: `${nationName(state, g.nation)} is not in this war.` };
+  const reach = warGoalReachable(state, g.nation, g.target, g);
+  if (!reach.ok) return { ok: false, code: reach.code, msg: reach.msg };
   war.goals.push(g);
   const n = nation(state, g.nation);
   if (n) n.infamy = clamp((n.infamy || 0) + infamyCost(state, g.nation, g.target, g) * 0.7, 0, 60);
@@ -1146,7 +1999,7 @@ export function updateWarScore(state, war) {
             - occupationScore(state, war.defenders, war.attackers);
   const goals = goalControlScore(state, war, war.attackers)
               - goalControlScore(state, war, war.defenders);
-  const net = clamp((war.battleScore || 0) + occ + goals + clamp(war.blockadeScore || 0, -10, 10), -100, 100);
+  const net = clamp((war.battleScore || 0) + occ + goals + clamp(war.blockadeScore || 0, -14, 14), -100, 100);
   war.score = {};
   for (const id of war.attackers) war.score[id] = Math.round(net * 10) / 10;
   for (const id of war.defenders) war.score[id] = Math.round(-net * 10) / 10;
@@ -1272,12 +2125,22 @@ function evacuateArmies(state, war) {
     const p = state.provinces[army.province];
     if (!p || canEnter(state, army.nation, p)) continue;
     // March home ignoring (now neutral) borders.
-    let best = null;
+    let best = null, bestChains = [];
     for (const q of provincesOwned(state, army.nation)) {
       const path = findPath(state, army.nation, army.province, q.id, { ignoreBorders: true });
-      if (path && (!best || path.length < best.length)) best = path;
+      if (!path) continue;
+      // Repatriation still needs hulls: a transport fleet present, or (in
+      // peacetime) chartered merchantmen at the embark port. No walking home
+      // across an ocean because the war ended.
+      const v = validateSeaPath(state, army, path, { evacuation: true });
+      if (!v.ok) continue;
+      if (!best || path.length < best.length) { best = path; bestChains = v.chains; }
     }
-    if (best?.length) { army.move = { path: best, progress: 0 }; army.evacuating = true; army.stance = 'retreat'; }
+    if (best?.length) {
+      army.move = { path: best, progress: 0, phase: 'march', embarked: false,
+        seaChains: bestChains, convoyFleetIds: bestChains[0]?.fleetIds || [] };
+      army.evacuating = true; army.stance = 'retreat';
+    }
     else if (best) army.move = null;
   }
 }
@@ -1439,6 +2302,10 @@ function retreatArmies(state, armies, battleProvince) {
         if (friendly && !hostileHere) {
           const path = findPath(state, army.nation, army.province, nb, { ignoreBorders: true });
           if (!path) continue;
+          // A rout does not walk on water: crossing the sea in retreat needs
+          // a transport fleet at the embark shore with room for the army.
+          const seaCheck = validateSeaPath(state, army, path, { retreat: true });
+          if (!seaCheck.ok) continue;
           const capDist = capProv && isNum(p.x) && isNum(capProv.x)
             ? Math.hypot(p.x - capProv.x, p.y - capProv.y) / 160 : 0;
           const hostileOnPath = path.slice(0, -1).some(id =>
@@ -1454,7 +2321,10 @@ function retreatArmies(state, armies, battleProvince) {
     }
     army.inBattle = null; army.riverCrossing = false;
     if (best?.length) {
-      army.move = { path: best, progress: 0 };
+      const chains = seaChainsOf(state, army.province, best);
+      const v = chains.length ? validateSeaPath(state, army, best, { retreat: true }) : { ok: true, chains: [] };
+      army.move = { path: best, progress: 0, phase: 'march', embarked: false,
+        seaChains: v.chains || [], convoyFleetIds: v.chains?.[0]?.fleetIds || [] };
       army.stance = 'retreat'; army.shattered = true;
       for (const b of army.brigades) b.org = Math.min(Math.max(0, b.org - 18), 8); // rout: org shattered
     } else {
@@ -1516,18 +2386,39 @@ function resolveBattleDay(state, battle) {
   const techDiff = clamp((Math.max(...attNations.map(id => militaryTechCount(state, id)), 0) -
                           Math.max(...defNations.map(id => militaryTechCount(state, id)), 0)) * 0.15, -1.5, 1.5);
   const attDice = Math.floor(rng(state) * 10), defDice = Math.floor(rng(state) * 10);
-  const attMod = attDice + generalMod(state, attArmies, 'attack') - terrainDef * 0.5 - (river ? 2 : 0) + techDiff;
+  // Naval gunfire: a battle fleet on station off a coastal province supports
+  // its side's landing/defence - the gunboat premise of colonial warfare.
+  const navalSupport = (nations) => {
+    if (!prov?.coastal && !prov?.port) return 0;
+    const power = Object.values(state.fleets || {})
+      .filter(f => nations.includes(f.nation)
+        && (f.province === prov.id || f.blockading === prov.id) && !f.sail)
+      .reduce((sum, f) => sum + fleetPower(state, f), 0);
+    return clamp(power / 160, 0, 1.6);
+  };
+  const attNaval = navalSupport(attNations), defNaval = navalSupport(defNations);
+  const attMod = attDice + generalMod(state, attArmies, 'attack') - terrainDef * 0.5 - (river ? 2 : 0) + techDiff + attNaval;
   const defCap = state.provinces[nation(state, defNations[0])?.capital];
   const attCap = state.provinces[nation(state, attNations[0])?.capital];
   const homeDefense = prov && defCap && attCap && prov.region &&
     defCap.region === prov.region && attCap.region !== prov.region ? 1 : 0;
-  const defMod = defDice + generalMod(state, defArmies, 'defense') + terrainDef + fort + homeDefense - techDiff;
+  const defMod = defDice + generalMod(state, defArmies, 'defense') + terrainDef + fort + homeDefense - techDiff + defNaval;
+  // General modifiers both sides, named (generals worker; battle section).
+  const genMods = battleGeneralMods(state, attArmies, defArmies);
+  const genLine = (label, side, kindLabel) => side.name
+    ? `${label} general ${side.name} ${side.mod >= 0 ? '+' : ''}${side.mod} (${kindLabel})`
+    : `${label} no general ${side.mod} (${kindLabel}) - promote one in Military > Generals`;
+  battle.generalMods = genMods;
   battle.modifiers = [
     `${kind} (front width ${width})`,
+    genLine('attacker', genMods.attacker, 'attack'),
+    genLine('defender', genMods.defender, 'defense'),
     ...(terrainDef ? [`defender terrain +${terrainDef}`] : []),
     ...(river ? [`river crossing -2 (${attArmies.find(a => a.riverCrossing)?.crossingLabel || 'river'})`] : []),
     ...(fort ? [`fort +${fort.toFixed(1)}`] : []),
     ...(homeDefense ? ['home defense +1'] : []),
+    ...(attNaval > 0.1 ? [`attacker naval gunfire +${attNaval.toFixed(1)}`] : []),
+    ...(defNaval > 0.1 ? [`defender naval gunfire +${defNaval.toFixed(1)}`] : []),
     `dice ${attDice} vs ${defDice}`,
   ];
   const mult = m => clamp(0.35 + m * 0.085, 0.12, 1.7);
@@ -1567,6 +2458,7 @@ function tickBattles(state) {
   const byProvince = {};
   for (const army of Object.values(state.armies)) {
     if (armyStrength(army) <= 0) continue;
+    if (army.move?.embarked) continue; // at sea / landing: no land battle yet
     if (army.shattered && army.stance === 'retreat' && army.move) continue; // routing home
     (byProvince[army.province] ||= []).push(army);
   }
@@ -1700,7 +2592,23 @@ function tickSupplyAndRecovery(state) {
       }
     }
     for (const army of armies) {
-      const friendly = p.controller === army.nation || isAlly(state, army.nation, p.controller);
+      const friendly = (p.controller === army.nation || isAlly(state, army.nation, p.controller))
+        && !army.move?.embarked;
+      // Overseas supply: an army landed far from any friendly port wastes
+      // away - rate grows with distance beyond expedition range, and there
+      // is no reinforcement pipeline (reinforcement below is friendly-only).
+      if (!friendly && !army.inBattle) {
+        const distHome = friendlyPortDistance(state, army.nation, provinceId);
+        const range = expeditionRange(state, army.nation);
+        if (distHome > range * 0.75) {
+          const rate = clamp(0.0004 + (distHome - range * 0.75) / range * 0.0022, 0.0004, 0.004);
+          for (const b of army.brigades) {
+            b.strength = Math.max(0, b.strength * (1 - rate));
+            b.org = Math.max(0, b.org - 0.12);
+          }
+          army.supplyWarning = distHome > range ? 'beyond expedition range' : 'long supply line';
+        } else army.supplyWarning = null;
+      } else army.supplyWarning = null;
       // Tropical disease: underprepared colonial expeditions melt away.
       // Natives (capital in-region) and medicine tech mitigate.
       if (isTropical(p) && !army.inBattle) {
@@ -1721,6 +2629,9 @@ function tickSupplyAndRecovery(state) {
         const cap = maxOrgOf(b.type);
         if (!army.inBattle && b.org < cap) {
           let gain = friendly ? 1.6 : 0.7;
+          // General's logistics trait: +/-8% org recovery per point.
+          const cmd = army.general && commanderById(state, army.general);
+          if (cmd && generalEraOk(cmd, yearOf(state))) gain *= 1 + commanderTraits(cmd).logistics * 0.08;
           if (state.day < (b.readyDay || 0)) gain *= 0.55;
           if (army.shattered) gain *= 0.5;
           b.org = Math.min(cap, b.org + gain);
@@ -1863,16 +2774,51 @@ export function retireObsoleteShips(state, nationId) {
   if (n && retired) n.treasury += retired * 9; // scrap + sale to merchants
   return { ok: true, retired, msg: retired ? `${retired} obsolete sail warship(s) retired.` : 'No obsolete hulls.' };
 }
+// Fleets sail, they do not teleport: travel takes days by distance and the
+// slowest hulls, and a fleet cannot project to waters beyond expedition
+// range (+ margin) of a friendly port unless it is sailing homeward or to a
+// friendly port. fleet.sail = {dest, daysLeft, totalDays, purpose}.
+export function fleetSailDays(state, fleet, destId) {
+  const dist = provDist(state, fleet.province, destId);
+  const speeds = classEntries(fleet).map(([cid]) => SHIP_CLASSES[cid].speed);
+  const speed = speeds.length ? Math.min(...speeds) + 1.5 : 5;
+  return clamp(Math.round(dist / (speed * 2.1)), 2, 95);
+}
+function fleetRangeCheck(state, fleet, destId) {
+  const dest = state.provinces[destId];
+  if (isFriendlyPortProv(state, fleet.nation, dest)) return { ok: true };
+  const destDist = friendlyPortDistance(state, fleet.nation, destId);
+  const hereDist = friendlyPortDistance(state, fleet.nation, fleet.province);
+  const limit = expeditionRange(state, fleet.nation) + 150;
+  if (destDist <= limit || destDist < hereDist) return { ok: true };
+  return { ok: false, code: 'out-of-range',
+    msg: `Beyond fleet range: waters off ${dest?.name || destId} are ${Math.round(destDist)} from the nearest friendly port (limit ${limit}). Secure a nearer base first.` };
+}
+export function fleetReservedAsConvoy(state, fleetId) {
+  return Object.values(state.armies || {}).some(a => a.move
+    && ((a.move.convoyFleetIds || []).includes(fleetId)
+      || (a.move.seaChains || []).some(c => !c.done && (c.fleetIds || []).includes(fleetId))));
+}
+function startFleetSail(state, fleet, destId, purpose) {
+  const days = fleetSailDays(state, fleet, destId);
+  fleet.sail = { dest: destId, daysLeft: days, totalDays: days, purpose };
+  fleet.blockading = null;
+  return days;
+}
 export function moveFleet(state, fleetId, provinceId) {
   ensure(state);
   const fleet = state.fleets[fleetId], p = state.provinces?.[provinceId];
   if (!fleet || !p) return { ok: false, msg: 'Fleet or province not found.' };
   if (!p.coastal && !isPort(p)) return { ok: false, msg: `${p.name} is not on the coast.` };
-  fleet.province = provinceId;
-  fleet.blockading = null;
-  if (p.owner === fleet.nation && isPort(p)) fleet.homePort = provinceId;
-  const coal = coalingStatus(state, fleet);
-  return { ok: true, msg: `Fleet sails to ${p.name}.${coal.inRange ? '' : ` Warning: beyond coaling range (${coal.distance} from ${state.provinces[coal.nearestPort]?.name || 'a friendly port'}); effectiveness ${Math.round(coal.effectiveness * 100)}%.`}`, coaling: coal };
+  if (fleet.embarkedArmyId || fleetReservedAsConvoy(state, fleetId))
+    return { ok: false, code: 'embarked', msg: 'Fleet is reserved as an army convoy and sails with it.' };
+  if (fleet.province === provinceId && !fleet.sail) return { ok: true, msg: `Fleet already at ${p.name}.`, etaDays: 0 };
+  const range = fleetRangeCheck(state, fleet, provinceId);
+  if (!range.ok) return range;
+  const days = startFleetSail(state, fleet, provinceId, 'move');
+  const probe = { ...fleet, province: provinceId };
+  const coal = coalingStatus(state, probe);
+  return { ok: true, etaDays: days, msg: `Fleet sails to ${p.name} (ETA ~${days} days).${coal.inRange ? '' : ` Warning: beyond coaling range (${coal.distance} from ${state.provinces[coal.nearestPort]?.name || 'a friendly port'}); effectiveness ${Math.round(coal.effectiveness * 100)}%.`}`, coaling: coal };
 }
 export function returnFleetToPort(state, fleetId) {
   ensure(state);
@@ -1884,8 +2830,11 @@ export function returnFleetToPort(state, fleetId) {
       || (b.pop || 0) - (a.pop || 0));
   const dest = ports[0] || state.provinces[fleet.homePort];
   if (!dest) return { ok: false, msg: 'No friendly port to return to.' };
-  fleet.province = dest.id; fleet.blockading = null; fleet.homePort = dest.id;
-  return { ok: true, msg: `Fleet returns to ${dest.name} to coal and refit.`, province: dest.id };
+  if (fleet.embarkedArmyId || fleetReservedAsConvoy(state, fleetId))
+    return { ok: false, code: 'embarked', msg: 'Fleet is reserved as an army convoy.' };
+  fleet.homePort = dest.id;
+  const days = fleet.province === dest.id ? 0 : startFleetSail(state, fleet, dest.id, 'return');
+  return { ok: true, etaDays: days, msg: `Fleet returns to ${dest.name} to coal and refit${days ? ` (ETA ~${days} days)` : ''}.`, province: dest.id };
 }
 export function orderBlockade(state, fleetId, provinceId) {
   ensure(state);
@@ -1895,13 +2844,22 @@ export function orderBlockade(state, fleetId, provinceId) {
   if (p.owner === fleet.nation) return { ok: false, msg: 'Cannot blockade your own port.' };
   if (!atWar(state, fleet.nation, p.owner))
     return { ok: false, msg: `Blockading ${p.name} requires war with ${nationName(state, p.owner)}.` };
-  fleet.blockading = provinceId;
-  fleet.province = provinceId; // abstracted sea zone off the port
-  const strength = blockadeStrengthOf(state, fleet);
-  const coal = coalingStatus(state, fleet);
+  if (fleet.embarkedArmyId || fleetReservedAsConvoy(state, fleetId))
+    return { ok: false, code: 'embarked', msg: 'Fleet is reserved as an army convoy and cannot blockade.' };
+  const range = fleetRangeCheck(state, fleet, provinceId);
+  if (!range.ok) return range;
+  // The fleet must sail to the station; blockade begins on arrival.
+  const days = fleet.province === provinceId && !fleet.sail ? 0
+    : startFleetSail(state, fleet, provinceId, 'blockade');
+  if (days === 0) fleet.blockading = provinceId;
+  const probe = { ...fleet, province: provinceId, blockading: provinceId };
+  const strength = blockadeStrengthOf(state, probe);
+  const coal = coalingStatus(state, probe);
   return {
-    ok: true, blockadeStrength: strength, coaling: coal,
-    msg: `${nationName(state, fleet.nation)} fleet blockades ${p.name} (blockade strength ${Math.round(strength * 100)}%${coal.inRange ? '' : ', beyond coaling range - effectiveness falling'}).`,
+    ok: true, blockadeStrength: strength, coaling: coal, etaDays: days,
+    msg: days
+      ? `${nationName(state, fleet.nation)} fleet sails to blockade ${p.name} (ETA ~${days} days, blockade strength ${Math.round(strength * 100)}% on station).`
+      : `${nationName(state, fleet.nation)} fleet blockades ${p.name} (blockade strength ${Math.round(strength * 100)}%${coal.inRange ? '' : ', beyond coaling range - effectiveness falling'}).`,
   };
 }
 // One day of naval combat between two fleets in the same sea zone.
@@ -1964,6 +2922,21 @@ function tickFleets(state) {
       }
     }
     if (!fleet.ships && !fleet.buildQueue.length) { delete state.fleets[fleet.id]; continue; }
+    if (fleet.sail) {
+      fleet.sail.daysLeft -= 1;
+      // Sailing beyond coaling range wears steam fleets down en route too.
+      const sailCoal = coalingStatus(state, fleet);
+      if (!sailCoal.inRange && sailCoal.steamShare > 0)
+        fleet.strength = clamp((fleet.strength ?? 100) - 0.25 * sailCoal.steamShare, 4, 100);
+      if (fleet.sail.daysLeft <= 0) {
+        const dest = state.provinces[fleet.sail.dest];
+        fleet.province = fleet.sail.dest;
+        if (fleet.sail.purpose === 'blockade' && dest && atWar(state, fleet.nation, dest.owner))
+          fleet.blockading = fleet.sail.dest;
+        if (dest && dest.owner === fleet.nation && isPort(dest)) fleet.homePort = dest.id;
+        fleet.sail = null;
+      }
+    }
     const here = state.provinces[fleet.province];
     const coal = coalingStatus(state, fleet);
     fleet.coaling = coal;
@@ -1998,7 +2971,7 @@ function tickFleets(state) {
     const war = warBetween(state, fleet.nation, p.owner);
     if (war) {
       const sign = war.attackers.includes(fleet.nation) ? 1 : -1;
-      war.blockadeScore = clamp((war.blockadeScore || 0) + sign * 0.028 * strength, -10, 10);
+      war.blockadeScore = clamp((war.blockadeScore || 0) + sign * 0.045 * strength, -14, 14); // blockade strangles trade: decisive in colonial wars
     }
   }
   // Naval combat: hostile fleets in the same sea zone fight by class.
@@ -2021,7 +2994,8 @@ function tickFleets(state) {
           fleet.blockading = null;
           fleet.strength = Math.max(fleet.strength, 30);
           const home = friendlyPorts(state, fleet.nation).filter(p => p.owner === fleet.nation)[0];
-          if (home) fleet.province = home.id;
+          if (home && home.id !== fleet.province && !fleet.embarkedArmyId)
+            startFleetSail(state, fleet, home.id, 'return');
           if (fleet.nation === state.player) notify(state, `Your fleet breaks off and runs for ${home?.name || 'home waters'}.`, 'military');
         }
       }
@@ -2058,6 +3032,7 @@ export function tickMilitary(state) {
   ensure(state);
   if (!state._armiesInitialized && !Object.keys(state.armies).length) initArmies(state);
   pruneInvalidGenerals(state); // generals who died / are out of era lose command
+  tickCommanderArrivals(state); // named generals take up their commissions in era
   if (state.day % 30 === 0) seedFormedNationArmies(state);
   tickMovement(state);
   tickBattles(state);

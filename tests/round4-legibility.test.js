@@ -159,7 +159,15 @@ test('army order language: no "front" in player-facing message', async () => {
 // are islands/archipelagos/straits or large separated national territory
 // (docs/QA_EXCLAVES.md), with the maximum allowed stray-component count
 // (components of area > 0.8 map units not touching the main component).
-const EXCLAVE_WHITELIST = {"edinburgh":6,"marseille":1,"barcelona":2,"valencia":1,"seville":5,"lisbon":8,"berlin":1,"hanover":1,"copenhagen":3,"stockholm":1,"malmo":1,"christiania":2,"bergen":7,"vienna":1,"prague":1,"budapest":5,"genoa":1,"st_petersburg":4,"minsk":1,"vilnius":1,"riga":1,"helsinki":3,"istanbul":1,"salonica":3,"varna":1,"sarajevo":3,"izmir":6,"adana":1,"nis":1,"athens":3,"patras":3,"oradea":1,"satu_mare":1,"boston":1,"merida":1,"hermosillo":3,"los_angeles":1,"seattle":1,"toronto":1,"halifax":7,"vancouver":2,"prince_george":10,"anchorage":14,"havana":2,"san_juan":1,"port_au_prince":1,"panama":2,"caracas":2,"santiago":26,"buenos_aires":8,"sao_paulo":1,"belem":6,"beijing":1,"urumqi":1,"shanghai":1,"guangzhou":1,"vladivostok":3,"tokyo":1,"osaka":4,"sapporo":3,"seoul":5,"delhi":1,"calcutta":1,"madras":1,"rangoon":2,"bangkok":2,"saigon":1,"surabaya":2,"manila":25,"singapore":1,"kuala_lumpur":1,"kabul":3,"herat":1,"mecca":6,"yekaterinburg":2,"omsk":1,"krasnoyarsk":6,"irkutsk":9,"addis_ababa":3,"gondar":1,"harar":1,"dar_es_salaam":1,"zanzibar":1,"brazzaville":1,"lagos":1,"dakar":1,"sokoto_city":1,"antananarivo":2};
+// Round 5: the counter itself was wrong -- it counted hole rings
+// (city-county enclaves, Lake Balaton) as stray components, which is
+// why budapest:5/vienna:1/prague:1/oradea:1/satu_mare:1 were pinned.
+// Winding is now normalized (outer positive, holes negative), touch is
+// vertex-to-segment, and rings union by touch OR containment (an
+// enclave piece sits inside the surrounding county's outer ring).
+// Habsburg entries are gone; zagreb:2 is the Dalmatian islands.
+// Whitelist shrank 88 -> 70 provinces. See docs/STATES_AUDIT.md.
+const EXCLAVE_WHITELIST = {"edinburgh":6,"marseille":1,"barcelona":2,"valencia":1,"seville":5,"lisbon":8,"copenhagen":4,"stockholm":1,"christiania":1,"bergen":6,"zagreb":2,"genoa":1,"st_petersburg":4,"riga":1,"helsinki":3,"istanbul":1,"salonica":3,"skopje":1,"izmir":5,"adana":1,"nis":1,"athens":3,"patras":2,"husi":1,"boston":1,"merida":1,"hermosillo":2,"los_angeles":1,"seattle":1,"toronto":1,"halifax":6,"prince_george":5,"anchorage":7,"havana":2,"san_juan":1,"port_au_prince":1,"panama":1,"caracas":2,"santiago":15,"buenos_aires":5,"belem":6,"shanghai":1,"guangzhou":1,"vladivostok":3,"tokyo":1,"osaka":2,"sapporo":3,"seoul":3,"madras":1,"rangoon":1,"bangkok":3,"saigon":1,"surabaya":2,"manila":23,"singapore":1,"kuala_lumpur":1,"isfahan":1,"herat":1,"mecca":4,"omsk":1,"krasnoyarsk":5,"irkutsk":7,"gondar":1,"harar":1,"dar_es_salaam":1,"zanzibar":1,"brazzaville":1,"lagos":1,"dakar":1,"sokoto_city":1,"antananarivo":2};
 
 function strayComponents(d) {
   const parts = [];
@@ -175,29 +183,54 @@ function strayComponents(d) {
       const [x1, y1] = pts[i]; const [x2, y2] = pts[(i + 1) % pts.length];
       a += x1 * y2 - x2 * y1;
     }
-    parts.push({ pts, area: Math.abs(a / 2) });
+    const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
+    parts.push({
+      pts, area: a / 2,
+      bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      cent: [xs.reduce((s, v) => s + v, 0) / xs.length,
+        ys.reduce((s, v) => s + v, 0) / ys.length],
+    });
   }
-  const usable = parts.filter((p) => p.area > 0.02);
+  const usable = parts.filter((p) => Math.abs(p.area) > 0.02);
   const n = usable.length;
   const parent = [...Array(n).keys()];
   const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
-  const CELL = 1.2; const grid = new Map();
-  usable.forEach((p, i) => {
-    for (const [x, y] of p.pts) {
-      const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
-      if (!grid.has(k)) grid.set(k, []);
-      grid.get(k).push([x, y, i]);
+  const inRing = (x, y, ring) => {
+    let ins = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i]; const [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
     }
-  });
-  for (const [k, list] of grid) {
-    const [gx, gy] = k.split(',').map(Number);
-    const near = [];
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      near.push(...(grid.get(`${gx + dx},${gy + dy}`) || []));
-    }
-    for (const [x, y, i] of list) for (const [x2, y2, j] of near) {
-      if (j <= i) continue;
-      if ((x - x2) ** 2 + (y - y2) ** 2 < 0.35 ** 2) {
+    return ins;
+  };
+  const segD2 = (pt, a, b) => {
+    const vx = b[0] - a[0]; const vy = b[1] - a[1];
+    const L = vx * vx + vy * vy;
+    let t = L ? ((pt[0] - a[0]) * vx + (pt[1] - a[1]) * vy) / L : 0;
+    t = Math.max(0, Math.min(1, t));
+    return (pt[0] - (a[0] + t * vx)) ** 2 + (pt[1] - (a[1] + t * vy)) ** 2;
+  };
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const A = usable[i]; const B = usable[j];
+      if (A.bbox[2] < B.bbox[0] - 0.35 || B.bbox[2] < A.bbox[0] - 0.35 ||
+          A.bbox[3] < B.bbox[1] - 0.35 || B.bbox[3] < A.bbox[1] - 0.35) {
+        // Disjoint bboxes can still be containment only if one bbox
+        // contains the other, which disjointness rules out.
+        continue;
+      }
+      let touch = inRing(A.cent[0], A.cent[1], B.pts) ||
+        inRing(B.cent[0], B.cent[1], A.pts);
+      if (!touch) {
+        outer: for (const pt of A.pts) {
+          for (let e = 0; e < B.pts.length; e++) {
+            if (segD2(pt, B.pts[e], B.pts[(e + 1) % B.pts.length]) < 0.35 ** 2) {
+              touch = true; break outer;
+            }
+          }
+        }
+      }
+      if (touch) {
         const a = find(i); const b = find(j);
         if (a !== b) parent[a] = b;
       }
@@ -206,7 +239,7 @@ function strayComponents(d) {
   const groups = new Map();
   usable.forEach((p, i) => {
     const r = find(i);
-    groups.set(r, (groups.get(r) || 0) + p.area);
+    groups.set(r, (groups.get(r) || 0) + Math.max(0, p.area));
   });
   const comps = [...groups.values()].sort((a, b) => b - a);
   return comps.slice(1).filter((a) => a > 0.8).length;

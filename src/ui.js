@@ -4,6 +4,10 @@
 // No DOM access at module top level: importing this file in Node is safe.
 
 import * as MAPGEO from './mapgeo.js';
+import { createPauseMachine, modalOpened, modalClosed, userToggled, resetPauseMachine }
+  from './pause-state.js';
+import { pickerHtml } from './picker.js';
+import { NATION_LABEL_FADES, nationLabelTier, labelOpacityAtK } from './maplabels.js';
 
 const SAVE_KEY = 'victoria-ian-save';
 const SPEED_DAYS_PER_SEC = [0, 2, 5, 10, 18, 30]; // index = speed 0..5
@@ -61,6 +65,15 @@ const CULTURE_COLORS = {
   zulu: '#6a4a2e', sokoto: '#3a6a5a', moroccan: '#a83a2e', native_american: '#9e6a3a',
   indigenous: '#8c7a5a', african: '#7a5a3a', maori: '#3a7a6a', aboriginal: '#a85a2e',
   portuguese: '#3a7a5a', norwegian: '#3a5a8c', danish: '#b04a4a', finnish: '#5a8ab0',
+  chinese_han: '#c9a227', indian_hindu: '#e07b2e', indian_muslim: '#3f8c6a',
+  irish: '#2e8c4a', albanian: '#a83a3a', armenian: '#7a4a8c', basque: '#3a7a4a',
+  belarusian: '#6a9e5a', berber: '#c98a4a', boer: '#8c6a3a', bolivian: '#4a9e6a',
+  bosnian: '#4a6a9e', caribbean: '#3a9e8c', catalan: '#c94a3a', congolese: '#5a7a3a',
+  ecuadorian: '#d8b83f', filipino: '#b05a7a', georgian: '#8c3a5a', hausa: '#7a9e4a',
+  kurdish: '#c97b3f', latvian: '#9e3a4a', lithuanian: '#3a8c5a', malagasy: '#a86a4a',
+  malay: '#4a8c7a', mongol: '#9e7a3a', paraguayan: '#5a8c9e', slovenian: '#6a7a9e',
+  swahili: '#8c9e4a', tibetan: '#b08c3a', uyghur: '#7a5a9e', yoruba: '#9e5a3a',
+  african_enslaved: '#6a5a4a', ainu: '#7a8c8c',
 };
 const TERRAIN_COLORS = {
   plains: '#cfe0a8', farmland: '#d8e2a0', hills: '#c9b078', mountains: '#9a8a7a',
@@ -98,6 +111,36 @@ export function getOf(coll, id) {
   if (Array.isArray(coll)) return coll.find((v) => v && String(v.id) === String(id));
   return coll[id];
 }
+/* ---------------- custom picker option builders (round 5) ----------------
+   Every former native select element now renders pickerHtml() (src/picker.js):
+   flag/icon + name + detail on the trigger, 2-4 stats per option row.
+   Choosing dispatches the same bubbling 'change' (data-bind + .value)
+   the select element used to, so handleBind() below is unchanged. */
+function attitudeText(id, player) {
+  if (!player || id === player) return '';
+  try { return diplo().attitudeOf(G.state, id, player) || ''; } catch { return ''; }
+}
+// Nation options from rankings() rows: era flag, rank, prestige/GDP/pop,
+// plus relations + attitude toward the player when there is one.
+function nationPickOptions(rows, player) {
+  return rows.map((r) => {
+    const rel = player && r.id !== player ? relation(player, r.id) : null;
+    const att = attitudeText(r.id, player);
+    return {
+      value: r.id, label: nationName(r.id), iconHtml: flagHtml(r.id, 30, G.state?.date?.y),
+      group: r.rank <= 8 ? 'Great Powers' : 'Other nations',
+      detail: `#${r.rank}${r.rank <= 8 ? ' · Great Power' : ''}${att ? ` · ${att}` : ''}`,
+      stats: [
+        { k: 'prestige', v: fmt(r.prestige) },
+        { k: 'GDP', v: `£${fmt(r.gdp)}k` },
+        { k: 'pop', v: `${fmt(r.pop)}k` },
+        ...(rel !== null ? [{ k: 'relations', v: fmtSigned(rel), tone: rel < 0 ? 'neg' : 'pos' }] : []),
+      ],
+      note: [nationDef(r.id).govType, nationDef(r.id).leader].filter(Boolean).join(' · '),
+      searchText: r.id,
+    };
+  });
+}
 function shade(hex, f) { // f<1 darker, >1 lighter
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
   if (!m) return hex || '#b8a888';
@@ -120,7 +163,10 @@ const G = {
   selectedProvince: null, selectedArmy: null, selectedBattle: null,
   mapMode: 'political', activeTab: 'province', moveMode: false,
   view: { x: 0, y: 0, k: 1 }, gdpHistory: [], knownWarIds: new Set(),
-  modalOpen: false, gameOverShown: false, tickAcc: 0, lastMapRender: 0,
+  modalOpen: false, modalKind: null, pauseMachine: createPauseMachine(), pmPreview: null,
+  buildingsTab: 'urban', expandedBuilding: null, buildingDetail: null, detailTab: 'info',
+  pmPreviewNation: null, ownershipOpen: null, savedPanelScroll: null, restorePanelScroll: null,
+  gameOverShown: false, tickAcc: 0, lastMapRender: 0,
   lastPanelRender: 0, panelDirty: true, diplomacyTarget: null, warGoalType: 'annex_state',
   warGoalState: '', tradeForm: { good: '', partner: '', importing: true },
   provEls: new Map(), // provinceId -> {poly, overlay, label}
@@ -133,6 +179,7 @@ const G = {
   flavorTipIdx: null, flavorQuoteIdx: null, flavorWordIdx: null, flavorTimer: null,
   eventDefCache: null, eventDefCacheSrc: null, headlineToasted: new Set(),
   sheetState: 'peek', topMenuOpen: false, uiComfortable: false,
+  mapAnim: true, mapAnimReduced: false, mapLifeSig: '', seasonSig: '',
   decisionFilter: 'all', decisionSearch: '', diploPickerOpen: false, diploSearch: '',
   statHistory: {}, lastStatSnapDay: -999,
   pointers: new Map(), pinch: null, longPressTimer: null, lastTap: null,
@@ -890,11 +937,11 @@ function inspectBar() {
   if (!isObserver()) return '';
   const focus = focusNation();
   const rows = rankings().filter((r) => r.provinces > 0);
-  const options = (rows.length ? rows : rankings()).map((r) =>
-    `<option value="${esc(r.id)}" ${r.id === focus ? 'selected' : ''}>#${r.rank} ${esc(nationName(r.id))}</option>`).join('');
+  const options = nationPickOptions(rows.length ? rows : rankings(), null);
   return `<div class="inspect-bar">
     <label for="inspect-nation">👁 Inspecting</label>
-    <select id="inspect-nation" data-bind="inspect-nation" aria-label="Nation to inspect">${options}</select>
+    ${pickerHtml({ key: 'inspect-nation', id: 'inspect-nation', bind: 'inspect-nation',
+      label: 'Nation to inspect', value: focus, options })}
     <button type="button" class="btn btn-small btn-gold" data-action="take-control" data-nation="${esc(focus || '')}">
       Take control of ${esc(nationName(focus))}</button>
     <span class="muted">All nations are AI-run. Click any province or army to inspect its owner.</span>
@@ -1156,17 +1203,37 @@ function callApi(fn, args, successMsg) {
   if (successMsg) toast(successMsg);
   return { ok: true, value: r };
 }
-function openModal(html) {
+/* Interruptive modals (round 5 pause state machine, src/pause-state.js):
+   event, decision-confirm and help modals auto-pause and restore the prior
+   running/paused state (+speed) on close, unless the user manually toggled
+   pause/speed while the modal was open - that choice stands. Queued events
+   restore only after the queue empties. Game-over is terminal: it pauses
+   and never auto-resumes (opts.restore=false). War/diplomatic-play/peace
+   have no modals - they toast/banner; a new player war auto-pauses once
+   with no restore (see tickDays). */
+function openModal(html, opts = {}) {
   const overlay = $('#modalOverlay');
   overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
   overlay.hidden = false;
   G.modalOpen = true;
+  G.modalKind = opts.kind || 'info';
+  const forced = modalOpened(G.pauseMachine, { paused: G.paused, speed: G.speed });
+  if (opts.restore === false) G.pauseMachine.userOverrode = true;
+  if (forced !== null) G.paused = forced;
+  if (G.state) renderTop(); // top bar shows the held clock truthfully
 }
 function closeModal() {
   const overlay = $('#modalOverlay');
   overlay.hidden = true; overlay.innerHTML = '';
   G.modalOpen = false;
+  G.modalKind = null;
+  const restore = modalClosed(G.pauseMachine);
+  if (restore) { G.paused = restore.paused; G.speed = restore.speed; }
+  if (G.state) renderTop();
 }
+// User explicitly changed pause/speed: during a modal this overrides the
+// pending restore (their choice stands after the decision).
+function noteUserClockChange() { userToggled(G.pauseMachine); }
 function refreshAll() {
   invalidateProvCache();
   renderTop(); renderMapDynamic(); renderWarBanner(); renderHistoryWatch(true); renderOutliner(true);
@@ -1252,23 +1319,23 @@ function initFlavorRotation() {
   if (!flavorArr('LOADING_TIPS').length && !flavorArr('QUOTES').length &&
       !flavorArr('ROMANIAN_WORDS').length) return;
   G.flavorTimer = setInterval(() => {
-    const select = $('#nationSelect');
-    if (!select || select.hidden || document.hidden) return;
+    const menu = $('#mainMenu');
+    if (!menu || menu.hidden || document.hidden) return;
     advanceFlavor();
   }, 8000);
 }
 function nationCard(id, featured = false) {
-  const d = nationDef(id); const s = fallbackStats(id);
+  const d = nationDef(id); const s = selStats(id);
   // Extra archival paragraph on featured + Great Power cards only.
   const cardFlavor = (featured || GREAT_POWERS.includes(id))
     ? flavorStr('NATION_FLAVOR_EXTRA', id) : '';
   const objectives = (Array.isArray(d.objectives) ? d.objectives : []).slice(0, featured ? 4 : 3)
     .map((o) => `<li>${esc(typeof o === 'string' ? o : (o.label || o.id || ''))}</li>`).join('');
   const leader = d.leader ? `${esc(d.leader)}${d.govType ? ' · ' + esc(d.govType) : ''}` : esc(d.govType || '');
-  return `<button type="button" class="nation-card${featured ? ' featured' : ''}" data-action="start-nation" data-nation="${esc(id)}"
+  return `<button type="button" class="nation-card${featured ? ' featured' : ''}${SEL.selected === id ? ' sel-card-selected' : ''}" data-action="sel-pick" data-nation="${esc(id)}"
     data-search="${esc(`${d.name || id} ${id} ${d.leader || ''} ${d.govType || ''}`.toLowerCase())}">
     <div class="card-band" style="background:${esc(d.color || '#b8a888')}"></div>
-    <div class="card-flag">${flagHtml(id, 34)}</div>
+    <div class="card-flag" style="padding:.5rem 1rem 0">${flagHtml(id, 46, 1836)}</div>
     <div class="card-body">
       <h3>${esc(d.name || id)}${difficultyTag(id, s)}</h3>
       ${leader ? `<div class="card-sub">${leader}</div>` : ''}
@@ -1322,11 +1389,890 @@ function renderNationSelect() {
   if (search && search.value !== G.nationSearch) search.value = G.nationSearch;
 }
 
+
+/* ---------------- round 5 start flow: main menu + map country selection ----
+   Ian: "click play on main menu then I can pick which country by clicking on
+   the map and the side panel tell me about country I clicked" (Vic 3 style).
+   The selection map is a SEPARATE lightweight SVG built read-only from
+   MAPGEO province paths + 1836 owners/colours; the in-game map renderer
+   (buildMap/renderMapDynamic, map-life's section) is not touched or reused
+   because it is bound to #map, G.state and the game camera.
+   Panel stats come from ONE preview state created exactly like a real start
+   (sim.createGame(null) + military.initArmies, mirroring startGame) and read
+   through sim.nationStats, so the numbers match 1 Jan 1836 in game. */
+export const RECOMMENDED_STARTS = [
+  { id: 'WAL', label: 'Flagship · guided', note: 'Unite Romania' },
+  { id: 'FRA', label: 'Easy Great Power', note: 'Rich and restless' },
+  { id: 'GBR', label: 'Easy Great Power', note: 'Workshop of the world' },
+  { id: 'JPN', label: 'Interesting', note: 'Modernize or be opened' },
+  { id: 'BRA', label: 'Interesting', note: 'Coffee, slavery, empire' },
+  { id: 'ETH', label: 'Interesting minor', note: 'Old empire, hard century' },
+];
+const FORMAL_NAMES = {
+  WAL: 'Principality of Wallachia', MOL: 'Principality of Moldavia',
+  FRA: 'Kingdom of France', GBR: 'United Kingdom of Great Britain and Ireland',
+  PRU: 'Kingdom of Prussia', AUS: 'Austrian Empire', RUS: 'Russian Empire',
+  OTT: 'Ottoman Empire', SPA: 'Kingdom of Spain', POR: 'Kingdom of Portugal',
+  NLD: 'Kingdom of the Netherlands', BEL: 'Kingdom of Belgium',
+  SWE: 'Kingdom of Sweden', DEN: 'Kingdom of Denmark', SWI: 'Swiss Confederation',
+  SAR: 'Kingdom of Sardinia', SIC: 'Kingdom of the Two Sicilies', PAP: 'Papal States',
+  TUS: 'Grand Duchy of Tuscany', BAV: 'Kingdom of Bavaria', SAX: 'Kingdom of Saxony',
+  HAN: 'Kingdom of Hanover', WUR: 'Kingdom of Württemberg', GRE: 'Kingdom of Greece',
+  SRB: 'Principality of Serbia', MNE: 'Prince-Bishopric of Montenegro',
+  EGY: 'Egypt', USA: 'United States of America', MEX: 'Mexican Republic',
+  TEX: 'Republic of Texas', BRA: 'Empire of Brazil', ARG: 'Argentine Confederation',
+  CHL: 'Republic of Chile', PER: 'Republic of Peru', BOL: 'Republic of Bolivia',
+  PRY: 'Republic of Paraguay', URY: 'Oriental Republic of Uruguay',
+  COL: 'Republic of New Granada', VEN: 'Republic of Venezuela',
+  ECU: 'Republic of Ecuador', CAM: 'Federal Republic of Central America',
+  CAN: 'British North America', HAI: 'Republic of Haiti',
+  QIN: 'Great Qing Empire', JPN: 'Tokugawa Shogunate (Japan)',
+  IND: 'British India (East India Company)', PRI: 'Indian Princely States',
+  SIA: 'Kingdom of Siam', IRN: 'Qajar Persia', AFG: 'Emirate of Afghanistan',
+  KOR: 'Joseon Korea', VIE: 'Empire of Dai Nam (Vietnam)', BUR: 'Konbaung Burma',
+  ETH: 'Ethiopian Empire', ZUL: 'Zulu Kingdom', TRV: 'Boer Republics',
+  MOR: 'Sultanate of Morocco', SOK: 'Sokoto Caliphate', LBR: 'Liberia',
+  MAD: 'Kingdom of Madagascar',
+};
+export function formalNationName(id, fallback = '') {
+  return FORMAL_NAMES[id] || fallback || id || '—';
+}
+export function powerTier(rank, popK = 0) {
+  if (isNum(rank) && rank <= 8) return 'Great Power';
+  if (isNum(rank) && rank <= 20) return 'Major Power';
+  if (popK >= 4000) return 'Regional Power';
+  if (popK >= 800) return 'Minor Power';
+  return 'Small State';
+}
+// Difficulty pips 1 (easiest) .. 5 (hardest), with the reason shown in panel.
+export function startDifficulty(id, s = {}) {
+  const rank = isNum(s.rank) ? s.rank : 99;
+  const pop = s.pop || 0;
+  if (id === 'WAL' || id === 'MOL') return { pips: 3, label: 'Guided flagship',
+    why: 'Small and under Ottoman suzerainty, but the campaign is guided: union, independence, kingdom.' };
+  if (rank <= 8) return { pips: id === 'QIN' || id === 'OTT' ? 3 : 1,
+    label: id === 'QIN' || id === 'OTT' ? 'Great Power, hard century' : 'Easy Great Power',
+    why: id === 'QIN' ? 'Vast population and economy, low literacy and gunboats coming.'
+      : id === 'OTT' ? 'A Great Power holding together subjects who want out.'
+      : 'Top-eight power: money, industry and armies from day one.' };
+  if (rank <= 20) return { pips: 2, label: 'Major Power',
+    why: 'Strong enough to matter, with room to climb into the top eight.' };
+  if (s.suzerain) return { pips: pop >= 4000 ? 3 : 4, label: 'Subject state',
+    why: 'You start under an overlord: grow inside the relationship, then slip it.' };
+  if (pop >= 4000) return { pips: 3, label: 'Regional Power',
+    why: 'A real population and economy, but the Great Powers set the weather.' };
+  if (pop >= 800) return { pips: 4, label: 'Hard minor',
+    why: 'Small treasury, small army: diplomacy and timing are your weapons.' };
+  return { pips: 5, label: 'Very hard',
+    why: 'A small state in a century of empires. Survival is an achievement.' };
+}
+export function formatPopulationK(popK) {
+  if (!isNum(popK)) return '—';
+  if (popK >= 100000) return `${fmt(popK / 1000, 0)}M`;
+  if (popK >= 1000) return `${fmt(popK / 1000, 2)}M`;
+  return `${fmt(popK)}k`;
+}
+const NATION_ALIASES = {
+  romania: ['WAL', 'MOL'], romanian: ['WAL', 'MOL'], britain: ['GBR'], england: ['GBR'],
+  uk: ['GBR'], china: ['QIN'], turkey: ['OTT'], turkish: ['OTT'], america: ['USA'],
+  germany: ['PRU', 'BAV', 'SAX', 'HAN', 'WUR'], prussia: ['PRU'], italy: ['SAR', 'SIC', 'PAP', 'TUS'],
+  persia: ['IRN'], iran: ['IRN'], thailand: ['SIA'], vietnam: ['VIE'], korea: ['KOR'],
+  holland: ['NLD'], netherlands: ['NLD'], austria: ['AUS'], russia: ['RUS'],
+  india: ['IND', 'PRI'], canada: ['CAN'], colombia: ['COL'], uruguay: ['URY'],
+  ethiopia: ['ETH'], abyssinia: ['ETH'], morocco: ['MOR'], burma: ['BUR'],
+  myanmar: ['BUR'], japan: ['JPN'], egypt: ['EGY'], greece: ['GRE'], serbia: ['SRB'],
+  montenegro: ['MNE'], switzerland: ['SWI'], swiss: ['SWI'], spain: ['SPA'],
+  portugal: ['POR'], sweden: ['SWE'], denmark: ['DEN'], belgium: ['BEL'],
+  france: ['FRA'], brazil: ['BRA'], mexico: ['MEX'], texas: ['TEX'],
+  argentina: ['ARG'], chile: ['CHL'], peru: ['PER'], bolivia: ['BOL'],
+  paraguay: ['PRY'], venezuela: ['VEN'], ecuador: ['ECU'], haiti: ['HAI'],
+  afghanistan: ['AFG'], madagascar: ['MAD'], liberia: ['LBR'], zulu: ['ZUL'],
+  sokoto: ['SOK'], wallachia: ['WAL'], moldavia: ['MOL'], moldova: ['MOL'],
+};
+// Ranked nation search over [{id,name,leader,govType}]; aliases first.
+export function searchNations(query, nations, limit = 8) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const byId = new Map((nations || []).map((n) => [n.id, n]));
+  const out = []; const seen = new Set();
+  const push = (id) => { if (byId.has(id) && !seen.has(id)) { seen.add(id); out.push(id); } };
+  for (const [alias, ids] of Object.entries(NATION_ALIASES)) {
+    if (alias.startsWith(q) || q.startsWith(alias)) ids.forEach(push);
+  }
+  const scored = [];
+  for (const n of nations || []) {
+    const name = String(n.name || '').toLowerCase();
+    const hay = `${name} ${String(n.id).toLowerCase()} ${String(n.leader || '').toLowerCase()} ${String(n.govType || '').toLowerCase()}`;
+    let score = -1;
+    if (name.startsWith(q)) score = 0;
+    else if (name.includes(q)) score = 1;
+    else if (hay.includes(q)) score = 2;
+    if (score >= 0) scored.push([score, name, n.id]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]));
+  for (const [, , id] of scored) push(id);
+  return out.slice(0, limit);
+}
+export function pickRandomNation(ids, current, rng = Math.random) {
+  const pool = (ids || []).filter((id) => id && id !== current);
+  if (!pool.length) return current || null;
+  return pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+}
+const SEL_RELIEF_URL = new URL('./relief.webp', import.meta.url).href;
+const SEL = {
+  selected: null, hover: null, list: false, built: false, wired: false,
+  backdropBuilt: false, preview: null, ranks: new Map(), statsCache: new Map(),
+  view: { cx: 900, cy: 450, k: 1 }, anim: null, pointers: new Map(),
+  pinch: null, dragMoved: 0, downAt: 0, downPos: null, labelRecords: [],
+  pathsByOwner: new Map(), markers: [], searchResults: [],
+};
+function selPreview() {
+  if (SEL.preview) return SEL.preview;
+  if (typeof sim().createGame !== 'function') return null;
+  try {
+    SEL.preview = sim().createGame(null);
+    if (typeof mil().initArmies === 'function' &&
+        !Object.keys(SEL.preview.armies || {}).length) mil().initArmies(SEL.preview);
+  } catch { SEL.preview = null; }
+  if (SEL.preview && typeof sim().rankings === 'function') {
+    try {
+      for (const r of sim().rankings(SEL.preview)) {
+        if (r.id && r.id !== 'UNC') SEL.ranks.set(r.id, r.rank);
+      }
+    } catch { /* ranks fall back to tier by population */ }
+  }
+  return SEL.preview;
+}
+const selNationState = (id) => (SEL.preview ? getOf(SEL.preview.nations, id) : undefined) || {};
+function selStats(id) {
+  if (SEL.statsCache.has(id)) return SEL.statsCache.get(id);
+  const preview = selPreview();
+  let s = { ...fallbackStats(id) };
+  if (preview && typeof sim().nationStats === 'function') {
+    try { s = { ...s, ...sim().nationStats(preview, id), id }; } catch { /* defs fallback */ }
+  }
+  if (preview) {
+    const armies = entriesOf(preview.armies).map(([, a]) => a).filter((a) => a.nation === id);
+    const fleets = entriesOf(preview.fleets).map(([, f]) => f).filter((f) => f.nation === id);
+    s.brigades = armies.reduce((sum, a) => sum + (a.brigades?.length || 0), 0);
+    s.ships = fleets.reduce((sum, f) => sum + (isNum(f.ships) ? f.ships : 0), 0);
+    s.suzerain = selNationState(id).suzerain || null;
+  }
+  s.rank = SEL.ranks.get(id) || s.rank || null;
+  SEL.statsCache.set(id, s);
+  return s;
+}
+function selSubjects(id) {
+  if (!selPreview()) return [];
+  return entriesOf(SEL.preview.nations)
+    .filter(([, n]) => n && n.suzerain === id && n.alive !== false)
+    .map(([nid]) => nid).filter((nid) => selStats(nid).provinces > 0);
+}
+function selCultureReligion(id) {
+  const preview = selPreview();
+  const cultures = new Map(); const religions = new Map(); let total = 0;
+  const provs = preview ? entriesOf(preview.provinces).map(([, p]) => p)
+    .filter((p) => p && p.owner === id)
+    : provinceDefs().filter((p) => (p.owner1836 || p.owner) === id);
+  for (const p of provs) {
+    const pop = isNum(p.pop) ? p.pop : 0; total += pop;
+    for (const [c, share] of Object.entries(cultureShares(p))) {
+      if (isNum(share)) cultures.set(c, (cultures.get(c) || 0) + share * pop);
+    }
+    if (p.religion) religions.set(p.religion, (religions.get(p.religion) || 0) + pop);
+  }
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .map(([k, v]) => [titleCase(k), total ? Math.round(v / total * 100) : 0])
+    .filter(([, v]) => v > 0);
+  return { cultures: top(cultures), religions: top(religions) };
+}
+function selLawName(group, lawId) {
+  const g = getOf(data().LAW_GROUPS, group);
+  const law = (g?.laws || []).find((l) => l.id === lawId);
+  return law?.name || titleCase(lawId || '');
+}
+const selPips = (pips) => `<span class="sel-pips" title="Difficulty ${pips} of 5" aria-label="Difficulty ${pips} of 5">${'●'.repeat(pips)}${'○'.repeat(5 - pips)}</span>`;
+
+/* ---- main menu ---- */
+function buildMenuBackdrop() {
+  const el = $('#menuBackdrop');
+  if (!el || SEL.backdropBuilt) return;
+  SEL.backdropBuilt = true;
+  let grat = '';
+  for (let lon = -165; lon <= 180; lon += 15) grat += `M${lonToX(lon)} 0L${lonToX(lon)} ${MAP_H}`;
+  for (let lat = -60; lat <= 60; lat += 15) grat += `M0 ${latToY(lat)}L${MAP_W} ${latToY(lat)}`;
+  el.innerHTML = `<svg class="menu-backdrop-svg" viewBox="0 0 ${MAP_W} ${MAP_H}"
+    preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="menuOcean" x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0" stop-color="#aec9d4"></stop>
+        <stop offset="0.5" stop-color="#93b8c7"></stop>
+        <stop offset="1" stop-color="#729db2"></stop>
+      </linearGradient>
+      <clipPath id="menuLandClip"><path d="${MAPGEO.LAND_PATH}"></path></clipPath>
+    </defs>
+    <rect x="-200" y="-100" width="2200" height="1100" fill="url(#menuOcean)"></rect>
+    <path class="menu-graticule" d="${grat}"></path>
+    <path class="menu-land" d="${MAPGEO.LAND_PATH}"></path>
+    <image href="${SEL_RELIEF_URL}" x="0" y="0" width="${MAP_W}" height="${MAP_H}"
+      preserveAspectRatio="none" clip-path="url(#menuLandClip)" opacity="0.82"></image>
+    <path class="menu-coast" d="${MAPGEO.LAND_PATH}"></path>
+    <path class="menu-rivers" d="${MAPGEO.RIVERS_TIER1}"></path>
+  </svg>`;
+  el.classList.toggle('menu-anim-off', !G.mapAnim);
+}
+function menuContinueInfo() {
+  let json = null;
+  try { json = localStorage.getItem(SAVE_KEY); } catch { /* storage unavailable */ }
+  if (!json) return null;
+  let label = 'Load your saved game';
+  try {
+    const s = JSON.parse(json);
+    const who = s.player ? (nationDef(s.player).name || s.player) : 'Observer';
+    const d = s.date || {};
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    if (d.y) label = `${who} · ${d.d || 1} ${months[clamp((d.m || 1) - 1, 0, 11)]} ${d.y}`;
+  } catch { /* keep generic label */ }
+  return label;
+}
+function showMainMenu() {
+  const menu = $('#mainMenu'); const select = $('#nationSelect'); const game = $('#gameScreen');
+  if (game) game.hidden = true;
+  if (select) select.hidden = true;
+  if (menu) menu.hidden = false;
+  buildMenuBackdrop();
+  const info = menuContinueInfo();
+  const cont = $('#menuContinue');
+  if (cont) cont.hidden = !info;
+  const sub = $('#menuContinueSub');
+  if (sub && info) sub.textContent = info;
+  renderSelectFlavor();
+  window.scrollTo(0, 0);
+}
+function showSettings() {
+  const pacing = (() => {
+    try { return localStorage.getItem('victoria-ian-event-pacing') || 'normal'; }
+    catch { return 'normal'; }
+  })();
+  const seg = (key, options, current) => `<div class="menu-seg" role="group">${options.map(([v, label]) =>
+    `<button type="button" class="menu-seg-btn${v === current ? ' active' : ''}"
+      aria-pressed="${v === current}" data-action="menu-setting" data-key="${key}" data-value="${v}">${label}</button>`).join('')}</div>`;
+  openModal(`
+    <h2>Settings</h2>
+    <div class="menu-setting"><h3>Event frequency</h3>
+      <p>Major historical events always interrupt; on calm/normal, flavour goes to the journal.</p>
+      ${seg('event-pacing', [['calm', 'Calm'], ['normal', 'Normal'], ['lively', 'Lively']], pacing)}</div>
+    <div class="menu-setting"><h3>Map animation</h3>
+      <p>River flow, battle pulses and other map motion.</p>
+      ${seg('map-anim', [['on', 'On'], ['off', 'Off']], G.mapAnim ? 'on' : 'off')}</div>
+    <div class="menu-setting"><h3>Text size</h3>
+      <p>Comfortable enlarges panel text for phone reading.</p>
+      ${seg('ui-scale', [['compact', 'Compact'], ['comfortable', 'Comfortable']],
+        G.uiComfortable ? 'comfortable' : 'compact')}</div>
+    <div class="btn-row"><button type="button" class="btn btn-gold" data-action="close-modal">Done</button></div>`);
+}
+function applyMenuSetting(key, value) {
+  try {
+    if (key === 'event-pacing') localStorage.setItem('victoria-ian-event-pacing', value);
+    if (key === 'map-anim') {
+      G.mapAnim = value === 'on';
+      localStorage.setItem('victoria-ian-map-anim', value);
+      $('#menuBackdrop')?.classList.toggle('menu-anim-off', !G.mapAnim);
+      if (typeof applyMapAnim === 'function') applyMapAnim();
+    }
+    if (key === 'ui-scale') {
+      G.uiComfortable = value === 'comfortable';
+      document.body.classList.toggle('ui-comfortable', G.uiComfortable);
+      localStorage.setItem('victoria-ian-ui-scale', value);
+    }
+  } catch { /* private mode: setting applies for the session only */ }
+  showSettings();
+}
+
+/* ---- selection map (separate lightweight SVG; see header note) ---- */
+function selOwnerOf(p) { return p.owner1836 || p.owner || 'UNC'; }
+// Metropole cluster: provinces near the capital. Colonial empires (GBR/FRA/
+// SPA/POR/NLD) would otherwise get labels in the ocean and cameras framing
+// half the planet; contiguous empires keep their full extent for fitting.
+function selCluster(id) {
+  const provs = provinceDefs().filter((p) => selOwnerOf(p) === id);
+  const cap = provinceDef(nationDef(id).capital);
+  const areaOf = (p) => MAPGEO.PROVINCE_AREA[p.id] || 40;
+  const totalArea = provs.reduce((s, p) => s + areaOf(p), 0);
+  if (!isNum(cap.x)) return { provs, cluster: provs, totalArea, clusterArea: totalArea };
+  const cluster = provs.filter((p) => Math.hypot(p.x - cap.x, p.y - cap.y) <= 75);
+  const clusterArea = cluster.reduce((s, p) => s + areaOf(p), 0);
+  return { provs, cluster: cluster.length ? cluster : provs, totalArea, clusterArea };
+}
+function selPlayableSet() {
+  if (!SEL.playableSet || !SEL.playableSet.size) {
+    SEL.playableSet = new Set(playableNationIds());
+  }
+  return SEL.playableSet;
+}
+function buildSelMap() {
+  const svg = $('#selMap');
+  if (!svg || SEL.built) return;
+  SEL.built = true;
+  const provs = provinceDefs();
+  const ownerByProv = new Map(provs.map((p) => [String(p.id), selOwnerOf(p)]));
+  let provHtml = '';
+  for (const p of provs) {
+    const d = MAPGEO.PROVINCE_POLYGONS[p.id] || '';
+    if (!d) continue;
+    const owner = selOwnerOf(p);
+    const unc = owner === 'UNC';
+    const fill = unc ? '#d8cdb0' : (nationDef(owner).color || '#b8a888');
+    provHtml += `<path class="sel-prov${unc ? ' sel-unc' : ''}" data-owner="${esc(owner)}"
+      data-province="${esc(p.id)}" d="${d}" fill="${esc(fill)}"
+      fill-opacity="${unc ? 0.3 : 0.46}"><title>${esc(p.name)}${unc ? ' — uncolonized' : ` — ${esc(nationDef(owner).name || owner)}`}</title></path>`;
+  }
+  const thin = MAPGEO.BORDER_SEGMENTS.map((s) => s[2]).join('');
+  const nationBorders = MAPGEO.BORDER_SEGMENTS
+    .filter(([a, b]) => b && ownerByProv.get(String(a)) !== ownerByProv.get(String(b)))
+    .map((s) => s[2]).join('');
+  let grat = '';
+  for (let lon = -165; lon <= 180; lon += 15) grat += `M${lonToX(lon)} 0L${lonToX(lon)} ${MAP_H}`;
+  for (let lat = -60; lat <= 60; lat += 15) grat += `M0 ${latToY(lat)}L${MAP_W} ${latToY(lat)}`;
+  // Nation labels: area-weighted centroid, size from territory area.
+  const agg = new Map();
+  for (const owner of new Set(provs.map(selOwnerOf))) {
+    if (owner === 'UNC') continue;
+    const { cluster, totalArea } = selCluster(owner);
+    let x = 0; let y = 0; let w = 0;
+    for (const p of cluster) {
+      const area = MAPGEO.PROVINCE_AREA[p.id] || 40;
+      const c = MAPGEO.PROVINCE_CENTROID[p.id] || [p.x, p.y];
+      x += c[0] * area; y += c[1] * area; w += area;
+    }
+    if (w) agg.set(owner, { area: totalArea, x, y, w });
+  }
+  const SHORT = { AUS: 'AUSTRIA', RUS: 'RUSSIAN EMPIRE', PRU: 'PRUSSIA',
+    FRA: 'FRANCE', SPA: 'SPAIN', GBR: 'UNITED KINGDOM', QIN: 'QING CHINA',
+    OTT: 'OTTOMAN EMPIRE', CAN: 'BRITISH N. AMERICA', PRI: 'PRINCELY STATES',
+    IND: 'BRITISH INDIA', SAR: 'SARDINIA', SIC: 'TWO SICILIES', PAP: 'PAPAL STATES',
+    CAM: 'CENTRAL AMERICA', USA: 'UNITED STATES', BRA: 'BRAZIL' };
+  SEL.labelRecords = [...agg.entries()].map(([id, a]) => {
+    const text = SHORT[id] || String(nationDef(id).name || id).toUpperCase();
+    const size = clamp(9.5 + Math.sqrt(a.area) * 0.30, 10, 27) * clamp(15 / text.length, 0.55, 1);
+    return { id, x: a.x / a.w, y: a.y / a.w, area: a.area, text, size, el: null };
+  }).sort((a, b) => b.area - a.area);
+  const labelHtml = SEL.labelRecords.map((r) =>
+    `<text class="sel-nation-label" data-sel-label="${esc(r.id)}" x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}"
+      style="font-size:calc(${r.size.toFixed(1)}px * var(--sel-invk,1) * var(--sel-label-scale,1))">${esc(r.text)}</text>`).join('');
+  const markerHtml = RECOMMENDED_STARTS.map(({ id }) => {
+    const cap = provinceDef(nationDef(id).capital);
+    const c = MAPGEO.PROVINCE_CENTROID[nationDef(id).capital] || [cap.x, cap.y];
+    if (!isNum(c[0])) return '';
+    return `<g class="sel-marker" data-nation="${esc(id)}" transform="translate(${c[0]} ${c[1]})">
+      <circle class="sel-marker-ring" r="11"></circle><text class="sel-marker-star" y="4">★</text>
+      <title>Recommended start: ${esc(nationDef(id).name || id)}</title></g>`;
+  }).join('');
+  svg.innerHTML = `<defs>
+      <linearGradient id="selOcean" x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0" stop-color="#aec9d4"></stop>
+        <stop offset="0.5" stop-color="#93b8c7"></stop>
+        <stop offset="1" stop-color="#729db2"></stop>
+      </linearGradient>
+      <clipPath id="selLandClip"><path d="${MAPGEO.LAND_PATH}"></path></clipPath>
+    </defs><g id="selWorld">
+      <rect class="sel-ocean" x="-600" y="-400" width="3000" height="1700" fill="url(#selOcean)"></rect>
+      <path class="sel-graticule" d="${grat}"></path>
+      <path class="sel-land" d="${MAPGEO.LAND_PATH}"></path>
+      <image class="sel-relief" href="${SEL_RELIEF_URL}" x="0" y="0" width="${MAP_W}" height="${MAP_H}"
+        preserveAspectRatio="none" clip-path="url(#selLandClip)"></image>
+      <g clip-path="url(#selLandClip)">${provHtml}</g>
+      <path class="sel-prov-borders" d="${thin}"></path>
+      <path class="sel-nation-borders" d="${nationBorders}"></path>
+      <path class="sel-lakes" d="${MAPGEO.LAKES_PATH}"></path>
+      <path class="sel-rivers" d="${MAPGEO.RIVERS_TIER1}"></path>
+      <path class="sel-coast" d="${MAPGEO.LAND_PATH}"></path>
+      <g id="selLabels">${labelHtml}</g>
+      <g id="selMarkers">${markerHtml}</g>
+    </g>`;
+  SEL.pathsByOwner = new Map();
+  for (const el of $$('.sel-prov', svg)) {
+    const owner = el.dataset.owner;
+    if (!SEL.pathsByOwner.has(owner)) SEL.pathsByOwner.set(owner, []);
+    SEL.pathsByOwner.get(owner).push(el);
+  }
+  for (const r of SEL.labelRecords) r.el = svg.querySelector(`[data-sel-label="${r.id}"]`);
+  SEL.markers = $$('.sel-marker', svg).map((el) => ({
+    el, id: el.dataset.nation,
+    x: parseFloat(el.getAttribute('transform').match(/translate\(([-\d.]+)/)[1]),
+    y: parseFloat(el.getAttribute('transform').match(/translate\([-\d.]+ ([-\d.]+)\)/)[1]),
+  }));
+  wireSelMap(svg);
+}
+function selMapSize() {
+  const svg = $('#selMap');
+  const r = svg?.getBoundingClientRect();
+  return { w: r?.width || 900, h: r?.height || 560 };
+}
+function selScale() {
+  const { w, h } = selMapSize();
+  return Math.min(w / MAP_W, h / MAP_H) * SEL.view.k;
+}
+function applySelView() {
+  const svg = $('#selMap'); const world = $('#selWorld');
+  if (!svg || !world) return;
+  const { w, h } = selMapSize();
+  const scale = selScale();
+  const { cx, cy } = SEL.view;
+  world.setAttribute('transform',
+    `translate(${(w / 2).toFixed(1)} ${(h / 2).toFixed(1)}) scale(${scale.toFixed(4)}) translate(${(-cx).toFixed(1)} ${(-cy).toFixed(1)})`);
+  svg.style.setProperty('--sel-invk', String(1 / scale));
+  svg.style.setProperty('--sel-label-scale', String(clamp(w / 900, 0.45, 1)));
+  svg.dataset.view = `${cx.toFixed(0)},${cy.toFixed(0)},${SEL.view.k.toFixed(2)}`;
+  for (const m of SEL.markers) {
+    m.el.setAttribute('transform', `translate(${m.x} ${m.y}) scale(${(1 / scale).toFixed(4)})`);
+  }
+  layoutSelLabels(w, h, scale);
+}
+function layoutSelLabels(w, h, scale) {
+  const { cx, cy, k } = SEL.view;
+  const minArea = 3400 / Math.pow(Math.max(k, 0.85), 1.7);
+  const placed = [];
+  const ordered = SEL.labelOrder || (SEL.labelOrder = [...SEL.labelRecords].sort((a, b) => {
+    const pri = (r) => (FEATURED.includes(r.id) || GREAT_POWERS.includes(r.id) ? 0 : 1);
+    return pri(a) - pri(b) || b.area - a.area;
+  }));
+  for (const r of ordered) {
+    if (!r.el) continue;
+    const sx = w / 2 + (r.x - cx) * scale; const sy = h / 2 + (r.y - cy) * scale;
+    let show = (r.area >= minArea || r.id === SEL.selected || r.id === SEL.hover) &&
+      sx > -80 && sx < w + 80 && sy > -30 && sy < h + 30;
+    if (show) {
+      const ls = clamp(w / 900, 0.45, 1);
+      const bw = r.size * ls * 0.78 * r.text.length; const bh = r.size * ls * 1.25;
+      const box = [sx - bw / 2, sy - bh / 2, sx + bw / 2, sy + bh / 2];
+      if (r.id !== SEL.selected &&
+          placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) {
+        show = false;
+      } else placed.push(box);
+    }
+    const display = show ? '' : 'none';
+    if (r.el.style.display !== display) r.el.style.display = display;
+    r.el.classList.toggle('sel-label-selected', r.id === SEL.selected);
+  }
+}
+function selAnimateTo(target, ms = 650) {
+  if (SEL.anim) cancelAnimationFrame(SEL.anim);
+  const from = { ...SEL.view };
+  const to = { cx: target.cx, cy: target.cy, k: clamp(target.k, 0.85, 28) };
+  if (!G.mapAnim || ms <= 0) { SEL.view = to; applySelView(); return; }
+  const t0 = performance.now();
+  const step = (now) => {
+    const t = clamp((now - t0) / ms, 0, 1);
+    const e = 1 - Math.pow(1 - t, 3);
+    SEL.view = {
+      cx: from.cx + (to.cx - from.cx) * e,
+      cy: from.cy + (to.cy - from.cy) * e,
+      k: Math.exp(Math.log(from.k) + (Math.log(to.k) - Math.log(from.k)) * e),
+    };
+    applySelView();
+    SEL.anim = t < 1 ? requestAnimationFrame(step) : null;
+  };
+  SEL.anim = requestAnimationFrame(step);
+}
+function selFitBox(box, animate = true) {
+  const { w, h } = selMapSize();
+  const base = Math.min(w / MAP_W, h / MAP_H);
+  const x0 = lonToX(box.lon[0]); const x1 = lonToX(box.lon[1]);
+  const y0 = latToY(box.lat[1]); const y1 = latToY(box.lat[0]);
+  const k = clamp(Math.min(w / Math.max(1, x1 - x0), h / Math.max(1, y1 - y0)) / base, 0.85, 28);
+  const target = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k };
+  if (animate) selAnimateTo(target); else { SEL.view = target; applySelView(); }
+}
+function selFitNation(id, animate = true) {
+  const { provs: all, cluster, totalArea, clusterArea } = selCluster(id);
+  const provs = clusterArea >= totalArea * 0.55 ? cluster : all;
+  if (!provs.length) return;
+  let x0 = 1e9; let x1 = -1e9; let y0 = 1e9; let y1 = -1e9;
+  for (const p of provs) {
+    const c = MAPGEO.PROVINCE_CENTROID[p.id] || [p.x, p.y];
+    const r = Math.sqrt((MAPGEO.PROVINCE_AREA[p.id] || 40) / Math.PI) * 0.95;
+    x0 = Math.min(x0, c[0] - r); x1 = Math.max(x1, c[0] + r);
+    y0 = Math.min(y0, c[1] - r); y1 = Math.max(y1, c[1] + r);
+  }
+  const { w, h } = selMapSize();
+  const base = Math.min(w / MAP_W, h / MAP_H);
+  const pad = 1.35;
+  const k = clamp(Math.min(w / Math.max(24, (x1 - x0) * pad),
+    h / Math.max(24, (y1 - y0) * pad)) / base, 0.9, 13);
+  const target = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k };
+  if (animate) selAnimateTo(target); else { SEL.view = target; applySelView(); }
+}
+function selHighlight() {
+  for (const [owner, paths] of SEL.pathsByOwner) {
+    const related = SEL.selected &&
+      (selNationState(owner).suzerain === SEL.selected ||
+       selNationState(SEL.selected).suzerain === owner);
+    const cls = owner === SEL.selected ? 'sel-selected'
+      : related ? 'sel-related' : owner === SEL.hover ? 'sel-hovered' : '';
+    for (const el of paths) {
+      el.classList.toggle('sel-selected', cls === 'sel-selected');
+      el.classList.toggle('sel-related', cls === 'sel-related');
+      el.classList.toggle('sel-hovered', cls === 'sel-hovered');
+    }
+  }
+  applySelView();
+}
+function wireSelMap(svg) {
+  if (SEL.wired) return;
+  SEL.wired = true;
+  const toLocal = (e) => {
+    const r = svg.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (SEL.anim) cancelAnimationFrame(SEL.anim);
+    const [px, py] = toLocal(e);
+    const { w, h } = selMapSize();
+    const scale0 = selScale();
+    const mx = SEL.view.cx + (px - w / 2) / scale0;
+    const my = SEL.view.cy + (py - h / 2) / scale0;
+    SEL.view.k = clamp(SEL.view.k * Math.exp(-e.deltaY * 0.0016), 0.85, 28);
+    const scale1 = selScale();
+    SEL.view.cx = mx - (px - w / 2) / scale1;
+    SEL.view.cy = my - (py - h / 2) / scale1;
+    applySelView();
+  }, { passive: false });
+  svg.addEventListener('pointerdown', (e) => {
+    svg.setPointerCapture?.(e.pointerId);
+    if (SEL.anim) cancelAnimationFrame(SEL.anim);
+    SEL.pointers.set(e.pointerId, toLocal(e));
+    SEL.dragMoved = 0; SEL.downAt = performance.now(); SEL.downPos = toLocal(e);
+    if (SEL.pointers.size === 2) {
+      const [a, b] = [...SEL.pointers.values()];
+      SEL.pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k: SEL.view.k,
+        cx: SEL.view.cx, cy: SEL.view.cy, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+    }
+    svg.classList.add('sel-dragging');
+  });
+  svg.addEventListener('pointermove', (e) => {
+    const [px, py] = toLocal(e);
+    if (!SEL.pointers.has(e.pointerId)) { // hover (mouse, no button)
+      if (e.pointerType === 'mouse') {
+        const owner = e.target?.dataset?.owner || e.target?.closest?.('.sel-marker')?.dataset?.nation;
+        const playable = owner && owner !== 'UNC' && selPlayableSet().has(owner);
+        const next = playable ? owner : null;
+        if (next !== SEL.hover) { SEL.hover = next; selHighlight(); }
+        const chip = $('#selHover');
+        if (chip) {
+          if (next) {
+            const s = selStats(next);
+            const diff = startDifficulty(next, s);
+            chip.innerHTML = `${flagHtml(next, 20, 1836)} <b>${esc(nationDef(next).name || next)}</b>
+              <span>${esc(powerTier(s.rank, s.pop))} · ${esc(diff.label)} ${selPips(diff.pips)}</span>`;
+            chip.hidden = false;
+            chip.style.left = `${px + 14}px`; chip.style.top = `${py + 14}px`;
+          } else chip.hidden = true;
+        }
+      }
+      return;
+    }
+    const prev = SEL.pointers.get(e.pointerId);
+    SEL.pointers.set(e.pointerId, [px, py]);
+    SEL.dragMoved += Math.abs(px - prev[0]) + Math.abs(py - prev[1]);
+    const { w, h } = selMapSize();
+    if (SEL.pointers.size === 2 && SEL.pinch) {
+      const [a, b] = [...SEL.pointers.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const scale0 = Math.min(w / MAP_W, h / MAP_H) * SEL.pinch.k;
+      const mx = SEL.pinch.cx + (SEL.pinch.mid[0] - w / 2) / scale0;
+      const my = SEL.pinch.cy + (SEL.pinch.mid[1] - h / 2) / scale0;
+      SEL.view.k = clamp(SEL.pinch.k * (d / Math.max(1, SEL.pinch.d)), 0.85, 28);
+      const scale1 = selScale();
+      SEL.view.cx = mx - (mid[0] - w / 2) / scale1;
+      SEL.view.cy = my - (mid[1] - h / 2) / scale1;
+    } else if (SEL.pointers.size === 1) {
+      const scale = selScale();
+      SEL.view.cx -= (px - prev[0]) / scale;
+      SEL.view.cy -= (py - prev[1]) / scale;
+      SEL.view.cx = clamp(SEL.view.cx, -100, MAP_W + 100);
+      SEL.view.cy = clamp(SEL.view.cy, -60, MAP_H + 60);
+    }
+    applySelView();
+  });
+  const endPointer = (e) => {
+    const wasTap = SEL.pointers.size === 1 && SEL.dragMoved < 7 &&
+      performance.now() - SEL.downAt < 600;
+    SEL.pointers.delete(e.pointerId);
+    if (SEL.pointers.size < 2) SEL.pinch = null;
+    if (!SEL.pointers.size) svg.classList.remove('sel-dragging');
+    if (wasTap && e.type === 'pointerup') {
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const owner = hit?.dataset?.owner ||
+        hit?.closest?.('.sel-marker')?.dataset?.nation;
+      if (owner && owner !== 'UNC' && selPlayableSet().has(owner)) {
+        selectNation(owner, { ease: true });
+      }
+    }
+  };
+  svg.addEventListener('pointerup', endPointer);
+  svg.addEventListener('pointercancel', endPointer);
+  svg.addEventListener('pointerleave', () => {
+    if (SEL.hover) { SEL.hover = null; selHighlight(); }
+    const chip = $('#selHover'); if (chip) chip.hidden = true;
+  });
+  svg.addEventListener('dblclick', (e) => {
+    const [px, py] = toLocal(e);
+    const { w, h } = selMapSize();
+    const scale0 = selScale();
+    const mx = SEL.view.cx + (px - w / 2) / scale0;
+    const my = SEL.view.cy + (py - h / 2) / scale0;
+    selAnimateTo({ cx: mx, cy: my, k: SEL.view.k * 1.9 }, 380);
+  });
+}
+
+/* ---- selection panel + flow ---- */
+function renderSelRecommended() {
+  const el = $('#selRecommended');
+  if (!el) return;
+  el.innerHTML = `<span class="sel-rec-title">Recommended starts</span>` +
+    RECOMMENDED_STARTS.filter(({ id }) => nationDef(id).name).map(({ id, label, note }) => {
+      const s = selStats(id); const diff = startDifficulty(id, s);
+      return `<button type="button" class="sel-rec${SEL.selected === id ? ' active' : ''}"
+        data-action="sel-pick" data-nation="${esc(id)}" title="${esc(note)}">
+        ${flagHtml(id, 24, 1836)}<span class="sel-rec-name">${esc(nationDef(id).name)}</span>
+        <span class="sel-rec-label">${esc(label)}</span>${selPips(diff.pips)}</button>`;
+    }).join('');
+}
+function renderSelPanel() {
+  const panel = $('#selPanel');
+  if (!panel) return;
+  const id = SEL.selected;
+  if (!id) {
+    panel.innerHTML = `<div class="sel-panel-inner"><h3>Choose your nation</h3>
+      <p>Click any country on the 1836 map, search by name, or start with a
+      recommended campaign. The panel will tell you what you are taking on
+      before you commit.</p>
+      ${RECOMMENDED_STARTS.map(({ id: rid, label, note }) =>
+        `<button type="button" class="sel-rec-row" data-action="sel-pick" data-nation="${esc(rid)}">
+          ${flagHtml(rid, 30, 1836)}<span><b>${esc(nationDef(rid).name || rid)}</b>
+          <small>${esc(label)} — ${esc(note)}</small></span></button>`).join('')}
+      </div>`;
+    return;
+  }
+  const d = nationDef(id); const s = selStats(id); const n = selNationState(id);
+  const diff = startDifficulty(id, s);
+  const capital = provinceDef(n.capital || d.capital);
+  const { cultures, religions } = selCultureReligion(id);
+  const subjects = selSubjects(id);
+  const laws = n.laws || d.startingLaws || {};
+  const lawLine = ['governance', 'economy', 'trade', 'voting', 'slavery']
+    .filter((g) => laws[g]).map((g) => selLawName(g, laws[g])).join(' · ');
+  const objectives = (Array.isArray(d.objectives) ? d.objectives : []).slice(0, 4)
+    .map((o) => `<li>${esc(typeof o === 'string' ? o : (o.label || o.id || ''))}</li>`).join('');
+  const flavorExtra = flavorStr('NATION_FLAVOR_EXTRA', id);
+  const stat = (label, value) => `<div class="sel-stat"><span>${label}</span><b>${value}</b></div>`;
+  panel.innerHTML = `<div class="sel-panel-inner" data-nation="${esc(id)}">
+    <button type="button" class="sel-sheet-handle" data-action="sel-sheet-toggle"
+      aria-label="Expand or collapse nation panel"><span></span></button>
+    <div class="sel-panel-head" style="border-top:6px solid ${esc(d.color || '#b8a888')}">
+      <div class="sel-panel-flag">${flagHtml(id, 64, 1836)}</div>
+      <div>
+        <h3>${esc(d.name || id)}</h3>
+        <div class="sel-formal">${esc(formalNationName(id, d.name))}</div>
+        <div class="sel-tier">${esc(powerTier(s.rank, s.pop))}${s.rank ? ` · rank #${s.rank}` : ''}
+          · prestige ${fmt(s.prestige)}</div>
+      </div>
+    </div>
+    <div class="sel-diff">${selPips(diff.pips)} <b>${esc(diff.label)}</b><span>${esc(diff.why)}</span></div>
+    <div class="sel-stats">
+      ${stat('Capital', esc(capital.name || titleCase(n.capital || d.capital || '—')))}
+      ${stat('Population', formatPopulationK(s.pop))}
+      ${stat('GDP', `£${fmt(s.gdp)}k`)}
+      ${stat('Literacy', `${fmt(s.literacy, 0)}%`)}
+      ${stat('Std. of living', fmt(s.sol, 0))}
+      ${stat('Treasury', `£${fmt(s.treasury)}k`)}
+      ${stat('Army', `${fmt(s.brigades)} brigades`)}
+      ${stat('Navy', s.ships ? `${fmt(s.ships)} ships` : '—')}
+      ${stat('Provinces', fmt(s.provinces))}
+      ${stat('Leader', esc(d.leader || '—'))}
+    </div>
+    <div class="sel-block"><h4>Government &amp; laws</h4>
+      <p>${esc(d.govType || '')}${lawLine ? `<br><span class="sel-muted">${esc(lawLine)}</span>` : ''}</p></div>
+    ${s.suzerain || subjects.length ? `<div class="sel-block"><h4>${s.suzerain ? 'Overlord' : 'Subjects'}</h4>
+      ${s.suzerain ? `<p>Subject of <button type="button" class="sel-link" data-action="sel-pick"
+        data-nation="${esc(s.suzerain)}">${esc(nationDef(s.suzerain).name || s.suzerain)}</button></p>` : ''}
+      ${subjects.length ? `<p>${subjects.map((sub) =>
+        `<button type="button" class="sel-link" data-action="sel-pick" data-nation="${esc(sub)}">${esc(nationDef(sub).name || sub)}</button>`).join(' · ')}</p>` : ''}
+      </div>` : ''}
+    <div class="sel-block"><h4>Peoples</h4>
+      <p>${cultures.map(([c, v]) => `${esc(c)} ${v}%`).join(' · ') || '—'}
+      ${religions.length ? `<br><span class="sel-muted">${religions.map(([r, v]) => `${esc(r)} ${v}%`).join(' · ')}</span>` : ''}</p></div>
+    ${d.briefing ? `<div class="sel-block"><h4>Situation, 1836</h4><p>${esc(d.briefing)}</p>
+      ${flavorExtra ? `<p class="sel-flavor">${esc(flavorExtra)}</p>` : ''}</div>` : ''}
+    ${objectives ? `<div class="sel-block"><h4>First goals</h4><ul class="sel-goals">${objectives}</ul></div>` : ''}
+    <div class="sel-panel-actions">
+      <button type="button" class="btn btn-gold sel-play" data-action="sel-play" data-nation="${esc(id)}">
+        Play as ${esc(d.name || id)}</button>
+      <button type="button" class="btn" data-action="start-observer">Observer instead</button>
+    </div>
+    <p class="sel-muted sel-start-note">Starts paused, 1 January 1836. Advisor and journal included.</p>
+  </div>`;
+  panel.scrollTop = 0;
+  const startBtn = $('#selStartBtn');
+  if (startBtn) {
+    startBtn.textContent = `Start as ${d.name || id}`;
+    startBtn.dataset.nation = id;
+  }
+}
+function selectNation(id, { ease = true } = {}) {
+  if (!id || !selPlayableSet().has(id)) return;
+  selPreview();
+  SEL.selected = id;
+  selHighlight();
+  renderSelPanel();
+  renderSelRecommended();
+  for (const card of $$('#selList .nation-card')) {
+    card.classList.toggle('sel-card-selected', card.dataset.nation === id);
+  }
+  if (ease && !SEL.list) selFitNation(id, true);
+}
+function showSelection() {
+  const menu = $('#mainMenu'); const select = $('#nationSelect'); const game = $('#gameScreen');
+  if (menu) menu.hidden = true;
+  if (game) game.hidden = true;
+  if (select) select.hidden = false;
+  selPreview();
+  buildSelMap();
+  renderSelRecommended();
+  if (!SEL.selected) {
+    SEL.selected = 'WAL';
+    selHighlight();
+    renderSelPanel();
+    renderSelRecommended();
+    requestAnimationFrame(() => selFitBox(
+      REGION_BOXES[window.innerWidth <= 860 ? 'romania' : 'europe'], false));
+  } else {
+    selHighlight();
+    renderSelPanel();
+    requestAnimationFrame(() => applySelView());
+  }
+  window.scrollTo(0, 0);
+}
+function selSearchInput(value) {
+  // Blur fires 'change' after typing: re-rendering the dropdown then would
+  // detach the result row between mousedown and mouseup, eating the click.
+  if (value === G.nationSearch && SEL.searchResults.length &&
+      !$('#selSearchResults')?.hidden) return;
+  G.nationSearch = value;
+  const box = $('#selSearchResults');
+  const q = String(value || '').trim();
+  if (!q) {
+    SEL.searchResults = [];
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+  } else {
+    const nations = [...selPlayableSet()].map((id) => ({ id, ...nationDef(id) }));
+    SEL.searchResults = searchNations(q, nations);
+    if (box) {
+      box.innerHTML = SEL.searchResults.length
+        ? SEL.searchResults.map((id) => {
+            const s = selStats(id); const diff = startDifficulty(id, s);
+            return `<button type="button" class="sel-search-row" data-action="sel-search-pick" data-nation="${esc(id)}">
+              ${flagHtml(id, 24, 1836)}<span><b>${esc(nationDef(id).name || id)}</b>
+              <small>${esc(powerTier(s.rank, s.pop))} · ${esc(diff.label)}</small></span>${selPips(diff.pips)}</button>`;
+          }).join('')
+        : '<p class="sel-search-empty">No nation matches that search.</p>';
+      box.hidden = false;
+    }
+  }
+  if (SEL.list) renderNationSelect();
+}
+function selPickFromSearch(id) {
+  const box = $('#selSearchResults');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+  if (SEL.list) { // search picks land on the map, panel open
+    SEL.list = false;
+    $('#selList').hidden = true;
+    $('#selMapWrap').hidden = false;
+    const toggle = $('#selListToggle');
+    if (toggle) { toggle.textContent = 'List view'; toggle.setAttribute('aria-pressed', 'false'); }
+  }
+  selectNation(id, { ease: true });
+}
+function handleSelAction(action, el) {
+  switch (action) {
+    case 'menu-play': showSelection(); return true;
+    case 'menu-settings': showSettings(); return true;
+    case 'menu-setting': applyMenuSetting(el.dataset.key, el.dataset.value); return true;
+    case 'sel-back': showMainMenu(); return true;
+    case 'sel-pick': selectNation(el.dataset.nation, { ease: true }); return true;
+    case 'sel-search-pick': selPickFromSearch(el.dataset.nation); return true;
+    case 'sel-play': startGame(el.dataset.nation || SEL.selected); return true;
+    case 'sel-random': {
+      const id = pickRandomNation([...selPlayableSet()], SEL.selected);
+      if (id) selectNation(id, { ease: true });
+      return true;
+    }
+    case 'sel-region': {
+      if (SEL.list) handleSelAction('sel-toggle-list', el);
+      const box = REGION_BOXES[el.dataset.region];
+      if (box) selFitBox(box, true);
+      return true;
+    }
+    case 'sel-zoom': {
+      const dir = parseInt(el.dataset.dir, 10) || 1;
+      selAnimateTo({ ...SEL.view, k: SEL.view.k * (dir > 0 ? 1.45 : 1 / 1.45) }, 320);
+      return true;
+    }
+    case 'sel-toggle-list': {
+      SEL.list = !SEL.list;
+      $('#selList').hidden = !SEL.list;
+      $('#selMapWrap').hidden = SEL.list;
+      const toggle = $('#selListToggle');
+      if (toggle) {
+        toggle.textContent = SEL.list ? 'Map view' : 'List view';
+        toggle.setAttribute('aria-pressed', String(SEL.list));
+      }
+      if (SEL.list) renderNationSelect();
+      else requestAnimationFrame(() => applySelView());
+      return true;
+    }
+    case 'sel-sheet-toggle':
+      $('#selPanel')?.classList.toggle('sel-sheet-expanded');
+      requestAnimationFrame(() => applySelView());
+      return true;
+    default: return false;
+  }
+}
+function initStartFlow() {
+  showMainMenu();
+  const search = $('#nationSearch');
+  search?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && SEL.searchResults.length) {
+      e.preventDefault();
+      selPickFromSearch(SEL.searchResults[0]);
+      search.blur();
+    } else if (e.key === 'Escape') {
+      search.value = ''; selSearchInput('');
+    }
+  });
+  document.addEventListener('click', (e) => {
+    const box = $('#selSearchResults');
+    if (box && !box.hidden && !e.target.closest?.('.sel-search')) box.hidden = true;
+  });
+  let selResizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(selResizeTimer);
+    selResizeTimer = setTimeout(() => {
+      if (!$('#nationSelect')?.hidden && !SEL.list) applySelView();
+    }, 120);
+  });
+}
+
 /* ---------------- game start / save / load ---------------- */
 function enterGame() {
+  $('#mainMenu').hidden = true;
   $('#nationSelect').hidden = true;
   $('#gameScreen').hidden = false;
   G.paused = true; G.gameOverShown = false; G.gdpHistory = []; G.gdpNation = null;
+  resetPauseMachine(G.pauseMachine); G.modalKind = null;
   G.knownWarIds = new Set(warsList().map((w) => w.id));
   G.lastLogCount = Array.isArray(G.state.eventLog) ? G.state.eventLog.length : 0;
   // Observer saves restore the inspected nation; fresh observer games open
@@ -1361,6 +2307,10 @@ function startGame(nationId) {
   }
   if (!G.state) { toast('Could not create the game.', true); return false; }
   G.state.player = observer ? null : (G.state.player || nationId);
+  try {
+    const pacing = localStorage.getItem('victoria-ian-event-pacing');
+    if (['calm', 'normal', 'lively'].includes(pacing)) G.state.eventPacing = pacing;
+  } catch { /* storage unavailable: sim default pacing */ }
   delete G.state.uiInspected;
   if (typeof mil().initArmies === 'function' && armiesList().length === 0) {
     try { mil().initArmies(G.state); } catch { /* armies may be created by createGame */ }
@@ -1407,11 +2357,7 @@ function restartToSelect() {
   G.state = null; G.paused = true; G.selectedArmy = null; G.selectedProvince = null;
   G.inspectedNation = null; renderHistoryWatch(true); renderOutliner(true);
   closeModal();
-  $('#gameScreen').hidden = true;
-  $('#nationSelect').hidden = false;
-  renderNationSelect();
-  renderSelectFlavor();
-  window.scrollTo(0, 0);
+  showMainMenu(); // back to menu; SEL.selected survives for the next Play
 }
 
 
@@ -1445,56 +2391,376 @@ function icon(name, size = 14) {
   const d = ICON_PATHS[name]; if (!d) return '';
   return `<svg class="ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 }
-// Simplified historical flags (flat, desaturated, thin border). Stripes are
-// [orientation, colours]; canton/cross/disc approximations noted in docs.
-const FLAGS = {
-  WAL: ['h', ['#5b7fa6', '#d9b84a', '#a6493f']], MOL: ['h', ['#a6493f', '#5b7fa6', '#d9b84a']],
-  ROM: ['v', ['#3f5f8a', '#d9b84a', '#a6493f']], FRA: ['v', ['#3f5f8a', '#e8e2d2', '#a6493f']],
-  ITA: ['v', ['#4a7a52', '#e8e2d2', '#a6493f']], GER: ['h', ['#33302c', '#e8e2d2', '#a6493f']],
-  PRU: ['h', ['#33302c', '#e8e2d2']], AUS: ['h', ['#33302c', '#d9b84a']],
-  RUS: ['h', ['#e8e2d2', '#3f5f8a', '#a6493f']], OTT: ['disc', ['#8a3a32', '#e8e2d2']],
-  GBR: ['cross', ['#3f5f8a', '#e8e2d2', '#a6493f']], USA: ['canton', ['#a6493f', '#e8e2d2', '#3f5f8a']],
-  SPA: ['h', ['#a6493f', '#d9b84a', '#a6493f']], SAR: ['cross', ['#3f5f8a', '#e8e2d2']],
-  SIC: ['h', ['#e8e2d2', '#d9b84a']], PAP: ['v', ['#d9b84a', '#e8e2d2']],
-  NLD: ['h', ['#a6493f', '#e8e2d2', '#3f5f8a']], BEL: ['v', ['#33302c', '#d9b84a', '#a6493f']],
-  SWE: ['cross', ['#3f5f8a', '#d9b84a']], DNK: ['cross', ['#a6493f', '#e8e2d2']],
-  POR: ['v', ['#3f5f8a', '#e8e2d2']], GRE: ['canton', ['#3f5f8a', '#e8e2d2']],
-  SRB: ['h', ['#a6493f', '#3f5f8a', '#e8e2d2']], MNE: ['disc', ['#a6493f', '#d9b84a']],
-  JPN: ['disc', ['#e8e2d2', '#a6493f']], MEX: ['v', ['#4a7a52', '#e8e2d2', '#a6493f']],
-  BRA: ['disc', ['#4a7a52', '#d9b84a']], ARG: ['h', ['#7fa3c0', '#e8e2d2', '#7fa3c0']],
-  CHL: ['canton', ['#e8e2d2', '#a6493f', '#3f5f8a']], PER: ['v', ['#a6493f', '#e8e2d2', '#a6493f']],
-  EGY: ['disc', ['#a6493f', '#e8e2d2']], PER2: ['h', ['#4a7a52', '#e8e2d2', '#a6493f']],
-  QNG: ['disc', ['#d9b84a', '#3f5f8a']], KOR: ['disc', ['#e8e2d2', '#a6493f']],
-  ETH: ['h', ['#4a7a52', '#d9b84a', '#a6493f']], SUI: ['cross', ['#a6493f', '#e8e2d2']],
-  HAN: ['h', ['#a6493f', '#d9b84a']], BAV: ['h', ['#7fa3c0', '#e8e2d2']],
-  SAX: ['h', ['#e8e2d2', '#4a7a52']], WUR: ['h', ['#33302c', '#a6493f']],
-  BAD: ['h', ['#d9b84a', '#a6493f']], HES: ['h', ['#a6493f', '#e8e2d2']],
+// Historical flags, 1836-1900 (docs/FLAGS.md has the audit + sources).
+// Original inline SVG drawn in a fixed 60x40 box, muted period-atlas palette,
+// thin border, legible at 22px. Every nation id in src/data.js except UNC
+// (Uncolonized Lands, not a state) has an entry; tests/flags.test.js
+// enumerates data.js and asserts 100% coverage so a future nation cannot
+// ship flagless. Era variants key off the year argument to flagHtml, which
+// defaults to the current game year (1836 on the nation-select screen).
+// Charges (eagles, aurochs, lion, dragon...) are simplified silhouettes;
+// inscriptions/monograms are omitted rather than faked as pseudo-text.
+const FC = {
+  ink: '#33302c', paper: '#e8e2d2', white: '#efe9da', red: '#a6493f',
+  deepRed: '#8a3a32', blue: '#3f5f8a', navy: '#31496e', sky: '#7fa3c0',
+  gold: '#d9b84a', ochre: '#c9a227', green: '#4a7a52', deepGreen: '#35603f',
+  orange: '#c97b3f', brown: '#6b4e2e', grey: '#8a8578', pink: '#c08a8a',
 };
-function flagHtml(id, w = 22) {
-  const h = Math.round(w * 2 / 3);
-  const f = FLAGS[id];
-  if (!f) return `<span class="flag-chip" style="background:${esc(nationColor(id))};width:${w}px;height:${h}px" aria-hidden="true"></span>`;
-  const [kind, cols] = f;
-  let inner = '';
-  if (kind === 'h' || kind === 'v') {
-    inner = cols.map((c, i) => kind === 'h'
-      ? `<rect x="0" y="${(h * i / cols.length).toFixed(1)}" width="${w}" height="${(h / cols.length + 0.5).toFixed(1)}" fill="${c}"/>`
-      : `<rect x="${(w * i / cols.length).toFixed(1)}" y="0" width="${(w / cols.length + 0.5).toFixed(1)}" height="${h}" fill="${c}"/>`).join('');
-  } else if (kind === 'disc') {
-    inner = `<rect width="${w}" height="${h}" fill="${cols[0]}"/><circle cx="${w / 2}" cy="${h / 2}" r="${h * 0.26}" fill="${cols[1]}"/>`;
-  } else if (kind === 'cross') {
-    inner = `<rect width="${w}" height="${h}" fill="${cols[0]}"/>
-      <rect x="${w * 0.32}" width="${w * 0.16}" height="${h}" fill="${cols[1]}"/>
-      <rect y="${h * 0.42}" width="${w}" height="${h * 0.16}" fill="${cols[1]}"/>
-      ${cols[2] ? `<rect x="${w * 0.36}" width="${w * 0.08}" height="${h}" fill="${cols[2]}"/><rect y="${h * 0.46}" width="${w}" height="${h * 0.08}" fill="${cols[2]}"/>` : ''}`;
-  } else { // canton
-    inner = `<rect width="${w}" height="${h}" fill="${cols[0]}"/>
-      <rect y="${h / 2}" width="${w}" height="${h / 2}" fill="${cols[1]}"/>
-      <rect width="${w * 0.45}" height="${h / 2}" fill="${cols[2] || cols[1]}"/>`;
+const fr = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+const fh = (cols, weights) => { // horizontal stripes, optional weights
+  const ws = weights || cols.map(() => 1); const tot = ws.reduce((a, b) => a + b, 0);
+  let y = 0; return cols.map((c, i) => { const h = 40 * ws[i] / tot; const s = fr(0, y.toFixed(1), 60, (h + 0.4).toFixed(1), c); y += h; return s; }).join('');
+};
+const fv = (cols, weights) => { // vertical stripes, optional weights
+  const ws = weights || cols.map(() => 1); const tot = ws.reduce((a, b) => a + b, 0);
+  let x = 0; return cols.map((c, i) => { const w = 60 * ws[i] / tot; const s = fr(x.toFixed(1), 0, (w + 0.4).toFixed(1), 40, c); x += w; return s; }).join('');
+};
+const fdisc = (cx, cy, r, c) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${c}"/>`;
+const fring = (cx, cy, r, c, sw = 1.6) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-width="${sw}"/>`;
+function fstar(cx, cy, r, c, pts = 5) {
+  cx = Number(cx); cy = Number(cy);
+  const p = [];
+  for (let i = 0; i < pts * 2; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / pts; const rad = i % 2 ? r * 0.45 : r;
+    p.push(`${(cx + rad * Math.cos(a)).toFixed(1)},${(cy + rad * Math.sin(a)).toFixed(1)}`);
   }
-  return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${inner}<rect width="${w}" height="${h}" fill="none" stroke="rgba(59,42,20,.55)" stroke-width="1"/></svg>`;
+  return `<polygon class="flag-star" points="${p.join(' ')}" fill="${c}"/>`;
 }
+const fstarsRow = (y, n, c, r = 1.7, x0 = 6, x1 = 54) =>
+  Array.from({ length: n }, (_, i) => fstar(n === 1 ? 30 : x0 + (x1 - x0) * i / (n - 1), y, r, c)).join('');
+// Crescent: disc with a field-coloured disc bitten out of it.
+const fcrescent = (cx, cy, r, c, field, bite = 0.42) =>
+  fdisc(cx, cy, r, c) + fdisc(cx + r * bite, cy, r * 0.82, field);
+const fnordic = (field, cross, edge) => fr(0, 0, 60, 40, field)
+  + (edge ? fr(15, 0, 10, 40, edge) + fr(0, 15, 60, 10, edge) : '')
+  + fr(edge ? 17.5 : 16, 0, edge ? 5 : 8, 40, cross) + fr(0, edge ? 17.5 : 16, 60, edge ? 5 : 8, cross);
+const fgreekCross = (cx, cy, arm, thick, c) =>
+  fr(cx - thick / 2, cy - arm, thick, arm * 2, c) + fr(cx - arm, cy - thick / 2, arm * 2, thick, c);
+const fcrown = (cx, cy, w, c) => `<polygon points="${cx - w / 2},${cy + w * 0.28} ${cx - w / 2},${cy - w * 0.22} ${cx - w / 4},${cy + w * 0.02} ${cx},${cy - w * 0.34} ${cx + w / 4},${cy + w * 0.02} ${cx + w / 2},${cy - w * 0.22} ${cx + w / 2},${cy + w * 0.28}" fill="${c}"/>`;
+function fshield(cx, cy, w, h, fill, inner = '', stroke = FC.ochre) {
+  const x = cx - w / 2; const y = cy - h / 2;
+  return `<path d="M${x},${y} H${x + w} V${y + h * 0.55} Q${x + w},${y + h * 0.88} ${cx},${y + h} Q${x},${y + h * 0.88} ${x},${y + h * 0.55} Z" fill="${fill}" stroke="${stroke}" stroke-width="1.1"/>${inner}`;
+}
+function feagle(cx, cy, s, c, dbl = false, stroke = '') {
+  const wing = (dir) => `<path d="M${2 * dir},-5 C${6 * dir},-11 ${10 * dir},-12.5 ${12.5 * dir},-12 C${11.5 * dir},-7 ${10 * dir},-2.5 ${6.5 * dir},1.5 C${4.5 * dir},-0.5 ${3 * dir},-2.5 ${2 * dir},-5 Z"/>`;
+  const heads = dbl
+    ? fdisc(-3.2, -8.6, 2.3, c) + fdisc(3.2, -8.6, 2.3, c)
+      + '<polygon points="-5,-9.4 -8.4,-8 -5,-6.8"/><polygon points="5,-9.4 8.4,-8 5,-6.8"/>'
+      + fdisc(-3.2, -11.6, 1.1, c) + fdisc(3.2, -11.6, 1.1, c)
+    : fdisc(0, -8.8, 2.5, c) + '<polygon points="1.8,-9.8 5.4,-8.2 1.8,-6.8"/>';
+  return `<g transform="translate(${cx},${cy}) scale(${s})" fill="${c}"${stroke ? ` stroke="${stroke}" stroke-width="0.6"` : ''}>`
+    + wing(1) + wing(-1)
+    + '<polygon points="-2.6,-7 2.6,-7 3.6,3.5 0,7 -3.6,3.5"/>'
+    + '<polygon points="-3.6,6 3.6,6 4.8,11.5 1.6,10 0,11.5 -1.6,10 -4.8,11.5"/>'
+    + '<path d="M-3,4 L-6.5,8 M3,4 L6.5,8" fill="none" stroke="' + c + '" stroke-width="1.7" stroke-linecap="round"/>'
+    + heads + '</g>';
+}
+function faurochs(cx, cy, s, c, eye = FC.blue) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">`
+    + `<path d="M-5,-4 C-11,-5 -12.5,-10 -8.5,-13 M5,-4 C11,-5 12.5,-10 8.5,-13" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`
+    + `<polygon points="-8,-3 -4.5,-4.5 -4.5,0" fill="${c}"/><polygon points="8,-3 4.5,-4.5 4.5,0" fill="${c}"/>`
+    + `<polygon points="-5,-7 5,-7 4,1 2.2,8 -2.2,8 -4,1" fill="${c}"/>`
+    + fdisc(-2.4, -2, 0.9, eye) + fdisc(2.4, -2, 0.9, eye)
+    + fdisc(-1.1, 5.6, 0.8, eye) + fdisc(1.1, 5.6, 0.8, eye) + '</g>';
+}
+function flion(cx, cy, s, c) { // passant, facing hoist, maned head
+  return `<g transform="translate(${cx},${cy}) scale(${s})" fill="${c}">`
+    + `<path d="M8.5,-2.5 Q13,-6 11,-11" fill="none" stroke="${c}" stroke-width="1.7" stroke-linecap="round"/>`
+    + fdisc(11, -11.5, 1.9, c)
+    + '<polygon points="-5,-3.5 6,-4.5 9,-2 8,2 5,3 -4,3 -7,0.5"/>'
+    + fdisc(-8, -4.2, 4.6, c) + '<polygon points="-13.2,-2.6 -9,-5.6 -8.2,-0.8"/>'
+    + fr(-6, 2.5, 2.2, 6, c) + fr(-1.5, 2.5, 2.2, 6, c) + fr(3, 2.5, 2.2, 6, c) + fr(6.2, 2.5, 2.2, 6, c)
+    + '</g>';
+}
+function fhorse(cx, cy, s, c) { // galloping Saxon steed, head to hoist
+  return `<g transform="translate(${cx},${cy}) scale(${s})" fill="${c}" stroke="${c}" stroke-width="1.9" stroke-linecap="round">`
+    + '<polygon points="-3,-2.5 6,-3.5 8.5,-0.5 5,2.5 -2,2.5 -5,0" stroke="none"/>'
+    + '<polygon points="-3,-2.5 -7,-7.5 -9,-6.5 -5.5,-0.5" stroke="none"/>'
+    + '<polygon points="-7,-7.5 -11.5,-5.5 -10.5,-3.2 -6,-4.8" stroke="none"/>'
+    + '<path d="M-2,2 L-7.5,6.5 M0,2.5 L-2,8.5 M5,2.5 L9.5,6.5 M7,1 L11.5,3.5 M8.5,-2.5 Q12.5,-0.5 11.5,5" fill="none"/></g>';
+}
+function fsun(cx, cy, r, c) {
+  let rays = '';
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    rays += `<line x1="${(cx + r * 1.15 * Math.cos(a)).toFixed(1)}" y1="${(cy + r * 1.15 * Math.sin(a)).toFixed(1)}" x2="${(cx + r * 1.75 * Math.cos(a)).toFixed(1)}" y2="${(cy + r * 1.75 * Math.sin(a)).toFixed(1)}" stroke="${c}" stroke-width="1.5" stroke-linecap="round"/>`;
+  }
+  return rays + fdisc(cx, cy, r, c);
+}
+function funion(x, y, w, h) { // Union Jack in a sub-rectangle (saltire counterchange omitted)
+  const sx = w / 60; const sy = h / 40;
+  return `<g transform="translate(${x},${y}) scale(${sx.toFixed(3)},${sy.toFixed(3)})">`
+    + fr(0, 0, 60, 40, FC.navy)
+    + '<polygon points="0,0 9,0 60,33 60,40 51,40 0,7" fill="' + FC.white + '"/>'
+    + '<polygon points="60,0 51,0 0,33 0,40 9,40 60,7" fill="' + FC.white + '"/>'
+    + '<polygon points="0,0 4.5,0 60,36.5 60,40 55.5,40 0,3.5" fill="' + FC.red + '"/>'
+    + '<polygon points="60,0 55.5,0 0,36.5 0,40 4.5,40 60,3.5" fill="' + FC.red + '"/>'
+    + fr(24, 0, 12, 40, FC.white) + fr(0, 14, 60, 12, FC.white)
+    + fr(26.5, 0, 7, 40, FC.red) + fr(0, 16.5, 60, 7, FC.red) + '</g>';
+}
+const fensign = (field, badge = '') => fr(0, 0, 60, 40, field) + funion(0, 0, 30, 20) + badge;
+function fstripesCanton(nStripes, canton, charge = '') {
+  let s = '';
+  for (let i = 0; i < nStripes; i++) s += fr(0, (40 * i / nStripes).toFixed(1), 60, (40 / nStripes + 0.4).toFixed(1), i % 2 ? FC.white : FC.red);
+  return s + fr(0, 0, 26, 40 * Math.ceil(nStripes / 2) / nStripes, canton) + charge;
+}
+function usaStars(year) {
+  const table = [[1836, 24], [1837, 26], [1845, 27], [1846, 28], [1847, 29], [1848, 30],
+    [1851, 31], [1858, 32], [1859, 33], [1861, 34], [1863, 35], [1865, 36], [1867, 37],
+    [1876, 38], [1889, 42], [1890, 44], [1896, 45]];
+  let n = 24; for (const [y, c] of table) if (year >= y) n = c; return n;
+}
+function fstarField(n, x, y, w, h, c) { // n small stars in a canton grid
+  const cols = Math.ceil(Math.sqrt(n * w / h)); const rows = Math.ceil(n / cols);
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const cx = x + w * ((i % cols) + 0.5) / cols; const cy = y + h * (Math.floor(i / cols) + 0.5) / rows;
+    s += fstar(cx.toFixed(1), cy.toFixed(1), Math.min(w / cols, h / rows) * 0.34, c);
+  }
+  return s;
+}
+const savoyShield = (cx, cy, w, h, crowned = false) =>
+  (crowned ? fcrown(cx, cy - h / 2 - 2.4, w * 0.9, FC.gold) : '')
+  + fshield(cx, cy, w, h, FC.red, fgreekCross(cx, cy - 0.4, Math.min(w, h) * 0.34, Math.min(w, h) * 0.22, FC.white), FC.blue);
+const italyTricolor = (crowned) => fv([FC.green, FC.white, FC.red]) + savoyShield(30, 21, 13, 16, crowned);
+const ottomanCrescent = (field, starPts) => fr(0, 0, 60, 40, field)
+  + fcrescent(26, 20, 11, FC.white, field) + fstar(38, 20, 5.5, FC.white, starPts);
+const plainBanner = (field, border) => fr(0, 0, 60, 40, field)
+  + `<rect x="3" y="3" width="54" height="34" fill="none" stroke="${border}" stroke-width="1.4"/>`;
 
+export const FLAGS = {
+  // --- Europe: great powers ---
+  GBR: () => funion(0, 0, 60, 40),
+  FRA: () => fv([FC.blue, FC.white, FC.red]),
+  PRU: () => fh([FC.ink, FC.white, FC.ink], [1, 4, 1]) + feagle(24, 20, 0.95, FC.ink),
+  AUS: () => fh([FC.ink, FC.gold])
+    + '<clipPath id="ausT"><rect width="60" height="20"/></clipPath><clipPath id="ausB"><rect y="20" width="60" height="20"/></clipPath>'
+    + '<g clip-path="url(#ausT)">' + feagle(30, 20, 1.05, FC.gold, true) + '</g>'
+    + '<g clip-path="url(#ausB)">' + feagle(30, 20, 1.05, FC.ink, true) + '</g>',
+  RUS: (y) => y < 1858
+    ? fr(0, 0, 60, 40, FC.gold) + feagle(30, 20, 1.15, FC.ink, true)
+    : y < 1896 ? fh([FC.ink, FC.gold, FC.white]) : fh([FC.white, FC.blue, FC.red]),
+  OTT: (y) => ottomanCrescent(FC.deepRed, y < 1844 ? 8 : 5),
+  SPA: () => fh([FC.red, FC.gold, FC.red], [1, 2, 1])
+    + fshield(21, 20, 13, 16, FC.red, fr(14.5, 12, 6.5, 8, FC.gold) + fr(21, 20, 6.5, 8, FC.gold)),
+  POR: () => fv([FC.blue, FC.white], [1, 2]) + fcrown(20, 9.5, 11, FC.gold)
+    + fshield(20, 21, 12, 15, FC.white, fring(20, 21, 4.6, FC.blue, 1.4) + fdisc(20, 21, 1.6, FC.blue), FC.red),
+  NLD: () => fh([FC.red, FC.white, FC.blue]),
+  BEL: () => fv([FC.ink, FC.gold, FC.red]),
+  SWE: (y) => fnordic(FC.blue, FC.gold)
+    + (y >= 1844 ? fr(0, 0, 16, 16, FC.red) + '<polygon points="0,0 16,16 16,11 5,0" fill="' + FC.blue + '"/><polygon points="16,0 0,16 0,11 11,0" fill="' + FC.gold + '"/>' : ''),
+  DEN: () => fnordic(FC.red, FC.white),
+  SWI: () => fr(0, 0, 60, 40, FC.red) + fgreekCross(30, 20, 11, 7.5, FC.white),
+  // --- Italian states ---
+  SAR: (y) => y < 1848
+    ? fr(0, 0, 60, 40, FC.blue) + fr(0, 0, 30, 20, FC.white) + fgreekCross(15, 10, 10, 4.6, FC.red) + fdisc(15, 10, 2.2, FC.blue)
+    : italyTricolor(false),
+  SIC: () => fr(0, 0, 60, 40, FC.white) + fcrown(30, 8, 13, FC.gold)
+    + fshield(30, 22, 17, 20, FC.gold, fr(21.5, 12, 8.5, 10, FC.red) + fr(30, 22, 8.5, 10, FC.red)
+      + fdisc(30, 22, 3.4, FC.blue) + fstar(30, 22, 2.2, FC.gold)),
+  PAP: () => fv([FC.gold, FC.white])
+    + '<path d="M24,13 Q30,4 36,13 L36,16 L24,16 Z" fill="' + FC.paper + '" stroke="' + FC.ochre + '" stroke-width="1.2"/>'
+    + fr(24, 16, 12, 2, FC.ochre) + fdisc(30, 5.5, 1.8, FC.ochre)
+    + '<g stroke-linecap="round"><line x1="25.5" y1="33" x2="35" y2="19" stroke="' + FC.ochre + '" stroke-width="2.8"/>'
+    + '<line x1="34.5" y1="33" x2="25" y2="19" stroke="' + FC.grey + '" stroke-width="2.8"/></g>'
+    + fring(25, 34.5, 3, FC.ochre, 2.2) + fring(35, 34.5, 3, FC.grey, 2.2)
+    + fr(34.5, 17, 5.5, 2.4, FC.ochre) + fr(20, 17, 5.5, 2.4, FC.grey),
+  TUS: () => fh([FC.red, FC.white, FC.red])
+    + fshield(30, 20, 12, 15, FC.gold, '<polygon points="24,26 36,14 36,18 24,30" fill="' + FC.red + '"/>'),
+  // --- German states ---
+  BAV: () => { // Wittelsbach lozenges
+    let s = fr(0, 0, 60, 40, FC.white);
+    for (let r = -1; r < 5; r++) for (let c = -1; c < 7; c++) {
+      if ((r + c) % 2) continue;
+      const cx = c * 10 + (r % 2 ? 5 : 0); const cy = r * 10;
+      s += `<polygon points="${cx},${cy - 5} ${cx + 5},${cy} ${cx},${cy + 5} ${cx - 5},${cy}" fill="${FC.sky}"/>`;
+    }
+    return s;
+  },
+  SAX: () => fh([FC.white, FC.green]),
+  HAN: (y) => y < 1837
+    ? fr(0, 0, 60, 40, FC.red) + fhorse(30, 20, 1.5, FC.white)
+    : fh([FC.gold, FC.white]) + fshield(30, 20, 16, 18, FC.red, fhorse(30, 20, 0.62, FC.white), FC.ochre),
+  WUR: () => fh([FC.ink, FC.red]),
+  // --- Balkans & the Romanian principalities (flagship) ---
+  GRE: (y) => {
+    let s = '';
+    for (let i = 0; i < 9; i++) s += fr(0, (40 * i / 9).toFixed(1), 60, 5, i % 2 ? FC.white : FC.blue);
+    s += fr(0, 0, 22.2, 22.2, FC.blue) + fgreekCross(11.1, 11.1, 11.1, 4.4, FC.white);
+    if (y >= 1863) s += fcrown(11.1, 11.1, 8, FC.gold);
+    return s;
+  },
+  SRB: (y) => fh([FC.red, FC.blue, FC.white])
+    + (y < 1878 ? fstarsRow(6.6, 4, FC.white, 1.8, 5, 17) : '')
+    + (y >= 1882 ? fcrown(30, 8.5, 10, FC.gold) : '')
+    + fshield(30, 20, 13, 16, FC.red, feagle(30, 20, 0.5, FC.white, true)),
+  MNE: () => fr(0, 0, 60, 40, FC.deepRed)
+    + '<rect x="2.5" y="2.5" width="55" height="35" fill="none" stroke="' + FC.white + '" stroke-width="2"/>'
+    + fgreekCross(30, 20, 10, 6, FC.white),
+  WAL: (y) => y === 1848
+    ? fv([FC.blue, FC.gold, FC.red]) + feagle(30, 20, 0.8, FC.ink)
+    : y < 1840
+      ? fh([FC.red, FC.blue, FC.gold], [2, 1, 1]) + fstarsRow(10, 8, FC.white, 2, 7, 53)
+        + feagle(30, 25, 0.5, FC.gold) + fstarsRow(35, 7, FC.white, 1.8, 9, 51)
+      : fh([FC.red, FC.gold, FC.blue]) + fshield(30, 20, 15, 18, FC.white, feagle(30, 20, 0.55, FC.ink)),
+  MOL: (y) => {
+    const starC = y >= 1849 ? FC.gold : FC.white;
+    let s = fr(0, 0, 60, 40, FC.blue);
+    for (const [x, yy] of [[0, 0], [48, 0], [0, 28], [48, 28]]) s += fr(x, yy, 12, 12, FC.red) + fstar(x + 6, yy + 6, 3.4, starC, 8);
+    if (y >= 1849) s += fshield(30, 20, 17, 21, FC.blue, '', FC.gold);
+    return s + faurochs(30, 21, 0.95, y >= 1849 ? FC.paper : FC.gold, FC.blue) + fstar(30, 6.5, 3, FC.white);
+  },
+  EGY: (y) => y >= 1867 && y < 1882
+    ? fr(0, 0, 60, 40, FC.deepRed) + [14, 30, 46].map((cx) => fcrescent(cx, 20, 7.5, FC.white, FC.deepRed) + fstar(cx + 4.5, 20, 3.2, FC.white)).join('')
+    : ottomanCrescent(FC.deepRed, y < 1844 ? 7 : 5),
+  // --- Americas ---
+  USA: (y) => fstripesCanton(13, FC.navy, fstarField(usaStars(y), 1, 1, 24, 19.5, FC.white)),
+  MEX: () => fv([FC.green, FC.white, FC.red])
+    + '<polygon points="26,32 34,32 32,22 28,22" fill="' + FC.deepGreen + '"/>'
+    + feagle(30, 15.5, 0.58, FC.brown),
+  TEX: (y) => y < 1839
+    ? fr(0, 0, 60, 40, FC.blue) + fstar(30, 20, 11, FC.gold)
+    : fr(0, 0, 20, 40, FC.blue) + fr(20, 0, 40, 20, FC.white) + fr(20, 20, 40, 20, FC.red) + fstar(10, 20, 6.5, FC.white),
+  BRA: (y) => fr(0, 0, 60, 40, FC.green)
+    + '<polygon points="30,3 57,20 30,37 3,20" fill="' + FC.gold + '"/>'
+    + (y < 1889
+      ? fdisc(30, 20, 8.5, FC.blue) + fring(30, 20, 8.5, FC.gold, 1.6) + fcrown(30, 9, 10, FC.gold)
+        + '<path d="M23,26 A8.5,8.5 0 0,0 37,26" fill="none" stroke="' + FC.white + '" stroke-width="2.2"/>'
+        + fstar(30, 20, 3, FC.white)
+      : fdisc(30, 20, 9, FC.navy) + fstarField(9, 23, 13, 14, 13, FC.white)
+        + '<path d="M21.5,24 Q30,19 38.5,23" fill="none" stroke="' + FC.white + '" stroke-width="3"/>'),
+  ARG: () => fh([FC.sky, FC.white, FC.sky]) + fsun(30, 20, 4.6, FC.ochre),
+  CHL: () => fr(0, 0, 60, 20, FC.white) + fr(0, 20, 60, 20, FC.red)
+    + fr(0, 0, 20, 20, FC.blue) + fstar(10, 10, 5.5, FC.white),
+  PER: () => fv([FC.red, FC.white, FC.red])
+    + fshield(30, 20, 12, 15, FC.white, fr(24, 12.5, 6, 7.5, FC.sky) + fr(30, 12.5, 6, 7.5, FC.red) + fr(24, 20, 12, 7.5, FC.green)),
+  BOL: (y) => (y < 1851 ? fh([FC.gold, FC.red, FC.green]) : fh([FC.red, FC.gold, FC.green]))
+    + fshield(30, 20, 11, 13, FC.sky, fsun(30, 18, 2.6, FC.gold) + '<polygon points="24,26 27,21 30,24 33,21 36,26" fill="' + FC.paper + '"/>'),
+  PRY: () => fh([FC.red, FC.white, FC.blue]) + fring(30, 20, 6.4, FC.deepGreen, 1.8) + fstar(30, 20, 3.6, FC.gold),
+  URY: () => {
+    let s = '';
+    for (let i = 0; i < 9; i++) s += fr(0, (40 * i / 9).toFixed(1), 60, 5, i % 2 ? FC.blue : FC.white);
+    return s + fr(0, 0, 24, 22.2, FC.white) + fsun(12, 11, 4.2, FC.ochre);
+  },
+  COL: (y) => y < 1861 ? fv([FC.red, FC.blue, FC.gold]) : fh([FC.gold, FC.blue, FC.red], [2, 1, 1]),
+  VEN: (y) => fh([FC.gold, FC.blue, FC.red])
+    + fshield(11, 11, 12, 14, FC.red, fhorse(11, 11, 0.46, FC.white), FC.ochre)
+    + (y >= 1859 ? [20, 25, 30, 35, 40].map((cx, i) => fstar(cx, 23 - Math.sin(i / 4 * Math.PI) * 3.4, 2, FC.white)).join('')
+      + fstar(15, 24.5, 2, FC.white) + fstar(45, 24.5, 2, FC.white) : ''),
+  ECU: (y) => y >= 1845 && y < 1860
+    ? fv([FC.white, FC.blue, FC.white]) + [8, 14, 20, 26, 32].map((yy) => fstar(30, yy, 2.4, FC.white)).join('')
+      + fstar(24.5, 17, 2.4, FC.white) + fstar(35.5, 17, 2.4, FC.white)
+    : fh([FC.gold, FC.blue, FC.red], [2, 1, 1])
+      + (y >= 1860 ? fshield(30, 20, 12, 14, FC.sky, '<polygon points="24,26 30,16 36,26" fill="' + FC.paper + '"/>' + fsun(30, 13.5, 2.2, FC.gold)) : ''),
+  CAM: () => fh([FC.blue, FC.white, FC.blue])
+    + '<polygon points="22,27 27,18 30,23 33,18 38,27" fill="' + FC.deepGreen + '"/>' + fsun(30, 15.5, 2.6, FC.ochre),
+  CAN: (y) => fensign(FC.deepRed, y >= 1868
+    ? fshield(45, 20, 13, 16, FC.white, fr(38.5, 12, 6.5, 8, FC.red) + fr(45, 12, 6.5, 8, FC.blue) + fstar(45, 24, 3, FC.red))
+    : ''),
+  HAI: () => fh([FC.blue, FC.red]) + fr(21, 11, 18, 18, FC.white)
+    + '<path d="M30,27 V17 M30,17 Q25,13 22,15 M30,17 Q35,13 38,15 M30,17 Q28,12 25,11 M30,17 Q32,12 35,11" fill="none" stroke="' + FC.deepGreen + '" stroke-width="1.8" stroke-linecap="round"/>'
+    + fdisc(24.5, 27, 1.8, FC.ink) + fdisc(35.5, 27, 1.8, FC.ink),
+  CSA: (y) => y < 1863
+    ? fh([FC.red, FC.white, FC.red]) + fr(0, 0, 26, 26.7, FC.navy)
+      + Array.from({ length: 11 }, (_, i) => { const a = i / 11 * Math.PI * 2; return fstar(13 + 7.5 * Math.cos(a), 13.3 + 7.5 * Math.sin(a), 1.9, FC.white); }).join('')
+    : fr(0, 0, 60, 40, FC.white) + (y >= 1865 ? fr(48, 0, 12, 40, FC.red) : '')
+      + fr(0, 0, 30, 22, FC.red)
+      + '<polygon points="0,0 6,0 30,18 30,22 24,22 0,4" fill="' + FC.navy + '"/>'
+      + '<polygon points="30,0 24,0 0,18 0,22 6,22 30,4" fill="' + FC.navy + '"/>'
+      + fstarField(9, 4, 3, 22, 16, FC.white),
+  // --- Asia ---
+  QIN: () => fr(0, 0, 60, 40, FC.gold)
+    + '<path d="M13,31 C24,35 35,31 33,22 C31,13 18,16 20,8 C21,4 27,3 32,5" fill="none" stroke="' + FC.navy + '" stroke-width="5" stroke-linecap="round"/>'
+    + '<polygon points="17,33 20,28 22,34" fill="' + FC.deepGreen + '"/><polygon points="27,32 29,27 32,32" fill="' + FC.deepGreen + '"/>'
+    + '<polygon points="31,18 35,14 35,20" fill="' + FC.deepGreen + '"/><polygon points="19,13 15,10 20,8" fill="' + FC.deepGreen + '"/>'
+    + '<polygon points="30,0 40,4 34,11 27,6" fill="' + FC.navy + '"/>'
+    + '<path d="M32,1 L30,-3 M36,3 L37,-2 M39,7 Q45,8 46,12" fill="none" stroke="' + FC.navy + '" stroke-width="1.7" stroke-linecap="round"/>'
+    + '<path d="M23,32 L19,37 M34,26 L39,31 M20,13 L13,16" stroke="' + FC.navy + '" stroke-width="2.2" stroke-linecap="round"/>'
+    + '<path d="M20,30 L23,35 M29,29 L31,34 M32,20 L36,22 M24,14 L20,17" stroke="' + FC.gold + '" stroke-width="1.4" stroke-linecap="round"/>'
+    + fdisc(47, 15, 3.8, FC.red) + fdisc(33, 5.5, 1.2, FC.white),
+  JPN: (y) => y < 1870 ? fv([FC.white, FC.ink, FC.white]) : fr(0, 0, 60, 40, FC.white) + fdisc(30, 20, 10, FC.red),
+  IND: (y) => y < 1858
+    ? fstripesCanton(9, FC.navy) + funion(0, 0, 26, 22.2)
+    : fensign(FC.deepRed, fsun(45, 20, 5, FC.gold) + fdisc(45, 20, 2.2, FC.navy)),
+  PRI: () => fr(0, 0, 60, 40, '#7a3a2e') + fsun(30, 20, 7, FC.gold) + fdisc(30, 20, 3, '#7a3a2e'),
+  SIA: (y) => fr(0, 0, 60, 40, FC.deepRed)
+    + (y < 1855 ? fring(30, 20, 14.5, FC.white, 2) : '')
+    + '<g fill="' + FC.white + '"><ellipse cx="34" cy="18" rx="12" ry="8"/>'
+    + fdisc(21, 16, 6, FC.white)
+    + '<path d="M16,19 Q12,26 15,32" fill="none" stroke="' + FC.white + '" stroke-width="3.4" stroke-linecap="round"/>'
+    + fr(26, 24, 3.6, 8, FC.white) + fr(38, 24, 3.6, 8, FC.white)
+    + '<path d="M46,14 Q49,20 47,26" fill="none" stroke="' + FC.white + '" stroke-width="1.8" stroke-linecap="round"/></g>'
+    + fdisc(19, 14.5, 1, FC.deepRed)
+    + '<path d="M16,21 Q13,24 11,23" fill="none" stroke="' + FC.paper + '" stroke-width="1.6" stroke-linecap="round"/>',
+  IRN: (y) => (y < 1886 ? fr(0, 0, 60, 40, FC.white) : fh([FC.green, FC.white, FC.red]))
+    + fsun(38, 11, 4.2, FC.ochre) + flion(28, 24, 1.0, FC.ochre),
+  AFG: (y) => fr(0, 0, 60, 40, y < 1880 ? FC.deepGreen : FC.ink)
+    + '<path d="M22,32 V18 Q22,10 30,7 Q38,10 38,18 V32" fill="none" stroke="' + FC.white + '" stroke-width="2.2"/>'
+    + fdisc(30, 20, 2.6, FC.white) + fr(25, 32, 10, 2, FC.white),
+  KOR: (y) => {
+    const taeguk = (cx, cy, r) => `<g transform="translate(${cx},${cy})">`
+      + `<path d="M${-r},0 A${r},${r} 0 0 1 ${r},0 A${r / 2},${r / 2} 0 0 1 0,0 A${r / 2},${r / 2} 0 0 0 ${-r},0 Z" fill="${FC.red}"/>`
+      + `<path d="M${-r},0 A${r},${r} 0 0 0 ${r},0 A${r / 2},${r / 2} 0 0 0 0,0 A${r / 2},${r / 2} 0 0 1 ${-r},0 Z" fill="${FC.blue}"/></g>`;
+    const trigram = (x, y2, broken) => [0, 1, 2].map((i) => broken.includes(i)
+      ? fr(x, y2 + i * 3.4, 3.4, 1.9, FC.ink) + fr(x + 4.6, y2 + i * 3.4, 3.4, 1.9, FC.ink)
+      : fr(x, y2 + i * 3.4, 8, 1.9, FC.ink)).join('');
+    return y < 1883
+      ? fr(0, 0, 60, 40, FC.red) + fring(30, 20, 11.6, FC.paper, 1.6) + taeguk(30, 20, 11)
+        + trigram(5, 5, []) + trigram(47, 5, [1]) + trigram(5, 27, [0, 2]) + trigram(47, 27, [0, 1, 2])
+      : fr(0, 0, 60, 40, FC.white) + taeguk(30, 20, 10)
+        + trigram(5, 5, []) + trigram(47, 5, [1]) + trigram(5, 27, [0, 2]) + trigram(47, 27, [0, 1, 2]);
+  },
+  VIE: () => plainBanner(FC.gold, FC.red),
+  BUR: () => fr(0, 0, 60, 40, FC.white)
+    + '<path d="M13,32 A17,19 0 0,1 47,32 Z" fill="' + FC.green + '"/>'
+    + [[19, 20], [30, 15], [41, 20], [23, 27], [37, 27]].map(([cx, cy]) => fdisc(cx, cy, 2.6, FC.gold) + fdisc(cx, cy, 1.2, FC.blue)).join('')
+    + '<polygon points="26,36 34,36 32,23 28,23" fill="' + FC.blue + '"/>'
+    + '<path d="M30,24 Q30,18 33,15" fill="none" stroke="' + FC.blue + '" stroke-width="3" stroke-linecap="round"/>'
+    + fdisc(34, 14, 3, FC.blue) + '<polygon points="36.5,13 40.5,14.5 36.5,16" fill="' + FC.ochre + '"/>'
+    + '<path d="M33,11 L32,7 M35,11 L36,7" stroke="' + FC.blue + '" stroke-width="1.4" stroke-linecap="round"/>',
+  TPG: () => fr(0, 0, 60, 40, FC.gold)
+    + '<rect x="2.5" y="2.5" width="55" height="35" fill="none" stroke="' + FC.red + '" stroke-width="2.4" stroke-dasharray="4 2.4"/>'
+    + '<polygon points="30,10 40,20 30,30 20,20" fill="' + FC.red + '"/>' + fdisc(30, 20, 3, FC.gold),
+  // --- Africa ---
+  ETH: (y) => y < 1897
+    ? fh([FC.red, FC.gold, FC.red]) + flion(30, 20, 0.8, FC.deepGreen)
+    : fh([FC.red, FC.gold, FC.green]) + flion(30, 20, 0.8, FC.deepGreen),
+  ZUL: () => fr(0, 0, 60, 40, '#8a6a42')
+    + '<line x1="30" y1="3" x2="30" y2="37" stroke="' + FC.brown + '" stroke-width="2"/>'
+    + '<ellipse cx="30" cy="20" rx="10.5" ry="15" fill="' + FC.ink + '"/>'
+    + '<ellipse cx="25" cy="11" rx="2.8" ry="5.5" fill="' + FC.white + '"/><ellipse cx="35.5" cy="16" rx="2.6" ry="6" fill="' + FC.white + '"/>'
+    + '<ellipse cx="25.5" cy="24" rx="3" ry="4.4" fill="' + FC.white + '"/><ellipse cx="34" cy="29" rx="2.8" ry="4" fill="' + FC.white + '"/>',
+  TRV: (y) => y < 1857
+    ? fr(0, 0, 60, 20, FC.red) + fr(0, 20, 60, 20, FC.blue)
+      + '<polygon points="0,6 34,20 0,34" fill="' + FC.white + '"/>'
+    : fr(12, 0, 48, 13.3, FC.red) + fr(12, 13.3, 48, 13.3, FC.white) + fr(12, 26.6, 48, 13.4, FC.blue) + fr(0, 0, 12, 40, FC.green),
+  MOR: () => plainBanner(FC.deepRed, '#6e2a24'),
+  SOK: () => fr(0, 0, 60, 40, FC.deepGreen) + fcrescent(27, 20, 10, FC.white, FC.deepGreen) + fstar(39, 20, 4.6, FC.white),
+  LBR: (y) => y < 1847
+    ? fstripesCanton(13, FC.navy, fgreekCross(13, 10.8, 7, 3.6, FC.white))
+    : fstripesCanton(11, FC.navy, fstar(13, 10.9, 6, FC.white)),
+  MAD: () => fh([FC.white, FC.red]) + fr(0, 19, 60, 2, FC.gold) + fcrown(30, 10, 11, FC.ochre),
+  MAH: () => plainBanner(FC.ink, FC.grey),
+  // --- Formables ---
+  ROM: (y) => y < 1862 ? fh([FC.blue, FC.gold, FC.red])
+    : y < 1867 ? fh([FC.red, FC.gold, FC.blue]) : fv([FC.blue, FC.gold, FC.red]),
+  GER: (y) => y < 1867 ? fh([FC.ink, FC.red, FC.gold]) : fh([FC.ink, FC.white, FC.red]),
+  ITA: (y) => italyTricolor(y >= 1861),
+  BUL: (y) => y < 1879
+    ? fr(0, 0, 60, 40, FC.deepGreen) + flion(30, 20, 1.05, FC.gold)
+    : fh([FC.white, FC.green, FC.red]),
+  ALB: () => fr(0, 0, 60, 40, FC.deepRed) + feagle(30, 20, 1.2, FC.ink, true),
+};
+export const FLAG_IDS = Object.keys(FLAGS);
+export function flagHtml(id, w = 22, year) {
+  const h = Math.round(w * 2 / 3);
+  const draw = FLAGS[id];
+  if (!draw) { // unknown id / UNC only: every data.js nation has a flag above
+    return `<span class="flag-chip" style="background:${esc(nationColor(id))};width:${w}px;height:${h}px" aria-hidden="true"></span>`;
+  }
+  const y = isNum(year) ? year : (G.state?.date?.y ?? 1836);
+  return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 60 40" role="img" aria-label="${esc(id)} flag">${draw(y)}<rect width="60" height="40" fill="none" stroke="rgba(59,42,20,.55)" stroke-width="1.6"/></svg>`;
+}
 /* ---------------- top bar & war banner ---------------- */
 let lastTopHtml = '';
 function renderTop() {
@@ -1507,7 +2773,8 @@ function renderTop() {
     <button type="button" class="btn speed-step" data-action="speed-step" data-dir="1" aria-label="Faster">+</button></span>`;
   const controls = (extra) => `
     <div class="top-controls">
-      <button type="button" class="btn" data-action="toggle-pause" title="Pause / play (space)">${G.paused ? '▶ Play' : '⏸ Pause'}</button>
+      <button type="button" class="btn" data-action="toggle-pause" title="Pause / play (space)"
+        aria-label="${G.paused ? 'Play' : 'Pause'}">${G.paused ? '▶' : '⏸'}<span class="play-label"> ${G.paused ? 'Play' : 'Pause'}</span></button>
       ${speedBtns}
       <button type="button" class="btn top-menu-btn" data-action="top-menu"
         aria-expanded="${G.topMenuOpen}" aria-label="More controls" title="More controls">☰</button>
@@ -1518,6 +2785,8 @@ function renderTop() {
       <button type="button" class="btn" data-action="restart">Restart</button>
       <button type="button" class="btn" data-action="ui-scale"
         title="Toggle panel text size">Text: ${G.uiComfortable ? 'Comfortable' : 'Compact'}</button>
+      <button type="button" class="btn" data-action="map-anim"
+        title="Gentle map motion: river flow, marching arrows, battle rings, construction pips">Map motion: ${G.mapAnim ? 'On' : 'Off'}</button>
       <button type="button" class="btn" data-action="event-pacing"
         title="How often event popups interrupt: calm / normal / lively">Events: ${esc(G.state.eventPacing || 'normal')}</button>
       <button type="button" class="btn" data-action="help">Help</button>
@@ -1547,8 +2816,49 @@ function renderTop() {
     const st = stats(player);
     const rank = isNum(st.rank) ? st.rank : (rankings().find((r) => r.id === player)?.rank ?? '—');
     const bal = st.weeklyBalance;
+    // Round 5 topbar headline: angriest powerful interest group, with the
+    // radical share secondary in the tooltip.
+    const angryTop = Object.entries(nationState(player).igs || {}).filter(([ig]) => getOf(data().INTEREST_GROUPS, ig))
+      .map(([ig, e]) => ({ ig, approval: e.approval || 0, clout: e.clout || 0,
+        score: Math.max(0, -(e.approval || 0)) * (e.clout || 0) }))
+      .sort((a, b) => b.score - a.score)[0];
+    const angryTopName = angryTop
+      ? (getOf(data().INTEREST_GROUPS, angryTop.ig)?.name || titleCase(angryTop.ig)).split(' & ')[0]
+      : null;
+    // Round 5 laptop top strip (Vic2-structure): clickable mini-boxes,
+    // 1-2 numbers + trend each, reusing stats/history already computed.
+    // Responsive: 8 boxes >=1500px, 5 at laptop, 3 at 1024-1180, none on
+    // phone (slim mobile top bar + stats row stand). See styles.css.
+    const pn = nationState(player);
+    const hist = G.statHistory[player] || [];
+    const yearAgo = [...hist].reverse().find((h) => G.state.day - h.day >= 300);
+    const trend = (key, cur) => {
+      if (!yearAgo || !isNum(yearAgo[key])) return '';
+      const d = cur - yearAgo[key];
+      return Math.abs(d) < 0.5 ? ' →' : d > 0 ? ' ▲' : ' ▼';
+    };
+    const brigades = armiesList().filter((a) => a.nation === player)
+      .reduce((sum, a) => sum + (a.brigades?.length || 0), 0);
+    const myWars = warsList().filter((w) => w.attackers?.includes(player) || w.defenders?.includes(player)).length;
+    const researchName = pn.research?.id
+      ? (getOf(data().TECHS, pn.research.id)?.name || titleCase(pn.research.id)) : 'No research set';
+    const focus = G.state.diploFocus?.[player]?.target;
+    const box = (tier, tab, label, main, sub, tip) => `<button type="button"
+      class="top-box box-tier${tier}" data-action="top-box" data-tab="${tab}" data-tip="${esc(tip)}">
+      <span class="top-box-label">${label}</span><span class="top-box-main">${main}</span>
+      <span class="top-box-sub">${sub}</span></button>`;
+    const topBoxes = `<div class="top-boxes">
+      ${box(1, 'economy', 'Production', `GDP £${fmt(st.gdp)}k${trend('gdp', st.gdp)}`, `industry ${fmt(st.industryScore)}`, 'Production: GDP and industry score. Click for Economy (market, budget, investment pool).')}
+      ${box(1, 'economy', 'Budget', `${fmt(st.treasury)}k <span class="${bal < 0 ? 'neg' : 'pos'}">(${fmtSigned(bal, 1)}/wk)</span>`, `tax ${fmt(pct(pn.taxRate))}% · tariff ${fmt(pct(pn.tariffRate))}%`, 'Budget: treasury and weekly balance. Click for the full budget breakdown and sliders.')}
+      ${box(2, 'technology', 'Tech', esc(researchName), `literacy ${fmt(pct(st.literacy))}%`, 'Technology: current research and literacy (research speed). Click for the tech trees.')}
+      ${box(1, 'politics', 'Politics', angryTop && angryTop.approval < -4 ? `${esc(angryTopName)} ${fmtSigned(angryTop.approval)}` : `radicals ${fmt(pct(st.radicals))}%`, `legitimacy ${fmt(pn.legitimacy ?? 0)} · prestige #${rank}`, 'Politics: angriest powerful interest group, radicals, legitimacy, rank. Click for Politics.')}
+      ${box(3, 'ledger', 'Population', `${fmt(st.pop)}k${trend('pop', st.pop)}`, `SoL ${fmt(st.sol, 1)}`, 'Population in thousands and standard of living. Click for the ledger.')}
+      ${box(3, 'economy', 'Trade', `${fmtMoneySigned(pn._budget?.tradeNet || 0)}/wk`, `tariffs ${fmtMoney(pn._budget?.tariffs || 0)}/wk`, 'Trade: net merchant earnings and tariff income. Click for Economy and trade routes.')}
+      ${box(3, 'diplomacy', 'Diplomacy', focus ? `courting ${esc(nationName(focus))}` : `prestige ${fmt(st.prestige)} (#${rank})`, myWars ? `at war (${myWars})` : 'at peace', 'Diplomacy: diplomatic focus target, prestige and rank. Click for Diplomacy.')}
+      ${box(2, 'military', 'Military', `${fmt(brigades)} brigades`, myWars ? `${myWars} war(s) burning` : `score ${fmt(st.militaryScore)}`, 'Military: brigades under arms and wars. Click for armies, fleets and war overview.')}
+    </div>`;
     html = `
-    ${flagHtml(player, 26)}
+    ${flagHtml(player, 26, G.state.date?.y)}
     <span class="top-nation">${esc(nationName(player))}</span>
     <span class="top-date">${esc(dateText())}${G.paused ? ' · ⏸ paused' : ''}</span>
     <div class="top-stats">
@@ -1557,12 +2867,20 @@ function renderTop() {
       <span class="top-stat" tabindex="0" data-tip="GDP — total value your economy produces; the base your taxes draw on. Grows with population, factories and market access.">GDP <b>£${fmt(st.gdp)}k</b></span>
       <span class="top-stat" tabindex="0" data-tip="Prestige and world rank. Top eight are Great Powers. Prestige comes from industry, military might, colonies and won wars.">Prestige <b>${fmt(st.prestige)}</b> (#${rank})</span>
       <span class="top-stat hide-narrow" tabindex="0" data-tip="Population in thousands. More people = more workers, soldiers and taxpayers.">Pop <b>${fmt(st.pop)}k</b></span>
-      <span class="top-stat hide-narrow" tabindex="0" data-tip="Radicals — share of pops who want change by force. High radicals mean movements and revolutions.">${icon('radicals')} Radicals <b>${fmt(pct(st.radicals))}%</b></span>
+      <span class="top-stat hide-narrow" tabindex="0" data-tip="Politics: the interest group most upset with your rule (approval, weighted by clout). Falling standard of living radicalizes pops — currently ${fmt(pct(st.radicals))}% radical — and radicals behind a furious powerful group become movements and revolution risk. Open Politics for its reasons and what would appease it.">${icon('radicals')} ${angryTop && angryTop.approval < -4 ? `${esc(angryTopName)} <b>${fmtSigned(angryTop.approval)}</b>` : `Groups calm · radicals <b>${fmt(pct(st.radicals))}%</b>`}</span>
       <span class="top-stat hide-narrow" tabindex="0" data-tip="Literacy — drives research speed and skilled jobs. Schools raise it slowly.">${icon('literacy')} Literacy <b>${fmt(pct(st.literacy))}%</b></span>
     </div>
+    ${topBoxes}
     ${controls('<button type="button" class="btn" data-action="release-control" title="Release control and watch as observer (all nations AI)">👁 Observer</button>')}`;
   }
   if (html !== lastTopHtml) { bar.innerHTML = html; lastTopHtml = html; }
+  // Modal overlay starts below the top bar so Play/speed stay reachable
+  // during an event (unpause-during-event must work by tap, not just Space).
+  const topH = bar.offsetHeight;
+  if (topH && topH !== renderTop._h && !G.modalOpen) {
+    renderTop._h = topH;
+    document.documentElement.style.setProperty('--topbar-h', `${topH}px`);
+  }
 }
 function playerWars() {
   if (!G.state || isObserver()) return [];
@@ -1618,14 +2936,14 @@ function renderWarBanner() {
 const RELIEF_URL = new URL('./relief.webp', import.meta.url).href;
 const NATION_LABEL_ANCHORS = {
   RUS: [98, 56.5, -4], QIN: [107, 33.8, -4], USA: [-98.5, 39.8, 0], BRA: [-53.5, -11.5, -8],
-  OTT: [31.5, 39.4, 0], AUS: [18.2, 47.7, 0], FRA: [2.6, 47.1, 0], GBR: [-2.6, 54.4, -54],
-  SPA: [-3.7, 40.3, 0], PRU: [14.5, 53.1, 0], GER: [10.6, 51.3, 0], ITA: [12.9, 42.7, -54],
+  OTT: [31.5, 39.4, 0], AUS: [18.2, 47.7, -6], FRA: [2.6, 47.1, 78], GBR: [-2.6, 54.4, -54],
+  SPA: [-3.4, 39.8, -6], PRU: [14.5, 53.1, -10], GER: [10.6, 51.3, 0], ITA: [12.9, 42.7, -54],
   ROM: [25.1, 45.95, 0], WAL: [24.85, 44.5, 0], MOL: [27.45, 47.3, 0], JPN: [138.3, 37.9, 54],
   MEX: [-102.2, 23.6, -16], ARG: [-64.8, -35.5, 64], CHL: [-70.9, -33.5, 79], PER: [-74.8, -9.8, 58],
   COL: [-73.6, 4.6, 0], VEN: [-66.6, 8.1, 0], CAN: [-103, 56.5, -4], EGY: [30.6, 27.6, 0],
   ETH: [39.6, 9.6, 0], IRN: [53.6, 32.6, 0], IND: [78.6, 21.6, 0], PRI: [76.5, 27.5, 0],
   SWE: [15.5, 62.5, 54], NOR: [9.5, 62.5, 54], POL: [19.5, 52.2, 0], UKR: [32, 49.2, 0],
-  BUL: [25.4, 42.75, 0], GRE: [22.6, 39.2, 0], SRB: [20.9, 43.9, 0], POR: [-8.2, 39.7, 72],
+  BUL: [25.4, 42.75, 0], GRE: [22.6, 39.2, 0], SRB: [20.9, 43.9, 0], POR: [-9.6, 40.6, 72],
   NLD: [5.4, 52.4, 0], BEL: [4.6, 50.6, 0], SWI: [8.1, 46.85, 0], DEN: [9.6, 56.2, 0],
   SAR: [8.6, 44.9, 0], SIC: [15.6, 40.2, -48], PAP: [12.7, 42.2, 0], TUS: [10.9, 43.4, 0],
   BAV: [11.4, 48.9, 0], SAX: [13.4, 51.05, 0], HAN: [9.6, 52.7, 0], WUR: [9.3, 48.65, 0],
@@ -1636,6 +2954,32 @@ const NATION_LABEL_ANCHORS = {
   MOR: [-6.2, 31.8, 0], SOK: [6.6, 11.6, 0], LBR: [-9.3, 6.6, 0], MAD: [47.2, -19.2, 58],
   MAH: [30.2, 15.2, 0], TPG: [116.5, 30.5, 0], ALB: [20.1, 41.2, 0],
 };
+/* Regional repeats for big neighbours whose main label sits off-frame at
+   Romania zoom (atlas convention). Shown only while the anchor province is
+   still theirs; minK keeps them out of the world view. */
+const MAPLIFE_EXTRA_NATION_LABELS = {
+  AUS: [{ lon: 23.8, lat: 46.6, text: 'AUSTRIA', size: 13.5 }],
+  RUS: [{ lon: 29.3, lat: 47.9, text: 'RUSSIA', size: 13.5 }],
+  OTT: [{ lon: 24.6, lat: 43.05, text: 'OTTOMANS', size: 12.5 }],
+};
+/* Culture-area names for culture mode: one people across borders is the
+   point (ROMANIANS spans Wallachia/Moldavia/Transylvania/Bessarabia). */
+const CULTURE_LABELS = [
+  ['ROMANIANS', 25.6, 45.6, 15, -8, 2.2], ['ROMANIANS', 28.2, 47.55, 11.5, 38, 5],
+  ['HUNGARIANS', 19.6, 47.2, 12, 0, 3], ['GERMANS', 10.2, 51.2, 14, 0, 1.6],
+  ['FRENCH', 2.6, 47.0, 14, 78, 1.6], ['RUSSIANS', 38, 56, 16, -4, 1.2],
+  ['UKRAINIANS', 31.5, 49.3, 12.5, 0, 2.6], ['POLES', 19.4, 52.1, 12, 0, 2.6],
+  ['TURKS', 31.5, 39.3, 13, 0, 1.8], ['GREEKS', 22.6, 39.1, 11.5, 0, 3],
+  ['BULGARIANS', 25.4, 42.75, 11, 0, 3.4], ['SERBS', 20.9, 43.9, 11, 0, 3.4],
+  ['ITALIANS', 12.9, 42.7, 12.5, -54, 2.2], ['SPANISH', -3.7, 40.3, 13, 0, 1.8],
+  ['BRITISH', -2.4, 53.6, 12.5, -54, 2.2], ['IRISH', -8.2, 53.4, 11, 0, 3],
+  ['CZECHS', 15.4, 49.9, 11, 0, 3.4], ['CROATS', 16.2, 45.3, 10.5, 0, 4],
+  ['SWEDES', 15.2, 62.2, 12, 54, 2.2], ['DUTCH', 5.4, 52.4, 10.5, 0, 3.4],
+  ['HAN CHINESE', 108, 33.8, 16, -4, 1.2], ['INDIANS', 78.6, 21.6, 14, 0, 1.4],
+  ['ARABS', 44, 29, 13, 0, 1.8], ['PERSIANS', 53.6, 32.6, 12.5, 0, 2],
+  ['JAPANESE', 138.3, 37.9, 12, 54, 2.2], ['AMERICANS', -98.5, 39.8, 15, 0, 1.2],
+  ['MEXICANS', -102.2, 23.6, 12.5, -16, 2],
+];
 function graticulePath() {
   let d = '';
   for (let lon = -165; lon <= 180; lon += 15) {
@@ -1658,14 +3002,15 @@ function buildMap() {
   svg.setAttribute('viewBox', `0 0 ${MAP_W} ${MAP_H}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   const thinBorders = MAPGEO.BORDER_SEGMENTS.map((s) => s[2]).join('');
-  let provHtml = ''; let occHtml = ''; let reliefHtml = '';
+  let provHtml = ''; let occHtml = ''; let reliefHtml = ''; let hatchHtml = '';
   let labelHtml = ''; let iconHtml = '';
   for (const p of provs) {
     const d = MAPGEO.PROVINCE_POLYGONS[p.id] || '';
     const unc = isUncolonized(p);
     if (d) {
       provHtml += `<path class="province${unc ? ' uncolonized' : ''}" data-province="${esc(p.id)}" d="${d}"><title>${esc(p.name)}${unc ? ' — uncolonized' : ''}</title></path>`;
-      occHtml += `<path class="occupied-overlay" data-occupied="${esc(p.id)}" d="${d}" fill="url(#occupationStripes)" hidden></path>`;
+      occHtml += `<path class="occupied-overlay" data-occupied="${esc(p.id)}" d="${d}" fill="url(#occupationStripes)" style="display:none"></path>`;
+      hatchHtml += `<path class="culture-hatch" data-culture-hatch="${esc(p.id)}" d="${d}" style="display:none"></path>`;
       const terr = String(p.terrain || '').toLowerCase();
       if (terr === 'mountains' || terr === 'hills') {
         reliefHtml += `<path class="terrain-relief ${terr}" d="${d}"></path>`;
@@ -1683,10 +3028,12 @@ function buildMap() {
     if (p.fort) iconHtml += `<text class="map-icon" data-icon="fort" data-prov="${esc(p.id)}" x="${p.x}" y="${p.y}">♜</text>`;
     if (p.port || p.coastal) iconHtml += `<text class="map-icon" data-icon="port" data-prov="${esc(p.id)}" x="${p.x}" y="${p.y}">⚓</text>`;
   }
-  const geoLabelHtml = (rows, cls) => rows.map(([name, x, y, size, angle, minK]) =>
-    `<text class="geo-label ${cls}" data-geo-label="${esc(name)}" data-min-k="${minK}" data-size="${size}"
+  const geoLabelHtml = (rows, cls) => rows.map(([name, x, y, size, angle, minK]) => {
+    const fs = cls === 'river-label' ? (size + 1.5) * 1.4 : size;
+    return `<text class="geo-label ${cls}" data-geo-label="${esc(name)}" data-min-k="${minK}" data-size="${fs}"
       x="${x}" y="${y}" transform="rotate(${angle} ${x} ${y})"
-      style="font-size:calc(${size}px * var(--invk))">${esc(name)}</text>`).join('');
+      style="font-size:calc(${fs}px * var(--invk))">${esc(name)}</text>`;
+  }).join('');
   svg.innerHTML = `<defs>
     <linearGradient id="oceanGrad" x1="0" y1="0" x2="0.7" y2="1">
       <stop offset="0" stop-color="#aec9d4"></stop>
@@ -1703,6 +3050,8 @@ function buildMap() {
       <rect width="0.62" height="0.62" fill="rgba(255,246,221,0)"></rect>
       <rect width="0.3" height="0.62" fill="rgba(43,33,24,.45)"></rect>
     </pattern>
+    ${Object.entries(CULTURE_COLORS).map(([c, col]) =>
+      `<pattern id="cultHatch-${c}" width="0.55" height="0.55" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.55" height="0.55" fill="rgba(0,0,0,0)"></rect><rect width="0.24" height="0.55" fill="${col}" fill-opacity="0.55"></rect></pattern>`).join('')}
     <pattern id="reliefHatch" width="0.85" height="0.85" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
       <rect width="0.85" height="0.85" fill="rgba(90,64,38,0)"></rect>
       <rect width="0.34" height="0.85" fill="rgba(90,64,38,.16)"></rect>
@@ -1710,7 +3059,17 @@ function buildMap() {
     <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#7a2e22"></path>
     </marker>
-    <clipPath id="landClip"><path d="${MAPGEO.LAND_PATH}"></path></clipPath>
+    <linearGradient id="maplifeSeasonN" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="rgba(246,248,250,.95)"></stop>
+      <stop offset="0.32" stop-color="rgba(246,248,250,.55)"></stop>
+      <stop offset="0.55" stop-color="rgba(246,248,250,0)"></stop>
+    </linearGradient>
+    <linearGradient id="maplifeSeasonS" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="rgba(246,248,250,.9)"></stop>
+      <stop offset="0.3" stop-color="rgba(246,248,250,.45)"></stop>
+      <stop offset="0.52" stop-color="rgba(246,248,250,0)"></stop>
+    </linearGradient>
+    <clipPath id="landClip"><path d="${MAPGEO.LAND_PATH}" clip-rule="evenodd"></path></clipPath>
   </defs><g id="mapWorld">
     <rect class="ocean" x="-500" y="-350" width="2800" height="1600" fill="url(#oceanGrad)"></rect>
     <path class="graticule" d="${graticulePath()}"></path>
@@ -1720,28 +3079,58 @@ function buildMap() {
       <g id="provinceLayer">${provHtml}</g>
       <g id="terrainRelief">${reliefHtml}</g>
       <g id="occupiedLayer">${occHtml}</g>
+      <g id="cultureHatchLayer">${hatchHtml}</g>
     </g>
-    <path class="lakes" d="${MAPGEO.LAKES_PATH}"></path>
-    <path class="rivers rivers-2" d="${MAPGEO.RIVERS_TIER2}"></path>
-    <path class="rivers rivers-1" d="${MAPGEO.RIVERS_TIER1}"></path>
+    <g clip-path="url(#landClip)" pointer-events="none">
+      <rect class="maplife-season" id="seasonNorth" x="0" y="0" width="${MAP_W}" height="${MAP_H}" fill="url(#maplifeSeasonN)" opacity="0"></rect>
+      <rect class="maplife-season" id="seasonSouth" x="0" y="0" width="${MAP_W}" height="${MAP_H}" fill="url(#maplifeSeasonS)" opacity="0"></rect>
+    </g>
     <path class="prov-borders" d="${thinBorders}"></path>
     <path class="nation-borders-halo" id="nationBordersHalo" d=""></path>
     <path class="nation-borders" id="nationBorders" d=""></path>
+    <path class="lakes" d="${MAPGEO.LAKES_PATH}"></path>
+    <path class="rivers rivers-1-halo" d="${MAPGEO.RIVERS_TIER1}"></path>
+    <path class="rivers rivers-2" d="${MAPGEO.RIVERS_TIER2}"></path>
+    <path class="rivers rivers-1" d="${MAPGEO.RIVERS_TIER1}"></path>
+    <path class="rivers maplife-river-flow" d="${MAPGEO.RIVERS_TIER1}"></path>
     <path class="selected-border" id="selectedBorder" d=""></path>
     <path class="coast-shelf" d="${MAPGEO.LAND_PATH}"></path>
     <path class="coastline" d="${MAPGEO.LAND_PATH}"></path>
     <rect class="ocean-glow" x="-500" y="-350" width="2800" height="1600" fill="url(#oceanGlow)" pointer-events="none"></rect>
     <g id="nationLabels"></g>
+    <g id="cultureLabels">${CULTURE_LABELS.map(([name, lon, lat, size, angle, minK]) => {
+      const x = lonToX(lon); const y = latToY(lat);
+      return `<text class="culture-label" data-culture-label="${esc(name)}" data-min-k="${minK}" data-size="${size}"
+        x="${x}" y="${y}" transform="rotate(${angle} ${x} ${y})"
+        style="font-size:calc(${size}px * var(--invk) * var(--nation-scale, 1))">${esc(name)}</text>`;
+    }).join('')}</g>
     <g id="geoLabels">${geoLabelHtml(MAPGEO.SEA_LABELS, 'sea-label')}${geoLabelHtml(MAPGEO.REGION_LABELS, 'region-label')}${geoLabelHtml(MAPGEO.RANGE_LABELS, 'range-label')}${geoLabelHtml(MAPGEO.RIVER_LABELS, 'river-label')}</g>
     <g id="provLabels">${labelHtml}</g>
     <g id="iconLayer">${iconHtml}</g>
+    <g id="maplifeLayer"></g>
     <g id="moveArrows"></g><g id="armyLayer"></g><g id="battleLayer"></g>
   </g>`;
   const overlays = new Map($$('[data-occupied]', svg).map((el) => [el.dataset.occupied, el]));
+  const hatches = new Map($$('[data-culture-hatch]', svg).map((el) => [el.dataset.cultureHatch, el]));
   for (const el of $$('[data-province]', svg)) {
     G.provEls.set(el.dataset.province,
-      { poly: el, overlay: overlays.get(el.dataset.province), fill: null, selected: false });
+      { poly: el, overlay: overlays.get(el.dataset.province),
+        hatch: hatches.get(el.dataset.province), hatchSig: '',
+        title: el.querySelector('title'), fill: null, selected: false });
   }
+  for (const el of $$('[data-culture-label]', svg)) {
+    const size = parseFloat(el.dataset.size) || 12;
+    G.labelRecords.push({
+      el, x: parseFloat(el.getAttribute('x')), y: parseFloat(el.getAttribute('y')),
+      dyPx: 0, text: el.dataset.cultureLabel, kind: 'culture', fontPx: size,
+      minK: (parseFloat(el.dataset.minK) || 0) * 0.5, maxK: 36,
+      fade: [(parseFloat(el.dataset.minK) || 0) * 0.5,
+        (parseFloat(el.dataset.minK) || 0) * 0.5 + 0.8, 30.8, 36],
+      priority: 845, widthFactor: 0.95,
+      angle: parseFloat((el.getAttribute('transform') || '').match(/rotate\((-?[\d.]+)/)?.[1] || 0),
+    });
+  }
+  buildMinimap();
   // Label records for collision-aware layout.
   const provById = new Map(provs.map((p) => [String(p.id), p]));
   for (const el of $$('[data-label]', svg)) {
@@ -1771,8 +3160,10 @@ function buildMap() {
     G.labelRecords.push({
       el, x: parseFloat(el.getAttribute('x')), y: parseFloat(el.getAttribute('y')),
       dyPx: 0, text: el.dataset.geoLabel, kind: cls, fontPx: size,
-      minK: parseFloat(el.dataset.minK) || 0,
-      priority: (cls === 'sea' ? 700 : cls === 'region' ? 640 : cls === 'range' ? 590 : 540) + size,
+      minK: (parseFloat(el.dataset.minK) || 0) * (cls === 'river' ? 0.72 : 1),
+      // Rivers outrank even major-capital labels: Prut sits 42px from
+      // Iasi's label at Romania zoom and was losing to it.
+      priority: (cls === 'sea' ? 700 : cls === 'region' ? 640 : cls === 'range' ? 590 : 1005) + size,
       widthFactor: cls === 'sea' || cls === 'region' ? 0.92 : 0.66,
       angle: parseFloat((el.getAttribute('transform') || '').match(/rotate\((-?[\d.]+)/)?.[1] || 0),
     });
@@ -1788,17 +3179,41 @@ function buildMap() {
     });
   }
   G.armySig = ''; G.battleSig = ''; G.legendMode = null; G.lastZoomK = 0;
+  G.mapLifeSig = ''; G.seasonSig = '';
+  applyMapAnim(); startMapAnimFpsGuard();
   applyView();
   renderMapDynamic();
   scheduleLabelLayout(true);
 }
+// Formal state names for map labels where they fit the territory (data
+// has no formalName field). Regional repeats stay short (AUSTRIA/RUSSIA/
+// OTTOMANS at Romania zoom, MAPLIFE_EXTRA_NATION_LABELS above).
+const FORMAL_NATION_NAMES = {
+  AUS: 'AUSTRIAN EMPIRE', RUS: 'RUSSIAN EMPIRE', OTT: 'OTTOMAN EMPIRE',
+  PRU: 'KINGDOM OF PRUSSIA', FRA: 'KINGDOM OF FRANCE', SPA: 'SPAIN',
+  GBR: 'UNITED KINGDOM', QIN: 'QING CHINA', POR: 'PORTUGAL',
+  NLD: 'NETHERLANDS', BEL: 'KINGDOM OF BELGIUM',
+  DEN: 'KINGDOM OF DENMARK', GRE: 'KINGDOM OF GREECE',
+  SAR: 'KINGDOM OF SARDINIA', SIC: 'KINGDOM OF THE TWO SICILIES',
+  BAV: 'KINGDOM OF BAVARIA', SAX: 'KINGDOM OF SAXONY', HAN: 'KINGDOM OF HANOVER',
+  WUR: 'KINGDOM OF WURTTEMBERG', SWI: 'SWISS CONFEDERATION',
+  WAL: 'PRINCIPALITY OF WALLACHIA', MOL: 'PRINCIPALITY OF MOLDAVIA',
+  SRB: 'PRINCIPALITY OF SERBIA', MNE: 'PRINCIPALITY OF MONTENEGRO',
+  ROM: 'KINGDOM OF ROMANIA', GER: 'GERMAN EMPIRE', ITA: 'KINGDOM OF ITALY',
+  BUL: 'PRINCIPALITY OF BULGARIA', BRA: 'EMPIRE OF BRAZIL',
+  TEX: 'REPUBLIC OF TEXAS', CAN: 'BRITISH N. AMERICA', IND: 'BRITISH INDIA',
+  PRI: 'PRINCELY STATES', ETH: 'ETHIOPIAN EMPIRE', MOR: 'SULTANATE OF MOROCCO',
+  MAD: 'KINGDOM OF MADAGASCAR', SOK: 'SOKOTO CALIPHATE',
+};
 function rebuildNationLayer(provs) {
   // Nation borders + nation name labels, rebuilt only when ownership changes.
   const owner = new Map(provs.map((p) => [String(p.id), p.owner]));
   let nationD = '';
   for (const [a, b, d] of MAPGEO.BORDER_SEGMENTS) {
-    if (!b) { if (owner.get(a) && owner.get(a) !== 'UNC') nationD += d; }
-    else if (owner.get(a) !== owner.get(b)) nationD += d;
+    // b == null is a coastline segment. Drawing it as a national frontier
+    // outlined every island as its own country (Ireland read as independent
+    // of the UK); the coastline layer already draws the shore.
+    if (b && owner.get(a) !== owner.get(b)) nationD += d;
   }
   const nb = $('#nationBorders'); const halo = $('#nationBordersHalo');
   if (nb) nb.setAttribute('d', nationD);
@@ -1813,7 +3228,7 @@ function rebuildNationLayer(provs) {
   const records = [];
   for (const [id, list] of byOwner) {
     const area = list.reduce((s, p) => s + (MAPGEO.PROVINCE_AREA[p.id] || 0), 0);
-    if (area < 55) continue;
+    if (area < 30) continue; // Montenegro (35) still gets its name
     const anchor = NATION_LABEL_ANCHORS[id];
     let x; let y; let angle = 0;
     if (anchor) { x = lonToX(anchor[0]); y = latToY(anchor[1]); angle = anchor[2] || 0; }
@@ -1826,19 +3241,63 @@ function rebuildNationLayer(provs) {
       }
       x = cx / area; y = cy / area;
     }
-    const SHORT_NATION_NAMES = { AUS: 'AUSTRIA', RUS: 'RUSSIA', BRA: 'BRAZIL', ARG: 'ARGENTINA',
-      CAN: 'BRITISH N. AMERICA', TEX: 'TEXAS', JPN: 'JAPAN', SOK: 'SOKOTO', PRI: 'PRINCELY STATES',
-      SAR: 'SARDINIA', GBR: 'UNITED KINGDOM', QIN: 'QING CHINA', OTT: 'OTTOMAN EMPIRE' };
-    const name = SHORT_NATION_NAMES[id] || nationName(id).toUpperCase();
-    const size = clamp(9.5 + Math.sqrt(area) * 0.3, 11, 25) * clamp(13 / name.length, 0.62, 1);
-    html += `<text class="nation-label" data-nation-label="${esc(id)}" x="${x}" y="${y}"
-      transform="rotate(${angle} ${x} ${y})"
-      style="font-size:calc(${size.toFixed(1)}px * var(--invk))">${esc(name)}</text>`;
-    records.push({
-      x, y, dyPx: 0, text: name, kind: 'nation', fontPx: size,
-      minK: 0, maxK: area > 9000 ? 3.2 : 6.5,
-      priority: 760 + Math.min(80, Math.sqrt(area) / 2), widthFactor: 1.02, angle,
-    });
+    // Formal names where they fit the territory (data has no formalName
+    // field; name is already formal for AUS/RUS/OTT/SIC/IND). Regional
+    // repeats above stay short (AUSTRIA/RUSSIA/OTTOMANS at Romania zoom).
+    const name = FORMAL_NATION_NAMES[id] || nationName(id).toUpperCase();
+    // Real area sums run to 115k (RUS); sqrt scale keeps world labels
+    // atlas-sized instead of billboard-sized, long formal names shrink.
+    const size = clamp(10.5 + Math.sqrt(area) * 0.05, 11, 24) * clamp(14 / name.length, 0.58, 1);
+    // Small/medium nations keep their name at close zoom (Romania framing is
+    // k~30: the old 6.5 cap hid WALLACHIA/MOLDAVIA entirely). Only empires
+    // fade out once you are deep inside them; regional repeats below cover
+    // the neighbours at that framing.
+    // Anchor audit: a hand anchor that no longer sits in the nation's own
+    // territory (conquest, or a bad anchor) falls back to the area-weighted
+    // centroid of its provinces, so the name never floats over a neighbour.
+    {
+      let nearest = null; let nd = Infinity;
+      for (const p of provs) {
+        const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+        if (d < nd) { nd = d; nearest = p; }
+      }
+      if (!nearest || nearest.owner !== id) {
+        let cx = 0; let cy = 0;
+        for (const p of list) {
+          const a = MAPGEO.PROVINCE_AREA[p.id] || 1;
+          const c = MAPGEO.PROVINCE_CENTROID[p.id] || [p.x, p.y];
+          cx += c[0] * a; cy += c[1] * a;
+        }
+        x = cx / area; y = cy / area; angle = 0;
+      }
+    }
+    const pushLabel = (lx, ly, text, fs, fade, lang = 0, regional = false) => {
+      html += `<text class="nation-label" data-nation-label="${esc(id)}" x="${lx}" y="${ly}"
+        transform="rotate(${lang} ${lx} ${ly})"
+        style="font-size:calc(${fs.toFixed(1)}px * var(--invk) * var(--nation-scale, 1))">${esc(text)}</text>`;
+      records.push({
+        x: lx, y: ly, dyPx: 0, text, kind: 'nation', fontPx: fs, fade,
+        minK: fade[0], maxK: fade[3],
+        // Main label outranks its own regional repeat, so Europe reads
+        // AUSTRIAN EMPIRE once, not AUSTRIA twice; the repeat only wins
+        // when the main anchor is off-frame (Romania framing).
+        priority: (regional ? 838 : 862) + Math.min(28, Math.log10(Math.max(area, 10)) * 6),
+        widthFactor: 0.8, angle: lang,
+      });
+    };
+    pushLabel(x, y, name, size, NATION_LABEL_FADES[nationLabelTier(area)], angle);
+    for (const extra of MAPLIFE_EXTRA_NATION_LABELS[id] || []) {
+      const ex = lonToX(extra.lon); const ey = latToY(extra.lat);
+      // Only while the anchor still sits in their territory.
+      let nearest = null; let nd = Infinity;
+      for (const p of provs) {
+        const d = (p.x - ex) ** 2 + (p.y - ey) ** 2;
+        if (d < nd) { nd = d; nearest = p; }
+      }
+      if (nearest && nearest.owner === id && nd < 64) {
+        pushLabel(ex, ey, extra.text, extra.size, NATION_LABEL_FADES.regional, 0, true);
+      }
+    }
   }
   const layer = $('#nationLabels');
   if (layer) layer.innerHTML = html;
@@ -1851,7 +3310,12 @@ function scheduleLabelLayout(force = false) {
   if (!G.labelRecords) return;
   if (G.labelLayoutQueued && !force) return;
   G.labelLayoutQueued = true;
-  requestAnimationFrame(() => { G.labelLayoutQueued = false; layoutLabels(); });
+  // rAF can starve for seconds on a saturated machine, leaving labels
+  // laid out for a stale zoom; a timeout race bounds the staleness.
+  let done = false;
+  const run = () => { if (done) return; done = true; G.labelLayoutQueued = false; layoutLabels(); };
+  requestAnimationFrame(run);
+  setTimeout(run, 140);
 }
 function layoutLabels() {
   const svg = $('#map'); if (!svg || !G.labelRecords) return;
@@ -1861,30 +3325,53 @@ function layoutLabels() {
   const { x: vx, y: vy, k } = G.view;
   const records = [...(G.nationLabelRecords || []), ...G.labelRecords]
     .sort((a, b) => b.priority - a.priority);
-  const grid = new Map();
+  const grid = new Map(); const nationGrid = new Map();
   const CELL = 72;
-  const collides = (box) => {
-    const gx0 = Math.floor(box[0] / CELL); const gx1 = Math.floor(box[2] / CELL);
-    const gy0 = Math.floor(box[1] / CELL); const gy1 = Math.floor(box[3] / CELL);
+  // Oriented boxes: a rotated label's axis-aligned box is mostly empty
+  // (UNITED KINGDOM at -54deg claimed a 257x222px block and collided with
+  // half of Europe, so it never showed). Grid-index by AABB, test by
+  // separating axes on the real rotated rectangle.
+  const obbHit = (a, b) => {
+    const dx = b.cx - a.cx; const dy = b.cy - a.cy;
+    for (const [ux, uy] of [[a.cos, a.sin], [-a.sin, a.cos], [b.cos, b.sin], [-b.sin, b.cos]]) {
+      const dist = Math.abs(dx * ux + dy * uy);
+      const ra = a.hw * Math.abs(ux * a.cos + uy * a.sin) + a.hh * Math.abs(-ux * a.sin + uy * a.cos);
+      const rb = b.hw * Math.abs(ux * b.cos + uy * b.sin) + b.hh * Math.abs(-ux * b.sin + uy * b.cos);
+      if (dist > ra + rb) return false;
+    }
+    return true;
+  };
+  const collides = (box, g = grid) => {
+    const gx0 = Math.floor(box.aabb[0] / CELL); const gx1 = Math.floor(box.aabb[2] / CELL);
+    const gy0 = Math.floor(box.aabb[1] / CELL); const gy1 = Math.floor(box.aabb[3] / CELL);
+    const seen = new Set();
     for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
-      for (const b of grid.get(`${gx},${gy}`) || []) {
-        if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return true;
+      for (const b of g.get(`${gx},${gy}`) || []) {
+        if (seen.has(b)) continue; seen.add(b);
+        if (obbHit(box, b)) return true;
       }
     }
     return false;
   };
-  const place = (box) => {
-    const gx0 = Math.floor(box[0] / CELL); const gx1 = Math.floor(box[2] / CELL);
-    const gy0 = Math.floor(box[1] / CELL); const gy1 = Math.floor(box[3] / CELL);
+  const place = (box, g = grid) => {
+    const gx0 = Math.floor(box.aabb[0] / CELL); const gx1 = Math.floor(box.aabb[2] / CELL);
+    const gy0 = Math.floor(box.aabb[1] / CELL); const gy1 = Math.floor(box.aabb[3] / CELL);
     for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
       const key = `${gx},${gy}`;
-      if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push(box);
+      if (!g.has(key)) g.set(key, []);
+      g.get(key).push(box);
     }
   };
   const smallScreen = rect.width < 860;
+  const nationScale = clamp(0.88 + 0.17 * Math.log2(Math.max(k, 1)), 0.88, 1.8) *
+    (smallScreen ? 0.72 : 1);
   for (const r of records) {
-    if (k < r.minK || (r.maxK && k > r.maxK)) { r.el.style.display = 'none'; continue; }
+    if (r.kind === 'culture' && G.mapMode !== 'culture') { r.el.style.display = 'none'; continue; }
+    if (r.kind === 'nation' && (G.mapMode === 'culture' || G.mapMode === 'religion')) { r.el.style.display = 'none'; continue; }
+    const fadeOpacity = r.fade ? labelOpacityAtK(r.fade, k) : 1;
+    if (fadeOpacity <= 0.01 || k < r.minK || (r.maxK && k > r.maxK)) {
+      r.el.style.display = 'none'; continue;
+    }
     // Phone: fewer labels at region zoom (capitals/majors only), full
     // density returns as you pinch in. Also cheaper layout passes.
     if (smallScreen && r.kind === 'province' && k < 5 && r.priority < 905) {
@@ -1895,15 +3382,20 @@ function layoutLabels() {
     if (sx < -160 || sy < -60 || sx > rect.width + 160 || sy > rect.height + 60) {
       r.el.style.display = 'none'; continue;
     }
-    const w = r.text.length * r.fontPx * (r.widthFactor || 0.58) + 6;
-    const h = r.fontPx * 1.22;
-    const rad = Math.abs((r.angle || 0) * Math.PI / 180);
-    const bw = w * Math.cos(rad) + h * Math.sin(rad);
-    const bh = w * Math.sin(rad) + h * Math.cos(rad);
-    const box = [sx - bw / 2, sy - bh / 2, sx + bw / 2, sy + bh / 2];
-    if (collides(box)) { r.el.style.display = 'none'; continue; }
-    place(box);
+    const effPx = r.fontPx * (r.kind === 'nation' || r.kind === 'culture' ? nationScale : 1);
+    const w = r.text.length * effPx * (r.widthFactor || 0.58) + 6;
+    const h = effPx * 1.22;
+    const rad = (r.angle || 0) * Math.PI / 180;
+    const cos = Math.cos(rad); const sin = Math.sin(rad);
+    const bw = w * Math.abs(cos) + h * Math.abs(sin);
+    const bh = w * Math.abs(sin) + h * Math.abs(cos);
+    const box = { cx: sx, cy: sy, hw: w / 2, hh: h / 2, cos, sin,
+      aabb: [sx - bw / 2, sy - bh / 2, sx + bw / 2, sy + bh / 2] };
+    const g = r.kind === 'nation' || r.kind === 'culture' ? nationGrid : grid;
+    if (fadeOpacity > 0.35 && collides(box, g)) { r.el.style.display = 'none'; continue; }
+    if (fadeOpacity > 0.35) place(box, g);
     r.el.style.display = '';
+    if (r.fade) r.el.style.opacity = fadeOpacity.toFixed(3);
     if (r.kind === 'province') {
       r.el.setAttribute('x', r.x);
       r.el.setAttribute('y', r.y + (r.dyPx || 0) / (k * s));
@@ -1933,9 +3425,21 @@ function applyView() {
   if (!G.lastZoomK || Math.abs(k - G.lastZoomK) / G.lastZoomK > 0.01) {
     G.lastZoomK = k;
     svg.style.setProperty('--invk', String(1 / k));
+    svg.style.setProperty('--nation-scale', String(
+      clamp(0.88 + 0.17 * Math.log2(Math.max(k, 1)), 0.88, 1.8) *
+      (typeof window !== 'undefined' && window.innerWidth <= 860 ? 0.72 : 1)));
     svg.style.setProperty('--army-scale', String(clamp(0.95 / k, 0.04, 1.05)));
+    // Hatch/stripe patterns are userSpaceOnUse: without rescaling, the
+    // culture minority stripes are invisible at world zoom and billboard
+    // stripes at Romania zoom. Keep them ~constant on screen.
+    const patScale = clamp(6 / k, 0.16, 2.2).toFixed(3);
+    for (const pat of svg.querySelectorAll('pattern[id^="cultHatch-"], #occupationStripes')) {
+      pat.setAttribute('patternTransform', `rotate(45) scale(${patScale})`);
+    }
   }
   scheduleLabelLayout();
+  updateMinimap();
+  if (G.mapMode === 'culture' && G.state) updateCultureLegend(allProvinces());
 }
 function visibleSize() {
   // Size of the letterboxed viewport in viewBox units (meet: one axis is
@@ -2031,32 +3535,60 @@ function provinceFill(p, ctx = null) {
           .reduce((sum, a) => sum + (a.brigades?.length || 0), 0);
       return n ? scaleColor(n, 1, 24, '#e8c9a0', '#7a2e22') : '#ddd2b2';
     }
+    case 'religion': {
+      return RELIGION_COLORS[String(p.religion || '').toLowerCase()] || '#cbbd96';
+    }
     case 'culture': {
+      // Majority hue, saturation = share: a 90% Romanian province reads
+      // solid blue, a 45% plurality washes toward parchment.
+      const shares = cultureShares(p);
       const c = majorityCulture(p);
-      return CULTURE_COLORS[c] || '#b8a888';
+      const col = CULTURE_COLORS[c] || '#b8a888';
+      return mixHex(col, '#e8dfc8', clamp(1 - (shares[c] || 0), 0, 1) * 0.72);
     }
     default: { // political: controller tint over owner colour
       if (isUncolonized(p)) return '#cfc3a4'; // pale, unclaimed-looking
-      const base = nationColor(p.owner);
+      let base = nationColor(p.owner);
+      // Subjects/colonies wear a related shade of the overlord's hue.
+      const overlord = ctx?.suzerain?.get(p.owner);
+      if (overlord && overlord !== p.owner) {
+        base = shade(mixHex(base, nationColor(overlord), 0.32), 1.12);
+      }
       return p.controller && p.controller !== p.owner ? shade(nationColor(p.controller), 1.25) : base;
     }
   }
 }
+function mixHex(a, b, t) {
+  const parse = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || ''));
+    if (!m) return [184, 168, 136]; const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const A = parse(a); const B = parse(b);
+  return '#' + A.map((c, i) => Math.round(c + (B[i] - c) * clamp(t, 0, 1))
+    .toString(16).padStart(2, '0')).join('');
+}
 function provinceFillOpacity(p) {
+  if (G.mapMode === 'culture' || G.mapMode === 'religion') return 0.78;
   // Translucent tint over the shaded-relief base, per map mode.
   if (G.mapMode === 'terrain') return 0.34;
   if (G.mapMode === 'political') return isUncolonized(p) ? 0.28 : 0.46;
   return 0.62;
 }
+const RELIGION_COLORS = {
+  catholic: '#b08a3a', protestant: '#5a7a9e', orthodox: '#7a4a6e',
+  muslim: '#3f8c6a', sunni: '#3f8c6a', shia: '#2e6a5a', hindu: '#c97b3f',
+  buddhist: '#c9a227', confucian: '#a86a4a', shinto: '#b04a4a',
+  jewish: '#4a6a9e', animist: '#8a7a5a', sikh: '#d97b2e', coptic: '#6e5a8c',
+};
 const MAP_LEGENDS = {
-  political: 'Political — owner tint over shaded relief; heavy line = national frontier, fine line = province border; stripes = occupied; pale = uncolonized. ★ capital · ♜ fort · ⚓ port.',
-  culture: () => 'Culture — majority culture: ' + Object.entries(CULTURE_COLORS).slice(0, 12)
-    .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
+  political: 'Political · heavy line = frontier · blue = rivers · lighter shade = subject/colony of the overlord · stripes = occupied · pale = uncolonized. ★ capital · ⚒ building',
+  culture: 'Culture · saturation = majority share · hatching = minority over 20%.',
   terrain: () => 'Terrain — relief shading with terrain tint: ' + Object.entries(TERRAIN_COLORS)
     .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
   population: 'Population — pale = sparse, dark red = dense (thousands of pops).',
   industry: 'Industry — total building levels; dark navy = industrial heartland.',
   military: 'Military — brigades present; dark red = large concentration.',
+  religion: () => 'Religion — province faith: ' + Object.entries(RELIGION_COLORS)
+    .map(([k, v]) => `<span class="sw" style="background:${v}"></span>${esc(titleCase(k))}`).join(' '),
 };
 function renderMapDynamic() {
   if (!G.state) return;
@@ -2064,6 +3596,13 @@ function renderMapDynamic() {
   const svg = $('#map');
   if (svg && svg.dataset.mode !== G.mapMode) svg.dataset.mode = G.mapMode;
   let ctx = null;
+  if (G.mapMode === 'political') {
+    const suzerain = new Map();
+    for (const p of allProvinces()) {
+      if (p.owner && !suzerain.has(p.owner)) suzerain.set(p.owner, suzerainOfNation(p.owner));
+    }
+    ctx = { suzerain };
+  }
   if (G.mapMode === 'military') {
     const brigadesByProv = new Map();
     for (const a of armiesList()) {
@@ -2088,7 +3627,23 @@ function renderMapDynamic() {
     const selected = String(G.selectedProvince) === String(p.id);
     if (els.selected !== selected) { els.selected = selected; els.poly.classList.toggle('selected', selected); }
     const occupied = !!(p.controller && p.controller !== p.owner);
-    if (els.overlay && els.overlay.hidden === occupied) els.overlay.hidden = !occupied;
+    if (els.overlay && els.occupied !== occupied) {
+      els.occupied = occupied;
+      els.overlay.style.display = occupied ? '' : 'none';
+    }
+    if (els.hatch) {
+      let hatchSig = '';
+      if (G.mapMode === 'culture') {
+        const shares = Object.entries(cultureShares(p)).sort((a, b) => b[1] - a[1]);
+        const minority = shares[1];
+        if (minority && minority[1] > 0.2) hatchSig = minority[0];
+      }
+      if (els.hatchSig !== hatchSig) {
+        els.hatchSig = hatchSig;
+        els.hatch.style.display = hatchSig ? '' : 'none';
+        if (hatchSig) els.hatch.setAttribute('fill', `url(#cultHatch-${hatchSig})`);
+      }
+    }
   }
   const ownerSig = provs.map((p) => p.owner).join(',');
   if (ownerSig !== G.ownerSig) {
@@ -2110,11 +3665,18 @@ function renderMapDynamic() {
     $$('#mapModes .mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === G.mapMode));
     const legend = $('#mapLegend');
     if (legend) {
+      if (typeof window !== 'undefined' && window.innerWidth <= 860 &&
+          !legend.dataset.touched) legend.classList.add('legend-collapsed');
       const l = MAP_LEGENDS[G.mapMode];
-      legend.innerHTML = typeof l === 'function' ? l() : esc(l || '');
+      legend.innerHTML = legendHtml(typeof l === 'function' ? l() : esc(l || ''));
     }
+    G.cultureLegendSig = '';
+    scheduleLabelLayout(true);
+    updateProvinceTitles(provs);
   }
+  if (G.mapMode === 'culture') updateCultureLegend(provs);
   renderArmiesAndBattles();
+  renderMapLife(provs);
 }
 function renderArmiesAndBattles() {
   const armyLayer = $('#armyLayer'); const battleLayer = $('#battleLayer'); const arrowLayer = $('#moveArrows');
@@ -2149,9 +3711,13 @@ function renderArmiesAndBattles() {
       </g>`;
       const path = a.move?.path;
       if (Array.isArray(path) && path.length) {
-        const dest = prov(path[path.length - 1]);
-        if (isNum(dest.x)) {
-          arrowHtml += `<line class="move-arrow" x1="${cx}" y1="${cy}" x2="${dest.x}" y2="${dest.y}" marker-end="url(#arrowHead)"></line>`;
+        const pts = [`${cx},${cy}`];
+        for (const pid of path) {
+          const pp = prov(pid);
+          if (isNum(pp.x)) pts.push(`${pp.x},${pp.y}`);
+        }
+        if (pts.length > 1) {
+          arrowHtml += `<polyline class="move-arrow" points="${pts.join(' ')}" marker-end="url(#arrowHead)"></polyline>`;
         }
       }
     });
@@ -2173,10 +3739,258 @@ function renderArmiesAndBattles() {
       battleLayer.innerHTML = battles.map((b) => {
         const p = prov(b.province);
         if (!isNum(p.x)) return '';
-        return `<text class="battle-marker" data-battle="${esc(b.id)}" x="${p.x}" y="${p.y}">⚔<title>Battle of ${esc(p.name)}</title></text>`;
+        return `<circle class="maplife-battle-ring" cx="${p.x}" cy="${p.y}" r="0.5"></circle>
+          <circle class="maplife-battle-ring maplife-ring-late" cx="${p.x}" cy="${p.y}" r="0.5"></circle>
+          <text class="battle-marker" data-battle="${esc(b.id)}" x="${p.x}" y="${p.y}">⚔<title>Battle of ${esc(p.name)}</title></text>`;
       }).join('');
     }
   }
+}
+/* ---------------- map life: quiet motion, informative first ----------------
+   CSS/SVG-overlay animation only; nothing here redraws geography per frame.
+   Toggle: ☰ menu "Map motion" (persisted; default off under
+   prefers-reduced-motion). Reduced tier (small screens / low fps) drops the
+   river-flow overlay and trade dash motion, keeping the cheap, informative
+   pulses (battle rings, construction pips, march arrows). */
+function applyMapAnim() {
+  const svg = $('#map'); if (!svg) return;
+  svg.classList.toggle('maplife-off', !G.mapAnim);
+  const small = typeof window !== 'undefined' && window.innerWidth <= 860;
+  svg.classList.toggle('maplife-reduced', !!G.mapAnimReduced || small);
+  try {
+    if (!G.mapAnim || G.mapAnimReduced || small) svg.pauseAnimations?.();
+    else svg.unpauseAnimations?.();
+  } catch { /* SMIL unsupported: ships simply drift */ }
+}
+function startMapAnimFpsGuard() {
+  if (G.mapFpsGuardStarted || typeof requestAnimationFrame !== 'function') return;
+  G.mapFpsGuardStarted = true;
+  let frames = 0; let windowStart = performance.now(); let badWindows = 0;
+  let warmupUntil = windowStart + 6000; // ignore start-up jank
+  const step = (now) => {
+    if (!G.mapAnim || G.mapAnimReduced) return; // nothing left to protect
+    if (now < warmupUntil) { windowStart = now; requestAnimationFrame(step); return; }
+    frames++;
+    if (now - windowStart >= 4000) {
+      const fps = frames / ((now - windowStart) / 1000);
+      frames = 0; windowStart = now;
+      if (fps < 12 && !document.hidden) {
+        if (++badWindows >= 2) {
+          G.mapAnimReduced = true; applyMapAnim();
+          console.info(`Map motion reduced: sustained ${fps.toFixed(0)} fps.`);
+          return;
+        }
+      } else badWindows = 0;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function capitalPoint(nationId) {
+  const capId = nationState(nationId).capital || nationDef(nationId).capital;
+  if (!capId) return null;
+  const p = prov(capId);
+  return isNum(p.x) ? p : null;
+}
+function renderMapLife(provs) {
+  const layer = $('#maplifeLayer'); if (!layer || !G.state) return;
+  // Seasonal tint: pale north in northern winter, pale south in southern.
+  const month = clamp(G.state.date?.m || 1, 1, 12);
+  if (G.seasonSig !== month) {
+    G.seasonSig = month;
+    const north = [1, 0.85, 0.45, 0.12, 0, 0, 0, 0, 0.05, 0.3, 0.7, 0.95][month - 1];
+    const south = [0, 0, 0.05, 0.3, 0.7, 0.95, 1, 0.85, 0.45, 0.12, 0, 0][month - 1];
+    $('#seasonNorth')?.setAttribute('opacity', String((north * 0.34).toFixed(3)));
+    $('#seasonSouth')?.setAttribute('opacity', String((south * 0.3).toFixed(3)));
+  }
+  // Construction pins (every nation's queue) + focus nation's trade arcs.
+  // Weeks remaining mirrors the sim's weekly allocation: capacity
+  // (nation._constructionCapacity, stored each week) split gov/private by
+  // law share, weighted 1/(queue index+1) within each side.
+  const pinsByProv = new Map();
+  const owners = new Set(provs.map((p) => p.owner).filter((o) => o && o !== 'UNC'));
+  for (const id of owners) {
+    const n = nationState(id);
+    const queue = n.constructionQueue || [];
+    if (!queue.length) continue;
+    let capacity = isNum(n._constructionCapacity) ? n._constructionCapacity : 0;
+    if (!capacity) { // first week of a fresh queue: mirror the sim's base
+      capacity = 4;
+      for (const p of provs) {
+        if (p.owner !== id) continue;
+        const cs = p.buildings?.construction_sector;
+        if (cs) capacity += 6 * (cs.level || 0) * (cs.employment ?? 0.4);
+      }
+    }
+    let privShare = 0.5;
+    try { privShare = sim().privateConstructionRules?.(n)?.capacityShare ?? 0.5; } catch { /* keep */ }
+    const hasPriv = queue.some((q) => q.private);
+    const hasGov = queue.some((q) => !q.private);
+    const wSum = (priv) => queue.reduce((x, q, i) => x + (!!q.private === priv ? 1 / (i + 1) : 0), 0);
+    queue.forEach((q, i) => {
+      if (!q?.province) return;
+      const cap = !hasPriv || !hasGov ? capacity
+        : capacity * (q.private ? privShare : 1 - privShare);
+      const points = cap * (1 / (i + 1)) / Math.max(1e-9, wSum(!!q.private));
+      const remaining = Math.max(0, (q.cost || 0) - (q.progress || 0));
+      const paused = !!q.paused || points <= 0.01;
+      const weeks = paused ? null : Math.max(1, Math.ceil(remaining / points));
+      const key = String(q.province);
+      if (!pinsByProv.has(key)) pinsByProv.set(key, []);
+      pinsByProv.get(key).push({ building: q.building, private: !!q.private,
+        investor: q.investor, weeks, paused, focus: id === focusNation() });
+    });
+  }
+  const focus = focusNation();
+  const routes = (nationState(focus).tradeRoutes || []).slice(0, 12);
+  const sig = `${G.mapMode}|${focus}|` +
+    [...pinsByProv.entries()].map(([k, v]) =>
+      `${k}:${v.map((x) => `${x.building}${x.private ? 'p' : 'g'}${x.paused ? '!' : x.weeks}`).join('+')}`).join(',') + '|' +
+    routes.map((r) => `${r.partner}:${r.importing ? 1 : 0}:${r.level || 1}`).join(',');
+  if (sig === G.mapLifeSig) return;
+  G.mapLifeSig = sig;
+  let html = '';
+  if (G.mapMode === 'political') {
+    const from = capitalPoint(focus);
+    if (from) {
+      for (const r of routes) {
+        const to = capitalPoint(r.partner);
+        if (!to || to === from) continue;
+        const mx = (from.x + to.x) / 2; const my = (from.y + to.y) / 2;
+        const dx = to.x - from.x; const dy = to.y - from.y;
+        const lift = clamp(Math.hypot(dx, dy) * 0.18, 4, 60);
+        const cxp = mx; const cyp = my - lift;
+        const arcId = `maplifeArc${html.length}`;
+        html += `<path id="${arcId}" class="maplife-trade${r.importing ? ' maplife-trade-in' : ''}"
+          d="M${from.x} ${from.y}Q${cxp.toFixed(1)} ${cyp.toFixed(1)} ${to.x} ${to.y}"
+          style="stroke-width:calc(${(1.1 + Math.min(3, r.level || 1) * 0.45).toFixed(2)}px * var(--invk))"><title>Trade with ${esc(nationName(r.partner))}</title></path>`;
+        // A small ship drifts the arc when both ends are ports/coastal.
+        if ((from.port || from.coastal) && (to.port || to.coastal)) {
+          const dur = clamp(Math.hypot(dx, dy) / 6, 14, 60).toFixed(0);
+          html += `<g class="maplife-ship"><path d="M-4 2.5L4 2.5L2.6 5L-2.6 5Z M0 2.5L0-4.5L3.4 1.5L0 1.5Z"></path>
+            <animateMotion dur="${dur}s" repeatCount="indefinite" rotate="auto"${r.importing ? ' keyPoints="1;0" keyTimes="0;1" calcMode="linear"' : ''}>
+            <mpath href="#${arcId}"></mpath></animateMotion></g>`;
+        }
+      }
+    }
+  }
+  // Focus nation's pins first so the cap never hides the player's own work.
+  const pinEntries = [...pinsByProv.entries()]
+    .sort((a, b) => (b[1].some((x) => x.focus) ? 1 : 0) - (a[1].some((x) => x.focus) ? 1 : 0))
+    .slice(0, 48);
+  for (const [provId, pins] of pinEntries) {
+    const p = prov(provId);
+    if (!isNum(p.x)) continue;
+    pins.slice(0, 3).forEach((pin, i) => {
+      const def = getOf(data().BUILDINGS, pin.building) || {};
+      const label = pin.paused ? '⏸' : pin.weeks > 104 ? `${Math.round(pin.weeks / 52)}y` : `${pin.weeks}w`;
+      const who = pin.private ? `private (${pin.investor || 'investors'})` : 'government';
+      html += `<g class="maplife-build${pin.private ? ' maplife-build-private' : ''}${pin.paused ? ' maplife-build-paused' : ''}"
+        style="transform:translate(${p.x}px, ${p.y}px) scale(var(--invk))">
+        <g transform="translate(${16 + i * 7} ${-17 - i * 13})">
+          <rect x="-17" y="-9" width="34" height="17" rx="4"></rect>
+          <text class="maplife-pin-glyph" x="-8" y="0.5">⚒</text>
+          <text class="maplife-pin-weeks" x="5.5" y="0.5">${esc(label)}</text>
+        </g>
+        <title>${esc(def.name || titleCase(pin.building))} in ${esc(p.name)} — ${who}${pin.paused ? ', paused' : `, ~${pin.weeks} weeks left`}</title></g>`;
+    });
+    if (pins.length > 3) {
+      html += `<g class="maplife-build maplife-build-more"
+        style="transform:translate(${p.x}px, ${p.y}px) scale(var(--invk))">
+        <g transform="translate(23 -56)"><rect x="-13" y="-8" width="26" height="15" rx="4"></rect>
+        <text class="maplife-pin-weeks" x="0" y="0.5">+${pins.length - 3}</text></g>
+        <title>${pins.length} projects in ${esc(p.name)}</title></g>`;
+    }
+  }
+  layer.innerHTML = html;
+}
+function updateProvinceTitles(provs) {
+  // Culture mode tooltip: breakdown + discrimination status (defensive:
+  // politics worker owns the model; read whatever fields exist).
+  for (const p of provs) {
+    const els = G.provEls.get(String(p.id));
+    if (!els?.title) continue;
+    if (G.mapMode !== 'culture') {
+      els.title.textContent = `${p.name}${isUncolonized(p) ? ' — uncolonized' : ''}`;
+      continue;
+    }
+    const shares = Object.entries(cultureShares(p)).sort((a, b) => b[1] - a[1]);
+    const parts = shares.slice(0, 4)
+      .map(([c, v]) => `${titleCase(c)} ${Math.round(v * 100)}%`).join(' · ');
+    const n = nationState(p.owner);
+    const law = n.laws?.religion_citizenship || n.citizenshipLaw;
+    // Same formula as politics.updateProvinceRadicals: share that is not
+    // the capital's majority culture, weighted by citizenship law.
+    let disc = null;
+    const capId = n.capital || nationDef(p.owner).capital;
+    const capProv = capId ? prov(capId) : null;
+    const capCulture = capProv
+      ? Object.entries(cultureShares(capProv)).sort((a, b) => b[1] - a[1])[0]?.[0] : null;
+    if (capCulture) {
+      const factor = law === 'state_religion' ? 1.25
+        : law === 'tolerated_minorities' ? 0.9
+        : law === 'separation_church_state' ? 0.7 : 0.45;
+      disc = clamp((1 - (cultureShares(p)[capCulture] || 0)) * factor, 0, 1);
+    }
+    els.title.textContent = `${p.name} — ${parts || 'no culture data'}` +
+      (disc != null && disc > 0.01 ? ` · discrimination ${Math.round(disc * 100)}%` : '') +
+      (law ? ` · ${titleCase(String(law))}` : '');
+  }
+}
+function legendHtml(body) {
+  const collapsed = document.querySelector('#mapLegend')?.classList.contains('legend-collapsed');
+  return `<button type="button" class="legend-toggle" data-action="legend-toggle"
+    aria-label="${collapsed ? 'Show map legend' : 'Hide map legend'}">${collapsed ? 'ⓘ Legend' : '×'}</button>
+    <span class="legend-body">${body}</span>`;
+}
+function updateCultureLegend(provs) {
+  const legend = $('#mapLegend'); if (!legend) return;
+  const { x: vx, y: vy, k } = G.view;
+  const x0 = -vx / k; const x1 = (MAP_W - vx) / k;
+  const y0 = -vy / k; const y1 = (MAP_H - vy) / k;
+  const sig = [x0, y0, x1, y1].map((v) => Math.round(v / 40)).join(',');
+  if (sig === G.cultureLegendSig) return;
+  G.cultureLegendSig = sig;
+  const totals = new Map(); let pop = 0;
+  for (const p of provs) {
+    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
+    const w = p.pop || 0; pop += w;
+    for (const [c, v] of Object.entries(cultureShares(p))) {
+      totals.set(c, (totals.get(c) || 0) + w * v);
+    }
+  }
+  const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  legend.innerHTML = legendHtml('Culture · saturation = share · hatching = minority over 20%.<br>' +
+    top.map(([c, v]) => `<span class="sw" style="background:${CULTURE_COLORS[c] || '#b8a888'}"></span>${esc(titleCase(c))} ${pop ? Math.round(v / pop * 100) : 0}%`).join(' '));
+}
+/* Minimap (laptop): parchment world + viewport box; click jumps camera.
+   Injected from the map section so index.html stays untouched. */
+function buildMinimap() {
+  const wrap = $('#mapWrap'); if (!wrap || $('#minimap')) return;
+  const el = document.createElement('div');
+  el.id = 'minimap';
+  el.innerHTML = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" aria-label="Minimap — click to jump">
+    <rect x="0" y="0" width="${MAP_W}" height="${MAP_H}" class="minimap-sea"></rect>
+    <path class="minimap-land" d="${MAPGEO.LAND_PATH}"></path>
+    <rect id="minimapView" class="minimap-view" x="0" y="0" width="${MAP_W}" height="${MAP_H}"></rect>
+  </svg>`;
+  wrap.appendChild(el);
+  el.addEventListener('pointerdown', (e) => {
+    const r = el.getBoundingClientRect();
+    const mx = (e.clientX - r.left) / r.width * MAP_W;
+    const my = (e.clientY - r.top) / r.height * MAP_H;
+    const k = Math.max(G.view.k, 1.6);
+    animateViewTo({ k, x: MAP_W / 2 - mx * k, y: MAP_H / 2 - my * k }, null);
+  });
+  updateMinimap();
+}
+function updateMinimap() {
+  const rect = $('#minimapView'); if (!rect) return;
+  const { x: vx, y: vy, k } = G.view;
+  rect.setAttribute('x', String(clamp(-vx / k, 0, MAP_W)));
+  rect.setAttribute('y', String(clamp(-vy / k, 0, MAP_H)));
+  rect.setAttribute('width', String(clamp(MAP_W / k, 8, MAP_W)));
+  rect.setAttribute('height', String(clamp(MAP_H / k, 8, MAP_H)));
 }
 function selectProvince(id, { openPanel = true } = {}) {
   G.selectedProvince = id;
@@ -2242,9 +4056,49 @@ function wireMap() {
     const armyEl = hit?.closest?.('[data-army]');
     if (armyEl) { selectArmy(armyEl.dataset.army); return; }
     const provEl = hit?.closest?.('[data-province]');
+    // Iceland/Crimea have no province of their own: their geometry is
+    // merged into Copenhagen/Odessa, so a click there would open the
+    // wrong province panel. Name the place and inspect its 1836 holder
+    // instead (until data/geometry gives them provinces; the guard
+    // lets a real Iceland/Crimea province take the click when it lands).
+    if (!G.moveMode) {
+      const pt = svgPoint({ clientX, clientY });
+      const lon = xToLon((pt.x - G.view.x) / G.view.k);
+      const lat = yToLat((pt.y - G.view.y) / G.view.k);
+      const known = lon > -26 && lon < -10 && lat > 62 && lat < 68
+        ? ['Iceland', 'DEN', 'a Danish dependency', /iceland|reykjavik/i]
+        : lon > 31.5 && lon < 37.5 && lat > 43.8 && lat < 46.8
+          ? ['Crimea', 'RUS', 'part of the Russian Empire', /crimea|sevastopol|simferopol/i] : null;
+      const hitName = provEl ? (prov(provEl.dataset.province).name || '') : '';
+      if (known && !known[3].test(hitName)) {
+        toast(`${known[0]} — ${known[2]} in 1836; no province here yet, inspecting ${nationName(known[1])}.`);
+        if (nationExists(known[1])) {
+          G.inspectedNation = known[1];
+          renderTop(); renderHistoryWatch(true);
+          G.panelDirty = true; renderPanel(true);
+        }
+        return;
+      }
+    }
     if (provEl) {
       if (G.moveMode && G.selectedArmy) orderSelectedArmyTo(provEl.dataset.province);
       else selectProvince(provEl.dataset.province);
+      return;
+    }
+    // Land with no province (Iceland, Crimea: drawn land, no province in
+    // the data) must not be a silent dead click: name it, and inspect the
+    // state that held it in 1836 (data/geometry gap, pinned by
+    // tests/map-hit-test.test.js until provinces exist there).
+    const land = svg.querySelector('.land-base');
+    if (land?.isPointInFill) {
+      const pt = svgPoint({ clientX, clientY });
+      const wx = (pt.x - G.view.x) / G.view.k;
+      const wy = (pt.y - G.view.y) / G.view.k;
+      try {
+        if (land.isPointInFill(new DOMPoint(wx, wy))) {
+          toast('No province here yet — this land is on the map but outside the province system.');
+        }
+      } catch { /* isPointInFill unsupported: stay silent */ }
     }
   };
   const clearLongPress = () => {
@@ -2402,7 +4256,7 @@ function explainModifier(m) {
   if (t.includes('fort')) return 'Fortifications multiply the defender: siege guns or numbers are needed.';
   if (t.includes('pass') || t.includes('mountain')) return 'Narrow frontage in the passes: only a few brigades can fight at once, so quality beats quantity.';
   if (t.includes('dice')) return 'The daily dice: fortune favours neither side for long.';
-  if (t.includes('general')) return 'General skill shifts every daily roll.';
+  if (t.includes('general')) return 'The commanding general shifts every daily roll by his attack/defence trait; a leaderless side fights at -1. Promote generals from the officer corps in Military > Generals & admirals.';
   if (t.includes('terrain') || t.includes('forest') || t.includes('hill') || t.includes('marsh')) return 'Terrain favours the defender who chose the ground.';
   if (t.includes('tech')) return 'Better weapons and doctrine tell in every exchange.';
   if (t.includes('entrench')) return 'Entrenched defenders are hard to shift without artillery.';
@@ -2416,12 +4270,12 @@ function battleReportHtml(b) {
   const sideHtml = (label, list, org, casualties) => {
     const byType = {};
     for (const a of list) for (const br of a.brigades || []) byType[br.type] = (byType[br.type] || 0) + 1;
-    const generals = list.map((a) => getOf(data().GENERALS, a.general)?.name).filter(Boolean);
+    const generals = list.map((a) => a.general ? commanderDetailOf(a.general) : null).filter(Boolean);
     return `<div class="play-side"><h4>${label}</h4>
       <div>${[...new Set(list.map((a) => nationName(a.nation)))].join(', ') || '—'}</div>
       <div class="muted">${Object.entries(byType).map(([t, c]) =>
         `${c}× ${esc(getOf(data().UNIT_TYPES, t)?.name || titleCase(t))}${/artillery|gun/.test(t) ? ' (back row)' : ''}`).join(' · ') || 'no brigades'}</div>
-      <div class="muted">General${generals.length > 1 ? 's' : ''}: ${generals.map(esc).join(', ') || 'none'}</div>
+      <div class="muted">General${generals.length > 1 ? 's' : ''}: ${generals.length ? generals.map((g) => `${esc(g.name)} (${esc(genTraitText(g))})`).join(', ') : 'none — -1 to every battle roll'}</div>
       ${barRow('Organisation', clamp(org || 0, 0, 100), fmt(org), (org || 0) < 35 ? 'bad' : 'good')}
       <div class="muted">Casualties so far: ${fmt(casualties)} men</div></div>`;
   };
@@ -2481,7 +4335,7 @@ function outlinerSectionsHtml(focus, armies, fleets, battles, warnings, plays) {
       ? a.brigades.reduce((sum, b) => sum + (isNum(b.org) ? b.org : 100), 0) / a.brigades.length : 100;
     return `<button type="button" class="outliner-row" data-action="outliner-army" data-army="${esc(a.id)}">
       <span>${a.inBattle ? '⚔' : '♟'} ${esc(a.name || 'Army')}</span>
-      <span class="muted">${esc(prov(a.province).name)} · ${a.brigades?.length || 0} brig · org ${fmt(org)}${a.move ? ' · marching' : ''}</span></button>`;
+      <span class="muted">${esc(prov(a.province).name)} · ${fmt((a.brigades || []).reduce((sum, b) => sum + (b.strength || 0), 0) / 1000)}k men · ${a.brigades?.length || 0} brig · org ${fmt(org)}${a.move ? ' · marching' : ''}</span></button>`;
   };
   return `
     ${warnings.length ? `<div class="outliner-section warnings"><b>Warnings (${warnings.length})</b>
@@ -2550,15 +4404,83 @@ function renderPanel(force = false) {
   const scrollTop = content.scrollTop;
   try { content.innerHTML = (renderers[G.activeTab] || provincePanel)(); }
   catch (e) { content.innerHTML = `<p class="empty-note">Panel error: ${esc(e.message)}</p>`; }
-  content.scrollTop = scrollTop;
+  content.scrollTop = G.restorePanelScroll != null ? G.restorePanelScroll : scrollTop;
+  G.restorePanelScroll = null;
   G.panelDirty = false;
   G.lastPanelRender = performance.now();
+}
+
+/* ---------------- building IO flow cards (round 5) ----------------
+   Ian: "show inputs and outputs of buildings in province view easily and
+   cost of each input and output". Numbers come from sim.buildingEconomics
+   (preview) or b._econ (last settlement actuals) - same compute, so
+   revenue - inputs - wages = profit reconciles (tests/building-io). */
+const GOOD_GLYPHS = {
+  grain: '🌾', food: '🍞', timber: '🪵', coal: '⬛', iron: '⛏', cotton: '☁',
+  sulphur: '🟨', oil: '🛢', steel: '🏗', tools: '🔧', fabric: '🧵', paper: '📄',
+  glass: '🪟', clothes: '👕', furniture: '🪑', wine: '🍷', tea_coffee: '☕',
+  luxury_clothes: '👗', luxury_furniture: '🛋', arms: '🔫', artillery: '💣',
+  ships: '🚢', opium: '🌺', rubber: '⚫', nitrate: '🧂', meat: '🥩', fish: '🐟',
+  sugar: '🍬', tobacco: '🍂', liquor: '🥃', wool: '🐑', silk: '🧶', dyes: '🎨',
+  leather: '👞', copper: '🟠', precious_metals: '🥇', spices: '🌶',
+  chemicals: '⚗', cement: '🧱', explosives: '🧨', ammunition: '🎯',
+  canned_food: '🥫', bicycles: '🚲', electrical_goods: '💡', automobiles: '🚗',
+};
+const goodName = (gid) => getOf(data().GOODS, gid)?.name || titleCase(gid);
+const fmtQty = (v) => fmt(v, Math.abs(v) < 0.1 ? 3 : Math.abs(v) < 10 ? 2 : 1);
+const fmtMoney = (v) => `£${fmt(v, Math.abs(v) < 10 ? 2 : 1)}k`;
+const fmtMoneySigned = (v) => `${v < 0 ? '−' : '+'}${fmtMoney(Math.abs(v))}`;
+// Economics for display: last settlement actuals when present, else estimate.
+function displayEcon(provId, bid, b) {
+  if (b?._econ && b._econ.pm === b.pm && b._econ.level === b.level) {
+    return { ...b._econ, estimated: false };
+  }
+  return sim().buildingEconomics?.(G.state, provId, bid) || null;
+}
+function ioLineHtml(l, kind) {
+  const flag = kind === 'in' && l.shortage
+    ? ` <span class="io-shortage" data-tip="Shortage: local price is ${fmt((l.priceRatio - 1) * 100)}% above base price. Imports, a trade route or more supply would cheapen this input.">⚠ +${fmt((l.priceRatio - 1) * 100)}%</span>` : '';
+  return `<div class="io-line${l.shortage && kind === 'in' ? ' io-line-shortage' : ''}">
+    <span class="io-good"><span class="io-glyph" aria-hidden="true">${GOOD_GLYPHS[l.good] || '•'}</span>${esc(goodName(l.good))}${flag}</span>
+    <span class="io-nums">${fmtQty(l.qty)}/wk × ${fmtMoney(l.price)} = <b>${fmtMoney(l.total)}</b></span></div>`;
+}
+function ioFlowHtml(econ, opts = {}) {
+  if (!econ) return '<p class="empty-note">Economics unavailable.</p>';
+  const margin = econ.margin == null ? '—' : `${fmt(econ.margin * 100)}%`;
+  const outLines = econ.outputs.map((l) => ioLineHtml(l, 'out')).join('')
+    + (econ.serviceRevenue > 0
+      ? `<div class="io-line"><span class="io-good">${esc(econ.serviceLabel || 'Service revenue')}</span>
+         <span class="io-nums"><b>${fmtMoney(econ.serviceRevenue)}</b></span></div>` : '')
+    || '<div class="io-line muted">No goods sold — state service, funded from the budget.</div>';
+  return `<div class="io-flow">
+    <div class="io-col io-in"><h5>Inputs <span>−${fmtMoney(econ.inputCost)}/wk</span></h5>
+      ${econ.inputs.map((l) => ioLineHtml(l, 'in')).join('') || '<div class="io-line muted">None</div>'}
+      <div class="io-line io-wages"><span class="io-good">Wages (${fmt(econ.employedJobs)}k of ${fmt(econ.jobs)}k jobs)</span>
+        <span class="io-nums"><b>${fmtMoney(econ.wages)}</b></span></div>
+    </div>
+    <div class="io-arrow" aria-hidden="true">→</div>
+    <div class="io-col io-out"><h5>Outputs <span>+${fmtMoney(econ.revenue)}/wk</span></h5>${outLines}</div>
+  </div>
+  <div class="io-foot">Revenue ${fmtMoney(econ.revenue)} − inputs ${fmtMoney(econ.inputCost)}
+    − wages ${fmtMoney(econ.wages)} = <b class="${econ.profit < 0 ? 'neg' : 'pos'}">profit ${fmtMoneySigned(econ.profit)}/wk</b>
+    · margin ${margin}${opts.ownershipHtml || ''}</div>`;
+}
+function ownershipHtml(prov, econ) {
+  const own = sim().ownershipShares?.(G.state, nationState(prov.owner));
+  if (!own) return '';
+  const dist = Math.max(0, econ.profit);
+  const part = (label, share) => `${label} ${fmt(share * 100)}%${dist > 0 ? ` (${fmtMoney(dist * share)})` : ''}`;
+  return `<br>Owners: ${part('state', own.state)} · ${part('capitalists', own.capitalist)}`
+    + ` · ${part('aristocrats', own.aristocrat)}${own.coop ? ` · ${part('co-ops', own.coop)}` : ''}`;
 }
 
 /* ---------------- province panel ---------------- */
 function provincePanel() {
   const id = G.selectedProvince;
   if (!id) return panelShell('Province', '', '<p class="empty-note">Click a province on the map.</p>');
+  if (G.buildingDetail && G.buildingDetail.province === id) {
+    return inspectBar() + buildingDetailHtml(id, G.buildingDetail.building);
+  }
   const p = prov(id);
   const player = focusNation();
   const mine = p.owner === player;
@@ -2587,18 +4509,72 @@ function provincePanel() {
     (p.rivers || []).length ? `Rivers: <b>${p.rivers.map(esc).join(', ')}</b>` : '',
   ].filter(Boolean).join(' · ');
 
-  const buildingRows = buildings.map(([bid, b]) => {
+  const buildingCards = buildings.map(([bid, b]) => {
     const def = getOf(data().BUILDINGS, bid) || {};
     const pms = Array.isArray(def.pms) ? def.pms : [];
-    const pmSelect = mine && !isObserver() && pms.length
-      ? `<select data-bind="pm" data-province="${esc(id)}" data-building="${esc(bid)}" aria-label="Production method">
-          ${pms.map((pm) => `<option value="${esc(pm.id)}" ${String(b.pm) === String(pm.id) ? 'selected' : ''}>${esc(pm.name || pm.id)}</option>`).join('')}
-        </select>` : esc(pms.find((pm) => String(pm.id) === String(b.pm))?.name || b.pm || '—');
-    const own = sim().ownershipShares ? sim().ownershipShares(G.state, nationState(p.owner)) : null;
-    const under = (nationState(p.owner).constructionQueue || []).filter((q) => q.province === id && q.building === bid);
-    return `<tr><td><b>${icon('build', 12)} ${esc(def.name || titleCase(bid))}</b><br><span class="level-pips" aria-label="level ${fmt(b.level)}">${'●'.repeat(Math.min(8, b.level || 0))}${'○'.repeat(Math.max(0, Math.min(8, 8 - (b.level || 0))))}</span> <span class="muted">level ${fmt(b.level)} in ${esc(p.name)}${own ? ` · ownership state/cap/aris ${fmt(own.state*100)}/${fmt(own.capitalist*100)}/${fmt(own.aristocrat*100)}%` : ''}${under.length ? ` · +1 under construction (${under[0].private ? esc(under[0].investor || 'private') : 'government'})` : ''}</span></td>
-      <td>${pmSelect}</td><td class="num">${fmt(b.employment)}k</td>
-      <td class="num ${isNum(b.profit) && b.profit < 0 ? 'neg' : 'pos'}">${fmtSigned(b.profit, 1)}</td></tr>`;
+    const econ = displayEcon(id, bid, b);
+    const under = (nationState(p.owner).constructionQueue || [])
+      .filter((q) => q.province === id && q.building === bid);
+    const preview = G.pmPreview && G.pmPreview.province === id
+      && G.pmPreview.building === bid && G.pmPreview.pmId !== b.pm
+      ? sim().buildingEconomics?.(G.state, id, bid, { pmId: G.pmPreview.pmId }) : null;
+    const techs = nationState(p.owner).techs || [];
+    const pmSelect = mine && !isObserver() && pms.length > 1
+      ? `<div class="io-pm"><span>Method</span>${pickerHtml({
+          key: `pm-preview:${id}:${bid}`, bind: 'pm-preview',
+          attrs: { province: id, building: bid },
+          label: `Production method for ${def.name || bid}`,
+          value: preview ? G.pmPreview.pmId : b.pm,
+          options: pms.map((pm) => {
+            const locked = pm.tech && !techs.includes(pm.tech);
+            const isCurrent = String(pm.id) === String(b.pm);
+            let pe = null;
+            try { pe = sim().buildingEconomics?.(G.state, id, bid, { pmId: pm.id }); } catch { pe = null; }
+            const dProfit = pe && econ ? pe.profit - econ.profit : null;
+            const ioNames = (obj) => Object.keys(obj || {}).map(goodName).join(', ') || 'none';
+            return {
+              value: pm.id, label: pm.name || pm.id, iconHtml: '⚙',
+              detail: isCurrent ? 'current method'
+                : dProfit !== null ? `profit ${fmtMoneySigned(dProfit)}/wk vs current` : '',
+              stats: pe ? [
+                { k: 'inputs', v: `${fmtMoney(pe.inputCost)}/wk` },
+                { k: 'revenue', v: `${fmtMoney(pe.revenue)}/wk` },
+                { k: 'profit', v: `${fmtMoneySigned(pe.profit)}/wk`, tone: pe.profit < 0 ? 'neg' : 'pos' },
+                { k: 'jobs', v: `${fmt(pe.jobs)}k` },
+              ] : [],
+              note: `In: ${ioNames(pm.inputs)} → Out: ${ioNames(pm.outputs)}`,
+              disabled: !!locked,
+              disabledReason: locked
+                ? `Requires ${getOf(data().TECHS, pm.tech)?.name || titleCase(pm.tech)}` : '',
+            };
+          }),
+        })}</div>`
+      : `<span class="muted">${esc(pms.find((pm) => String(pm.id) === String(b.pm))?.name || b.pm || '')}</span>`;
+    const delta = (label, a, c) => `${label} ${fmtMoney(a)} → <b>${fmtMoney(c)}</b> (${fmtMoneySigned(c - a)})`;
+    const previewHtml = preview ? `<div class="io-preview">
+        <b>Preview: ${esc(pms.find((pm) => pm.id === G.pmPreview.pmId)?.name || G.pmPreview.pmId)}</b>
+        <span class="muted">(estimate at today's local prices &amp; staffing; not applied yet)</span>
+        ${ioFlowHtml(preview)}
+        <div class="io-deltas">${delta('Inputs', econ.inputCost, preview.inputCost)} ·
+          ${delta('Revenue', econ.revenue, preview.revenue)} ·
+          ${delta('Profit', econ.profit, preview.profit)}/wk</div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-small btn-gold" data-action="pm-apply"
+            data-province="${esc(id)}" data-building="${esc(bid)}" data-pm="${esc(G.pmPreview.pmId)}">Apply method</button>
+          <button type="button" class="btn btn-small" data-action="pm-cancel">Cancel</button>
+        </div></div>` : '';
+    return `<div class="card io-card" data-io-card="${esc(bid)}">
+      <div class="io-head"><button type="button" class="io-name-btn" data-action="open-building-detail"
+          data-province="${esc(id)}" data-building="${esc(bid)}"
+          data-tip="Open building detail: workforce, modifiers, production methods">${icon('build', 12)} <b>${esc(def.name || titleCase(bid))}</b> ›</button>
+        <span class="level-pips" aria-label="level ${fmt(b.level)}">${'●'.repeat(Math.min(8, b.level || 0))}${'○'.repeat(Math.max(0, Math.min(8, 8 - (b.level || 0))))}</span>
+        <span class="muted">Lv ${fmt(b.level)} · ${fmt(econ?.employedJobs)}k/${fmt(econ?.jobs)}k jobs (${fmt(pct(b.employment))}% staffed)${under.length ? ` · +1 building (${under[0].private ? esc(under[0].investor || 'private') : 'government'})` : ''}</span>
+        <span class="io-profit ${econ && econ.profit < 0 ? 'neg' : 'pos'}">${econ ? `${fmtMoneySigned(econ.profit)}/wk` : ''}</span>
+      </div>
+      <div class="io-sub muted">${econ?.estimated ? 'Estimate at local market prices' : 'Last week, local market prices'} · per week</div>
+      ${ioFlowHtml(econ, { ownershipHtml: econ ? ownershipHtml(p, econ) : '' })}
+      ${pmSelect}${previewHtml}
+    </div>`;
   }).join('');
 
   const buildMenu = mine ? `<div class="panel-section"><h3>Build here</h3>
@@ -2648,8 +4624,8 @@ function provincePanel() {
   </div>` : '';
 
   const buildingsSection = `<div class="panel-section buildings-section"><h3>${icon('build')} Buildings in ${esc(p.name)} (${buildings.length})</h3>
-      ${buildings.length ? `<table class="data"><thead><tr><th>Building</th><th>Method</th><th class="num">Jobs</th><th class="num">Profit/wk</th></tr></thead>
-        <tbody>${buildingRows}</tbody></table>` : '<p class="empty-note">No buildings yet. Farmers work the land as they always have — build below, or wait for private investors.</p>'}
+      ${buildings.length ? buildingCards
+        : '<p class="empty-note">No buildings yet. Farmers work the land as they always have — build below, or wait for private investors.</p>'}
     </div>`;
   return panelShell(p.name,
     `${unc ? 'Uncolonized' : esc(nationName(p.owner))}${p.controller !== p.owner && !unc ? ` · occupied by ${esc(nationName(p.controller))}` : ''}${p.state ? ` · state of ${esc(p.state)}` : ''}`,
@@ -2706,7 +4682,7 @@ function provincePanel() {
     ${armiesHere.length ? `<div class="panel-section"><h3>Armies here</h3>
       ${armiesHere.map((a) => `<div class="card${String(G.selectedArmy) === String(a.id) ? ' selected-card' : ''}">
         <h4>${esc(a.name || 'Army')} <span class="muted">(${esc(nationName(a.nation))})</span></h4>
-        <div class="muted">${a.brigades?.length || 0} brigades${a.general ? ` · ${esc(getOf(data().GENERALS, a.general)?.name || a.general)}` : ' · no general'}${a.move ? ' · marching' : ''}</div>
+        <div class="muted">${a.brigades?.length || 0} brigades${a.general ? ` · ${esc(commanderName(a.general))}` : ' · no general (-1)'}${a.move ? ' · marching' : ''}</div>
         <div class="btn-row"><button type="button" class="btn btn-small" data-action="select-army" data-army="${esc(a.id)}">Select</button>
         ${a.nation === player ? `<button type="button" class="btn btn-small" data-action="move-mode" data-army="${esc(a.id)}"${obsAttr()}>Move…</button>` : ''}</div>
       </div>`).join('')}</div>` : ''}
@@ -2780,6 +4756,7 @@ function budgetHtml(player, n, s) {
     ${row('Military upkeep', -b.upkeep, 'Brigade and fleet wages and goods. Mobilisation multiplies this.')}
     ${row('Administration', -b.adminCost, 'Governing provinces and people; unincorporated land costs extra.')}
     ${row('Maintenance', -b.maintenance, 'Keeping the built stock standing.')}
+    ${b.subsidies ? row('Building subsidies', -b.subsidies, 'Treasury covering weekly losses of subsidized buildings so jobs stay filled. Toggle in the Buildings panel.') : ''}
     ${b.tribute ? row('Tribute to suzerain', -b.tribute, 'Paid to your overlord until independence.') : ''}
     ${b.interest ? row('Debt interest', -b.interest, 'Interest on a negative treasury. Default looms at the debt limit.') : ''}
     ${row('Weekly balance', b.balance, 'Treasury change per week.', true)}
@@ -2887,6 +4864,87 @@ function economyPanel() {
   const partners = entriesOf(data().NATIONS).filter(([id]) => id !== player);
   if (!G.tradeForm.good && goods.length) G.tradeForm.good = goods[0][0];
   if (!G.tradeForm.partner && partners.length) G.tradeForm.partner = partners[0][0];
+  // Custom pickers (round 5): good price/balance, partner rank/relations/
+  // market, direction effect for the currently chosen good + partner.
+  const marketByGood = new Map(market);
+  const catOrder = { staple: 0, raw: 1, industrial: 2, consumer: 3, luxury: 4, military: 5 };
+  const goodPickOptions = [...goods]
+    .sort((a, b) => (catOrder[a[1].category] ?? 9) - (catOrder[b[1].category] ?? 9)
+      || String(a[1].name || a[0]).localeCompare(String(b[1].name || b[0])))
+    .map(([gid, def]) => {
+      const m = marketByGood.get(gid) || {};
+      const base = isNum(m.basePrice) ? m.basePrice : def.basePrice;
+      const bal = (m.supply || 0) - (m.demand || 0);
+      const trend = isNum(m.price) && isNum(base)
+        ? (m.price > base * 1.05 ? '▲ dear' : m.price < base * 0.95 ? '▼ cheap' : '■ steady') : '';
+      const late = def.fromYear && (G.state.date?.y ?? 1836) < def.fromYear;
+      return {
+        value: gid, label: def.name || titleCase(gid), iconHtml: GOOD_GLYPHS[gid] || '•',
+        group: titleCase(def.category || 'goods'),
+        detail: isNum(m.price) ? `£${fmt(m.price, 2)} ${trend}` : titleCase(def.category || ''),
+        stats: [
+          { k: 'local price', v: isNum(m.price) ? fmt(m.price, 2) : '—' },
+          { k: 'world', v: fmt(worldMarket[gid]?.price, 2) },
+          { k: 'supply', v: fmt(m.supply, 1) },
+          { k: 'demand', v: fmt(m.demand, 1) },
+          { k: 'balance', v: fmtSigned(bal, 1), tone: bal < 0 ? 'neg' : 'pos' },
+        ],
+        note: !(m.supply || m.demand) ? 'Market has not settled yet — prices are at base.'
+          : bal < -0.05 ? 'Shortage here — importing pays.'
+          : bal > 0.05 ? 'Surplus here — exporting pays.' : 'Roughly balanced in this market.',
+        disabled: !!late,
+        disabledReason: late ? `No mass market until ~${def.fromYear}` : '',
+        searchText: gid,
+      };
+    });
+  const rankById = new Map(rankings().map((r) => [r.id, r]));
+  const partnerPickOptions = partners
+    .map(([id]) => ({ id, row: rankById.get(id) }))
+    .sort((a, b) => (a.row?.rank ?? 999) - (b.row?.rank ?? 999))
+    .map(({ id, row }) => {
+      const alive = !!row;
+      const rel = relation(player, id);
+      const att = attitudeText(id, player);
+      const theirMarket = nationState(id).marketId;
+      return {
+        value: id, label: nationName(id), iconHtml: flagHtml(id, 30, G.state?.date?.y),
+        group: !alive ? 'Not existing states' : row.rank <= 8 ? 'Great Powers' : 'Other nations',
+        detail: alive ? `#${row.rank}${att ? ` · ${att}` : ''} · relations ${fmtSigned(rel)}` : 'not on the map',
+        stats: alive ? [
+          { k: 'prestige', v: fmt(row.prestige) },
+          { k: 'GDP', v: `£${fmt(row.gdp)}k` },
+          { k: 'relations', v: fmtSigned(rel), tone: rel < 0 ? 'neg' : 'pos' },
+          { k: 'market', v: theirMarket === leaderId ? 'same as yours' : nationName(theirMarket || id) },
+        ] : [],
+        note: atWarWith(player, id) ? '⚔ At war — no trade until peace.' : '',
+        disabled: !alive || atWarWith(player, id),
+        disabledReason: !alive ? `No such state in ${G.state.date?.y ?? ''}`.trim()
+          : atWarWith(player, id) ? 'At war with you' : '',
+        searchText: id,
+      };
+    });
+  const selGoodM = marketByGood.get(G.tradeForm.good) || {};
+  const selBal = (selGoodM.supply || 0) - (selGoodM.demand || 0);
+  const dirPickOptions = [
+    { value: 'import', label: 'Import', iconHtml: '↓',
+      detail: `buy ${goodName(G.tradeForm.good)} from ${nationName(G.tradeForm.partner)}`,
+      stats: [
+        { k: 'local price', v: fmt(selGoodM.price, 2) },
+        { k: 'balance', v: fmtSigned(selBal, 1), tone: selBal < 0 ? 'neg' : 'pos' },
+        { k: 'your tariff', v: `${fmt(pct(n.tariffRate))}%` },
+      ],
+      note: selBal < -0.05 ? 'Fills a shortage; merchants earn the price gap.'
+        : 'Little shortage to fill — margins will be thin.' },
+    { value: 'export', label: 'Export', iconHtml: '↑',
+      detail: `sell ${goodName(G.tradeForm.good)} to ${nationName(G.tradeForm.partner)}`,
+      stats: [
+        { k: 'local price', v: fmt(selGoodM.price, 2) },
+        { k: 'balance', v: fmtSigned(selBal, 1), tone: selBal < 0 ? 'neg' : 'pos' },
+        { k: 'your tariff', v: `${fmt(pct(n.tariffRate))}%` },
+      ],
+      note: selBal > 0.05 ? 'Moves a surplus abroad; tariffs skim the flow.'
+        : 'No surplus to sell — exports may starve home buyers.' },
+  ];
   return panelShell('Economy', `${esc(nationName(player))} · treasury £${fmt(s.treasury)}k · balance ${fmtSigned(s.weeklyBalance, 1)}/wk`,
     summaryStrip(player, [
       statChip('GDP', `£${fmt(s.gdp)}k`, 'gdp', trendArrow(player, 'gdp')),
@@ -2918,16 +4976,17 @@ function economyPanel() {
       </div>`).join('') : '<p class="empty-note">No trade routes. Landlocked principalities live or die by the Danube trade.</p>'}
       <div class="form-grid">
         <label for="trade-good">Good</label>
-        <select id="trade-good" data-bind="trade-good"${obsAttr()}>${goods.map(([gid, def]) =>
-          `<option value="${esc(gid)}" ${G.tradeForm.good === gid ? 'selected' : ''}>${esc(def.name || titleCase(gid))}</option>`).join('')}</select>
+        ${pickerHtml({ key: 'trade-good', id: 'trade-good', bind: 'trade-good', label: 'Trade good',
+          value: G.tradeForm.good, options: goodPickOptions,
+          disabled: isObserver(), disabledReason: OBSERVER_MSG })}
         <label for="trade-partner">Partner</label>
-        <select id="trade-partner" data-bind="trade-partner"${obsAttr()}>${partners.map(([id]) =>
-          `<option value="${esc(id)}" ${G.tradeForm.partner === id ? 'selected' : ''}>${esc(nationName(id))}</option>`).join('')}</select>
+        ${pickerHtml({ key: 'trade-partner', id: 'trade-partner', bind: 'trade-partner', label: 'Trade partner',
+          value: G.tradeForm.partner, options: partnerPickOptions,
+          disabled: isObserver(), disabledReason: OBSERVER_MSG })}
         <label for="trade-dir">Direction</label>
-        <select id="trade-dir" data-bind="trade-dir"${obsAttr()}>
-          <option value="import" ${G.tradeForm.importing ? 'selected' : ''}>Import</option>
-          <option value="export" ${!G.tradeForm.importing ? 'selected' : ''}>Export</option>
-        </select>
+        ${pickerHtml({ key: 'trade-dir', id: 'trade-dir', bind: 'trade-dir', label: 'Trade direction',
+          value: G.tradeForm.importing ? 'import' : 'export', options: dirPickOptions,
+          disabled: isObserver(), disabledReason: OBSERVER_MSG })}
       </div>
       <div class="btn-row"><button type="button" class="btn" data-action="create-trade"${obsAttr()}>Open trade route</button></div>
     </div>
@@ -2957,6 +5016,60 @@ function economyPanel() {
 }
 
 /* ---------------- construction panel ---------------- */
+/* ---------------- Buildings panel (round 5, Vic3-structure adaptation) --
+   Original parchment UI; structure only from Ian's reference: capacity
+   header, Urban/Rural/Development/Construction tabs, nationwide aggregate
+   rows (total level +under construction, profit range, PM tier buttons,
+   expand, subsidy, ownership), expand -> per-province rows -> detail.
+   Category mapping for our 26 building types:
+   Urban: factories/workshops; Rural: extraction + estates;
+   Development: infrastructure/state; Construction: gov+private queues. */
+const BUILDING_CATEGORIES = {
+  urban: ['textile_mill', 'steel_mill', 'tool_workshop', 'furniture_factory',
+    'paper_mill', 'glassworks', 'arms_factory', 'shipyard', 'food_industry',
+    'luxury_workshop', 'chemical_works', 'cement_works', 'tannery',
+    'distillery', 'electrical_works', 'vehicle_works', 'oil_refinery'],
+  rural: ['logging_camp', 'mine', 'plantation', 'winery'],
+  development: ['railway', 'port', 'university', 'barracks', 'construction_sector'],
+};
+const BUILDING_GLYPHS = {
+  textile_mill: '🧵', steel_mill: '🏭', tool_workshop: '🔧', furniture_factory: '🪑',
+  paper_mill: '📄', glassworks: '🪟', arms_factory: '🔫', shipyard: '🚢',
+  food_industry: '🍞', luxury_workshop: '👗', chemical_works: '⚗', cement_works: '🧱',
+  tannery: '👞', distillery: '🥃', electrical_works: '💡', vehicle_works: '🚲',
+  oil_refinery: '🛢', logging_camp: '🪵', mine: '⛏', plantation: '🌾', winery: '🍷',
+  railway: '🚂', port: '⚓', university: '🎓', barracks: '🪖', construction_sector: '🏗',
+};
+function aggregateBuildings(player) {
+  const byType = new Map();
+  for (const p of allProvinces().filter((x) => x.owner === player)) {
+    for (const [bid, b] of Object.entries(p.buildings || {})) {
+      if (!b.level) continue;
+      if (!byType.has(bid)) byType.set(bid, { bid, rows: [], totalLevel: 0 });
+      const agg = byType.get(bid);
+      agg.rows.push({ p, b, econ: displayEcon(p.id, bid, b) });
+      agg.totalLevel += b.level;
+    }
+  }
+  const queue = nationState(player).constructionQueue || [];
+  for (const q of queue) {
+    if (!byType.has(q.building)) byType.set(q.building, { bid: q.building, rows: [], totalLevel: 0 });
+    byType.get(q.building).under = (byType.get(q.building).under || 0) + 1;
+  }
+  return byType;
+}
+function pmTierButtons(bid, currentPmIds, action) {
+  const def = getOf(data().BUILDINGS, bid) || {};
+  const techs = nationState(focusNation()).techs || [];
+  return (def.pms || []).map((pm, i) => {
+    const locked = pm.tech && !techs.includes(pm.tech);
+    const current = currentPmIds.has(pm.id);
+    return `<button type="button" class="pm-tier${current ? ' current' : ''}"
+      data-action="${action}" data-building="${esc(bid)}" data-pm="${esc(pm.id)}"
+      ${locked ? `disabled data-tip="Requires ${esc(getOf(data().TECHS, pm.tech)?.name || pm.tech)}"` : `data-tip="${esc(pm.name || pm.id)} — tap to preview inputs/outputs/cost before switching"`}
+      aria-label="Production method ${esc(pm.name || pm.id)}${locked ? ' (locked)' : ''}">${i + 1}</button>`;
+  }).join('');
+}
 function constructionPanel() {
   const player = focusNation();
   const n = nationState(player);
@@ -2964,79 +5077,322 @@ function constructionPanel() {
   const targetId = (G.selectedProvince && prov(G.selectedProvince).owner === player)
     ? G.selectedProvince : (n.capital || nationDef(player).capital);
   const target = targetId ? prov(targetId) : null;
-  const govQ = queue.map((q, i) => [q, i]).filter(([q]) => !q.private);
-  const privQ = queue.map((q, i) => [q, i]).filter(([q]) => q.private);
   const rules = sim().privateConstructionRules ? sim().privateConstructionRules(n) : null;
-  const queueCard = ([q, i]) => {
-    const def = getOf(data().BUILDINGS, q.building) || {};
-    const progressPct = isNum(q.cost) && q.cost > 0 && isNum(q.progress)
-      ? clamp(q.progress / q.cost * 100, 0, 100) : pct(q.progress);
-    return `<div class="card${q.private ? ' private-card' : ''}"><h4>${icon('build')} ${esc(def.name || titleCase(q.building))}
-      <button type="button" class="nation-row-btn" data-action="goto-province" data-province="${esc(q.province)}">in ${esc(prov(q.province).name)}${prov(q.province).state ? `, ${esc(prov(q.province).state)}` : ''}</button></h4>
-      <div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
-      <div class="muted">${fmt(progressPct)}% · £${fmt(q.cost)}k ${q.private ? `from the investment pool · ${esc(q.investor || 'private investors')}` : 'from the treasury'}
-      ${q.reason ? `<br><span data-tip="Investors pick projects by shortage prices, input costs, resources and labour.">${esc(q.reason)}</span>` : ''}</div>
-      <div class="btn-row"><button type="button" class="btn btn-small" data-action="cancel-construction" data-index="${i}"${obsAttr()}>Cancel</button></div>
+  const capacity = sim().constructionCapacity?.(G.state, player) || 0;
+  const used = queue.length ? capacity : 0;
+  const govQ = queue.filter((q) => !q.private).length;
+  const privQ = queue.filter((q) => q.private).length;
+  const tab = G.buildingsTab || 'urban';
+  const agg = aggregateBuildings(player);
+  const subsidized = (bid) => !!(n.subsidies && n.subsidies[bid]);
+  const own = sim().ownershipShares?.(G.state, n);
+
+  const queueCard = (info) => {
+    const def = getOf(data().BUILDINGS, info.building) || {};
+    return `<div class="card${info.private ? ' private-card' : ''}"><h4>${icon('build')} ${esc(def.name || titleCase(info.building))}
+      <button type="button" class="nation-row-btn" data-action="goto-province" data-province="${esc(info.province)}">in ${esc(prov(info.province).name)}</button></h4>
+      <div class="progress"><div style="width:${info.progressPct.toFixed(1)}%"></div></div>
+      <div class="muted">${fmt(info.progressPct)}% · ~${fmt(info.weeksRemaining)} weeks left · £${fmt(info.cost)}k
+      ${info.private ? `from the investment pool · ${esc(info.investor || 'private investors')}` : 'from the treasury'}
+      ${info.reason ? `<br>${esc(info.reason)}` : ''}</div>
+      <div class="btn-row"><button type="button" class="btn btn-small" data-action="cancel-construction" data-index="${info.index}"${obsAttr()}>Cancel</button></div>
     </div>`;
   };
-  return panelShell('Construction', target ? `Building in ${esc(target.name)} (tap another province on the map to change)` : '',
-    summaryStrip(player, [
-      statChip('Gov queue', fmt(govQ.length), 'Government construction, paid from the treasury.'),
-      statChip('Private queue', fmt(privQ.length), 'Capitalist/aristocrat projects, paid from the investment pool. They build on their own — watch them in the Economy panel.'),
-      statChip('Investment pool', `£${fmt(n.investmentPool || 0)}k`, 'pool'),
-      statChip('Pool inflow', `£${fmt(n.poolInflow || 0, 1)}/wk`, 'Dividends reinvested by owners each week. Laissez-faire raises both the contribution and the private share of construction capacity.'),
-    ]) +
-    `<p class="muted panel-intro">Buildings sit in a <b>province</b>: its pops staff them, its resources
-    feed them, its market access sells the output. States group provinces for administration.
-    ${rules ? esc(rules.label) + '.' : ''}</p>
-    <div class="panel-section"><h3>Government queue (${govQ.length})</h3>
-      ${govQ.length ? govQ.map(queueCard).join('') : '<p class="empty-note">Nothing under construction. Idle cranes build no industry.</p>'}
-    </div>
-    <div class="panel-section"><h3>Private queue (${privQ.length}) — capitalists build on their own</h3>
-      ${privQ.length ? privQ.map(queueCard).join('')
-        : `<p class="empty-note">No private projects yet. Owners reinvest dividends into the pool
-           (£${fmt(n.investmentPool || 0)}k, +£${fmt(n.poolInflow || 0, 1)}/wk); when it can fund a
-           profitable building, they queue it here themselves.</p>`}
+
+  const aggregateRow = (bid) => {
+    const def = getOf(data().BUILDINGS, bid) || {};
+    const a = agg.get(bid);
+    if (!a || (!a.rows.length && !a.under)) return '';
+    const profits = a.rows.map((r) => r.econ?.profit ?? 0);
+    const lo = Math.min(...profits); const hi = Math.max(...profits);
+    const currentPms = new Set(a.rows.map((r) => r.b.pm));
+    const expanded = G.expandedBuilding === bid;
+    const preview = G.pmPreviewNation && G.pmPreviewNation.bid === bid
+      ? G.pmPreviewNation : null;
+    let previewHtml = '';
+    if (preview) {
+      const sum = (fn) => a.rows.reduce((s, r) => s + fn(r), 0);
+      const cur = { input: sum((r) => r.econ?.inputCost || 0),
+        revenue: sum((r) => r.econ?.revenue || 0), profit: sum((r) => r.econ?.profit || 0) };
+      const altRows = a.rows.map((r) => sim().buildingEconomics?.(G.state, r.p.id, bid, { pmId: preview.pmId }));
+      const alt = { input: altRows.reduce((s, e) => s + (e?.inputCost || 0), 0),
+        revenue: altRows.reduce((s, e) => s + (e?.revenue || 0), 0),
+        profit: altRows.reduce((s, e) => s + (e?.profit || 0), 0) };
+      const pmName = (def.pms || []).find((pm) => pm.id === preview.pmId)?.name || preview.pmId;
+      previewHtml = `<div class="io-preview"><b>Preview nationwide: ${esc(pmName)}</b>
+        <span class="muted">(all ${a.rows.length} province(s), today's local prices)</span>
+        <div class="io-deltas">Inputs ${fmtMoney(cur.input)} → <b>${fmtMoney(alt.input)}</b> ·
+        Revenue ${fmtMoney(cur.revenue)} → <b>${fmtMoney(alt.revenue)}</b> ·
+        Profit ${fmtMoneySigned(cur.profit)} → <b>${fmtMoneySigned(alt.profit)}</b>/wk</div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-small btn-gold" data-action="pm-apply-nation"
+            data-building="${esc(bid)}" data-pm="${esc(preview.pmId)}">Apply to all</button>
+          <button type="button" class="btn btn-small" data-action="pm-cancel-nation">Cancel</button>
+        </div></div>`;
+    }
+    const provinceRows = expanded ? `<div class="agg-provinces">${a.rows
+      .sort((x, y) => (y.econ?.profit || 0) - (x.econ?.profit || 0))
+      .map(({ p, b, econ }) => `<button type="button" class="agg-prov-row"
+          data-action="open-building-detail" data-province="${esc(p.id)}" data-building="${esc(bid)}">
+          <span><b>${esc(p.name)}</b> · Lv ${fmt(b.level)} · ${fmt(pct(b.employment))}% staffed</span>
+          <span class="muted">in ${fmtMoney(econ?.inputCost || 0)} → out ${fmtMoney(econ?.revenue || 0)}</span>
+          <span class="io-profit ${econ && econ.profit < 0 ? 'neg' : 'pos'}">${econ ? fmtMoneySigned(econ.profit) + '/wk' : ''}</span>
+        </button>`).join('')}</div>` : '';
+    const ownHtml = G.ownershipOpen === bid && own ? `<div class="io-foot">Ownership by economy law
+      (${esc(titleCase(n.laws?.economy || ''))}): state ${fmt(own.state * 100)}% ·
+      capitalists ${fmt(own.capitalist * 100)}% · aristocrats ${fmt(own.aristocrat * 100)}%
+      ${own.coop ? `· co-ops ${fmt(own.coop * 100)}%` : ''}. Change the economy law in Politics to change ownership.</div>` : '';
+    return `<div class="agg-row" data-agg-building="${esc(bid)}">
+      <div class="agg-main">
+        <span class="agg-icon" aria-hidden="true">${BUILDING_GLYPHS[bid] || '🏭'}
+          <span class="agg-level">${fmt(a.totalLevel)}${a.under ? `+${a.under}` : ''}</span></span>
+        <span class="agg-name"><b>${esc(def.name || titleCase(bid))}</b>
+          <span class="muted">${a.rows.length} province(s)${a.under ? ` · ${a.under} under construction` : ''}</span></span>
+        <span class="agg-profit" data-tip="Weekly profit range across provinces (total per building, local prices)">
+          <span class="${lo < 0 ? 'neg' : 'pos'}">${fmtMoneySigned(lo)}</span> – <span class="${hi < 0 ? 'neg' : 'pos'}">${fmtMoneySigned(hi)}</span>/wk</span>
+      </div>
+      <div class="agg-controls">
+        <span class="pm-tiers" role="group" aria-label="Production methods">${pmTierButtons(bid, currentPms, 'pm-preview-nation')}</span>
+        <button type="button" class="btn btn-small agg-btn" data-action="expand-building" data-building="${esc(bid)}"
+          aria-expanded="${expanded}" data-tip="Show per-province buildings">${expanded ? '−' : '+'}</button>
+        <button type="button" class="btn btn-small agg-btn${subsidized(bid) ? ' active' : ''}"
+          data-action="toggle-subsidy" data-building="${esc(bid)}" aria-pressed="${subsidized(bid)}"
+          data-tip="Subsidy: treasury covers weekly losses so jobs stay filled. Cost appears in the budget."${obsAttr()}>£${subsidized(bid) ? '✓' : '+'}</button>
+        <button type="button" class="btn btn-small agg-btn" data-action="toggle-ownership" data-building="${esc(bid)}"
+          data-tip="Ownership shares (set by economy law)">⌂</button>
+      </div>
+      ${previewHtml}${ownHtml}${provinceRows}
+    </div>`;
+  };
+
+  const buildNewCards = (bids) => target ? `<div class="panel-section"><h3>Build new in ${esc(target.name)}</h3>
+    <p class="muted">Tap another province on the map to change target. Economics at level 1
+    (or next level total), local prices, 60% staffing for a new building.</p>
+    ${bids.map((bid) => {
+      const def = getOf(data().BUILDINGS, bid) || {};
+      const locked = def.tech && !(n.techs || []).includes(def.tech);
+      const existing = target.buildings?.[bid];
+      const level = (existing?.level || 0) + 1;
+      const econ = sim().buildingEconomics?.(G.state, target.id, bid,
+        { level, employment: existing?.employment ?? 0.6 });
+      const suit = sim().investorScore ? sim().investorScore(G.state, n, target, bid) : null;
+      const realCost = sim().constructionCostFor ? sim().constructionCostFor(G.state, player, target.id, bid) : def.constructionCost;
+      return `<div class="card io-card" data-io-build="${esc(bid)}"><h4>${BUILDING_GLYPHS[bid] || ''} ${esc(def.name || titleCase(bid))}${existing ? ` <span class="muted">(level ${existing.level} here → ${level})</span>` : ''}
+        <span class="io-profit ${econ && econ.profit < 0 ? 'neg' : 'pos'}">${econ ? `${fmtMoneySigned(econ.profit)}/wk est.` : ''}</span></h4>
+        ${econ ? ioFlowHtml(econ) : ''}
+        <div class="muted">Construction £${fmt(realCost)}k${locked ? ` · requires ${esc(getOf(data().TECHS, def.tech)?.name || def.tech)}` : ''}
+        ${suit ? `<br>${esc(suit.reason)}` : ''}</div>
+        <div class="btn-row"><button type="button" class="btn btn-small" data-action="build" data-province="${esc(target.id)}"
+          data-building="${esc(bid)}" ${locked ? 'disabled data-tip="Technology required first"' : obsAttr()}>Build in ${esc(target.name)} (£${fmt(realCost)}k)</button></div></div>`;
+    }).join('')}</div>` : '';
+
+  let body = '';
+  if (tab === 'construction') {
+    const infos = sim().constructionQueueInfo?.(G.state, player) || [];
+    body = `<div class="panel-section"><h3>Government queue (${govQ})</h3>
+      ${infos.filter((q) => !q.private).map(queueCard).join('')
+        || '<p class="empty-note">Nothing under construction. Idle cranes build no industry.</p>'}</div>
+      <div class="panel-section"><h3>Private queue (${privQ}) — capitalists build on their own</h3>
+      ${infos.filter((q) => q.private).map(queueCard).join('')
+        || `<p class="empty-note">No private projects yet. Owners reinvest dividends into the pool
+           (£${fmt(n.investmentPool || 0)}k, +£${fmt(n.poolInflow || 0, 1)}/wk).</p>`}
       ${(n.privateProjects || []).length ? `<div class="muted">Recently opened: ${n.privateProjects.slice(-4).reverse()
         .map((pr) => `${esc(getOf(data().BUILDINGS, pr.building)?.name || pr.building)} in ${esc(prov(pr.province).name)} (${esc(pr.investor)})`).join(' · ')}</div>` : ''}
-    </div>
-    ${target ? `<div class="panel-section"><h3>Build in ${esc(target.name)}</h3>
-      ${entriesOf(data().BUILDINGS).map(([bid, def]) => {
-        const locked = def.tech && !(n.techs || []).includes(def.tech);
-        const existing = target.buildings?.[bid]?.level || 0;
-        const inputs = Object.entries(def.inputs || {}).map(([g, v]) => `${titleCase(g)} ${v}`).join(', ');
-        const outputs = Object.entries(def.outputs || {}).map(([g, v]) => `${titleCase(g)} ${v}`).join(', ');
-        const suit = sim().investorScore ? sim().investorScore(G.state, n, target, bid) : null;
-        const realCost = sim().constructionCostFor ? sim().constructionCostFor(G.state, player, target.id, bid) : def.constructionCost;
-        return `<div class="card"><h4>${icon('build')} ${esc(def.name || titleCase(bid))}${existing ? ` <span class="muted">(level ${existing} here)</span>` : ''}</h4>
-          <div class="muted">${inputs ? `In: ${esc(inputs)} · ` : ''}${outputs ? `Out: ${esc(outputs)} · ` : ''}cost £${fmt(realCost)}k in ${esc(target.name)}${locked ? ` · requires ${esc(getOf(data().TECHS, def.tech)?.name || def.tech)}` : ''}
-          ${suit ? `<br><span data-tip="How private investors rate this spot: shortage prices, input costs, resources, labour, market access.">${esc(suit.reason)}</span>` : ''}</div>
-          <div class="btn-row"><button type="button" class="btn btn-small" data-action="build" data-province="${esc(target.id)}"
-            data-building="${esc(bid)}" ${locked ? 'disabled data-tip="Technology required first"' : obsAttr()}>Build in ${esc(target.name)} (£${fmt(realCost)}k)</button></div></div>`;
-      }).join('')}
-    </div>` : ''}
-    ${nationBuildingsHtml(player)}`);
-}
-function nationBuildingsHtml(player) {
-  const rows = [];
-  for (const p of allProvinces().filter((x) => x.owner === player)) {
-    for (const [bid, b] of Object.entries(p.buildings || {})) {
-      if (!b.level) continue;
-      rows.push({ p, bid, b, def: getOf(data().BUILDINGS, bid) || {} });
-    }
+      </div>`;
+  } else {
+    const bids = BUILDING_CATEGORIES[tab] || [];
+    const rows = bids.map(aggregateRow).join('');
+    body = `<div class="agg-list">${rows || '<p class="empty-note">No buildings of this kind yet.</p>'}</div>`
+      + buildNewCards(bids);
   }
-  rows.sort((a, b) => (b.b.level - a.b.level) || ((b.b.profit || 0) - (a.b.profit || 0)));
-  if (!rows.length) return '';
-  return `<div class="panel-section"><h3>${icon('build')} All your buildings (${rows.length}) — where are my mills?</h3>
-    <table class="data"><thead><tr><th>Building</th><th>Province</th><th class="num">Level</th><th class="num">Profit/wk</th></tr></thead>
-    <tbody>${rows.slice(0, 60).map(({ p, bid, b, def }) => `<tr>
-      <td><b>${esc(def.name || titleCase(bid))}</b></td>
-      <td><button type="button" class="nation-row-btn" data-action="goto-province" data-province="${esc(p.id)}">${esc(p.name)}${p.state ? `, ${esc(p.state)}` : ''}</button></td>
-      <td class="num">${fmt(b.level)}</td>
-      <td class="num ${(b.profit || 0) < 0 ? 'neg' : 'pos'}">${fmtSigned(b.profit, 1)}</td></tr>`).join('')}
-    </tbody></table></div>`;
+
+  return panelShell('Buildings', target ? `Nationwide · build target ${esc(target.name)}` : 'Nationwide',
+    `<div class="capacity-head" data-tip="Construction capacity in points/week, from construction sectors and technology. The queue allocates all of it; private investors get a law-determined share.">
+      <span class="capacity-num">🏗 ${fmt(used, 1)}/${fmt(capacity, 1)}</span>
+      <span class="muted">construction pts/wk · gov queue ${govQ} · private queue ${privQ}
+      · pool £${fmt(n.investmentPool || 0)}k (+£${fmt(n.poolInflow || 0, 1)}/wk)${rules ? ` · ${esc(rules.label)}` : ''}</span>
+    </div>
+    <div class="buildings-tabs" role="tablist" aria-label="Building categories">
+      ${[['urban', 'Urban'], ['rural', 'Rural'], ['development', 'Development'], ['construction', 'Construction']]
+        .map(([id, label]) => `<button type="button" role="tab" aria-selected="${tab === id}"
+          class="buildings-tab${tab === id ? ' active' : ''}" data-action="buildings-tab" data-tab="${id}">${label}</button>`).join('')}
+    </div>` + body);
 }
 
+/* ---------------- building detail + good detail (round 5) ---------------- */
+function sparklineSvg(values, w = 220, h = 44) {
+  if (!values || values.length < 2) return '<span class="muted">trend builds after a few weeks</span>';
+  const lo = Math.min(...values, 0); const hi = Math.max(...values, 0);
+  const span = Math.max(0.001, hi - lo);
+  const pts = values.map((v, i) => `${(i / (values.length - 1) * w).toFixed(1)},${(h - 3 - (v - lo) / span * (h - 6)).toFixed(1)}`).join(' ');
+  const zeroY = (h - 3 - (0 - lo) / span * (h - 6)).toFixed(1);
+  return `<svg class="sparkline io-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Weekly profit trend">
+    <line x1="0" y1="${zeroY}" x2="${w}" y2="${zeroY}" stroke="rgba(122,94,52,.6)" stroke-dasharray="3 3"/>
+    <polyline points="${pts}" fill="none" stroke="var(--oxblood)" stroke-width="1.6"/></svg>`;
+}
+function buildingDetailHtml(provId, bid) {
+  const p = prov(provId);
+  const b = p.buildings?.[bid];
+  const def = getOf(data().BUILDINGS, bid) || {};
+  if (!b) return panelShell(def.name || titleCase(bid), '',
+    `<p class="empty-note">This building no longer stands in ${esc(p.name)}.</p>
+     <div class="btn-row"><button type="button" class="btn" data-action="close-building-detail">← Back</button></div>`);
+  const player = focusNation();
+  const mine = p.owner === player && !isObserver();
+  const econ = displayEcon(provId, bid, b);
+  const previewEcon = sim().buildingEconomics?.(G.state, provId, bid);
+  const under = (nationState(p.owner).constructionQueue || [])
+    .filter((q) => q.province === provId && q.building === bid);
+  const queueInfo = (sim().constructionQueueInfo?.(G.state, p.owner) || [])
+    .filter((q) => q.province === provId && q.building === bid);
+  // Rank by level, then profit: in nation and world (same building type).
+  const peers = [];
+  for (const q of allProvinces()) {
+    const qb = q.buildings?.[bid];
+    if (qb?.level) peers.push({ owner: q.owner, level: qb.level, profit: qb.profit || 0 });
+  }
+  const rankOf = (list) => 1 + list.filter((x) => x.level > b.level
+    || (x.level === b.level && x.profit > (b.profit || 0))).length;
+  const rankNation = rankOf(peers.filter((x) => x.owner === p.owner));
+  const rankWorld = rankOf(peers);
+  const avgWage = econ && econ.employedJobs > 0 ? econ.wages / econ.employedJobs : 0;
+  const subsidized = !!(nationState(p.owner).subsidies?.[bid]);
+  const tab = G.detailTab || 'info';
+  const preview = G.pmPreview && G.pmPreview.province === provId
+    && G.pmPreview.building === bid && G.pmPreview.pmId !== b.pm ? G.pmPreview : null;
+  const previewAlt = preview
+    ? sim().buildingEconomics?.(G.state, provId, bid, { pmId: preview.pmId }) : null;
+
+  const infoTab = `
+    <dl class="kv">
+      <dt>Weekly balance</dt><dd class="${econ && econ.profit < 0 ? 'neg' : 'pos'}"><b>${econ ? fmtMoneySigned(econ.profit) + '/wk' : '—'}</b>${econ?.estimated ? ' (estimate)' : ' (last week)'}</dd>
+      <dt>Rank</dt><dd>#${rankNation} in ${esc(nationName(p.owner))} · #${rankWorld} in the world (${peers.length} standing)</dd>
+      <dt>Average wage</dt><dd>${fmtMoney(avgWage)} per 1k workers/wk</dd>
+      <dt>Employment</dt><dd>${fmt(econ?.employedJobs)}k / ${fmt(econ?.jobs)}k (${fmt(pct(b.employment))}%)</dd>
+      <dt>Subsidy</dt><dd>${subsidized ? 'On — treasury covers losses' : 'Off'}</dd>
+    </dl>
+    <div class="bar-track" aria-hidden="true"><div class="bar-fill good" style="width:${clamp(pct(b.employment), 0, 100)}%"></div></div>
+    <div class="panel-section"><h3>Profit trend (weekly, £k)</h3>${sparklineSvg(b._profitHistory)}</div>
+    <div class="panel-section"><h3>Production methods</h3>
+      <div class="pm-tiers pm-tiers-lg">${pmTierButtons(bid, new Set([preview ? preview.pmId : b.pm]), 'pm-preview-detail')}</div>
+      <div class="muted">${esc((def.pms || []).find((pm) => pm.id === (preview ? preview.pmId : b.pm))?.name || b.pm)}
+      ${preview ? '— preview, not applied' : '— current method. Tap another tier to preview its inputs, outputs and cost.'}</div>
+      ${previewAlt ? `<div class="io-preview"><b>Preview</b>
+        ${ioFlowHtml(previewAlt)}
+        <div class="io-deltas">Profit ${fmtMoneySigned(econ.profit)} → <b>${fmtMoneySigned(previewAlt.profit)}</b>/wk</div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-small btn-gold" data-action="pm-apply" data-province="${esc(provId)}"
+            data-building="${esc(bid)}" data-pm="${esc(preview.pmId)}">Apply method</button>
+          <button type="button" class="btn btn-small" data-action="pm-cancel">Cancel</button>
+        </div></div>` : ''}
+    </div>
+    <div class="panel-section"><h3>Process — weekly balance</h3>
+      ${ioFlowHtml(econ, { ownershipHtml: econ ? ownershipHtml(p, econ) : '' })}
+      <p class="muted">Tap any input or output in the lists below for market detail.</p>
+      <div class="btn-row">${[...(econ?.inputs || []), ...(econ?.outputs || [])]
+        .map((l) => `<button type="button" class="btn btn-small" data-action="good-detail"
+          data-good="${esc(l.good)}" data-province="${esc(provId)}">${GOOD_GLYPHS[l.good] || ''} ${esc(goodName(l.good))}</button>`).join('')}</div>
+    </div>`;
+  const workforceTab = `<div class="panel-section"><h3>Workforce</h3>
+    ${(econ?.jobsByProfession || []).map(({ profession, jobs }) => {
+      const filled = jobs * b.employment;
+      return `<div class="bar-row"><span>${esc(titleCase(profession))}</span>
+        <span class="bar-track"><span class="bar-fill ${b.employment < 0.7 ? 'bad' : 'good'}" style="display:block;width:${clamp(pct(b.employment), 0, 100)}%"></span></span>
+        <span>${fmt(filled)}k/${fmt(jobs)}k</span></div>`;
+    }).join('')}
+    <p class="muted">${b.employment < 0.85
+      ? 'Vacancies: qualified workers are short here — literacy, schools and a larger town help; loss-making buildings also shed labour unless subsidized.'
+      : 'Well staffed. Qualified professions (clerks, engineers, machinists, officers) draw on the whole state pool.'}
+    Average wage ${fmtMoney(avgWage)} per 1k workers/week; total wages ${fmtMoney(econ?.wages || 0)}/wk.</p></div>`;
+  const m = previewEcon?.modifiers || {};
+  const modifiersTab = `<div class="panel-section"><h3>Modifiers</h3>
+    <dl class="kv">
+      <dt>Market access</dt><dd>${fmt(pct(previewEcon?.marketAccess ?? p.marketAccess ?? 0))}%</dd>
+      <dt>Infrastructure</dt><dd>railway Lv ${fmt(p.buildings.railway?.level || 0)} · port Lv ${fmt(p.buildings.port?.level || 0)}${p.coastal ? ' · coastal' : ''}</dd>
+      <dt>Throughput</dt><dd>productivity ×${fmt(m.productivity || 1, 2)} · industry ×${fmt(m.industryEff || 1, 2)} · infra ×${fmt(m.infra || 1, 2)}</dd>
+      <dt>Level congestion</dt><dd>×${fmt(m.diminishing || 1, 2)} (each extra level yields less)</dd>
+      <dt>Occupation</dt><dd>${p.controller !== p.owner ? 'occupied — output cut to 35%' : 'none'}</dd>
+      <dt>Subsidy</dt><dd>${subsidized ? 'on' : 'off'}</dd>
+    </dl>
+    <p class="muted">Infrastructure usage and urbanization are not separate per-building
+    resources in this simulation; market access above is how infrastructure reaches this building.</p></div>`;
+
+  return `<div class="detail-head">
+      <button type="button" class="btn btn-small" data-action="close-building-detail">← Back</button>
+      ${flagHtml(p.owner, 30, G.state.date?.y)}
+      <div><h2 class="panel-title">${esc(def.name || titleCase(bid))}</h2>
+      <div class="panel-sub">Building in ${esc(p.name)}${p.state ? `, ${esc(p.state)}` : ''} · ${esc(nationName(p.owner))}</div></div>
+    </div>
+    <div class="detail-level">
+      <button type="button" class="btn btn-small" data-action="demolish-building" data-province="${esc(provId)}"
+        data-building="${esc(bid)}" ${mine ? '' : 'disabled data-tip="Only the owner can demolish"'}
+        aria-label="Demolish one level">−</button>
+      <b>Level ${fmt(b.level)}${under.length ? ` +${under.length}` : ''}</b>
+      <button type="button" class="btn btn-small" data-action="expand-building-level" data-province="${esc(provId)}"
+        data-building="${esc(bid)}" ${mine ? '' : 'disabled data-tip="Only the owner can expand"'}
+        aria-label="Expand one level">+</button>
+      ${queueInfo.length ? `<span class="muted">under construction: ~${fmt(queueInfo[0].weeksRemaining)} weeks (${queueInfo[0].private ? 'private' : 'government'})</span>` : ''}
+      <button type="button" class="btn btn-small${subsidized ? ' active' : ''}" data-action="toggle-subsidy"
+        data-building="${esc(bid)}" aria-pressed="${subsidized}"
+        data-tip="Subsidy: treasury covers weekly losses so jobs stay filled"${mine ? '' : ' disabled'}>£ Subsidy ${subsidized ? 'on' : 'off'}</button>
+    </div>
+    <div class="buildings-tabs" role="tablist" aria-label="Building detail">
+      ${[['info', 'Information'], ['workforce', 'Workforce'], ['modifiers', 'Modifiers']]
+        .map(([id, label]) => `<button type="button" role="tab" aria-selected="${tab === id}"
+          class="buildings-tab${tab === id ? ' active' : ''}" data-action="detail-tab" data-tab="${id}">${label}</button>`).join('')}
+    </div>
+    ${tab === 'workforce' ? workforceTab : tab === 'modifiers' ? modifiersTab : infoTab}`;
+}
+function showGoodDetail(provId, gid) {
+  const p = prov(provId);
+  const owner = p.owner;
+  const local = sim().marketPrice?.(G.state, owner, gid) ?? 0;
+  const base = getOf(data().GOODS, gid)?.basePrice || local;
+  const world = G.state.market?.[gid]?.price;
+  const market = sim().marketOf?.(G.state, owner);
+  const mg = market?.goods?.[gid];
+  let provProd = 0; let provCons = 0;
+  for (const [bid, b] of Object.entries(p.buildings || {})) {
+    const e = displayEcon(provId, bid, b);
+    for (const l of e?.outputs || []) if (l.good === gid) provProd += l.qty;
+    for (const l of e?.inputs || []) if (l.good === gid) provCons += l.qty;
+  }
+  const producers = new Map(); const byNation = new Map();
+  for (const q of allProvinces()) {
+    for (const [bid, b] of Object.entries(q.buildings || {})) {
+      const def = getOf(data().BUILDINGS, bid);
+      const pm = (def?.pms || []).find((x) => x.id === b.pm) || def?.pms?.[0];
+      if (!pm?.outputs?.[gid]) continue;
+      producers.set(bid, (producers.get(bid) || 0) + b.level);
+      const e = b._econ;
+      const out = e?.outputs?.find((l) => l.good === gid)?.qty || 0;
+      byNation.set(q.owner, (byNation.get(q.owner) || 0) + out);
+    }
+  }
+  const myOut = byNation.get(owner) || 0;
+  const rank = 1 + [...byNation.values()].filter((v) => v > myOut).length;
+  const pctVs = (v) => `${v >= base ? '+' : '−'}${fmt(Math.abs(v / base - 1) * 100)}% vs base`;
+  openModal(`<div class="event-date">Good · ${esc(nationName(owner))} market</div>
+    <h2>${GOOD_GLYPHS[gid] || ''} ${esc(goodName(gid))}</h2>
+    <dl class="kv">
+      <dt>Local price</dt><dd>${fmtMoney(local)} (${pctVs(local)})</dd>
+      <dt>Base price</dt><dd>${fmtMoney(base)}</dd>
+      ${isNum(world) ? `<dt>World price</dt><dd>${fmtMoney(world)} (${pctVs(world)})</dd>` : ''}
+      <dt>${esc(p.name)} production</dt><dd>${fmtQty(provProd)}/wk</dd>
+      <dt>${esc(p.name)} consumption</dt><dd>${fmtQty(provCons)}/wk</dd>
+      <dt>${esc(p.name)} balance</dt><dd class="${provProd - provCons < 0 ? 'neg' : 'pos'}">${fmtQty(provProd - provCons)}/wk</dd>
+      ${mg ? `<dt>Market sell orders</dt><dd>${fmtQty(mg.supply || 0)}/wk</dd>
+      <dt>Market buy orders</dt><dd>${fmtQty(mg.demand || 0)}/wk</dd>
+      <dt>Market balance</dt><dd class="${(mg.supply || 0) - (mg.demand || 0) < 0 ? 'neg' : 'pos'}">${fmtQty((mg.supply || 0) - (mg.demand || 0))}/wk</dd>` : ''}
+      <dt>Producer rank</dt><dd>#${rank} worldwide (${esc(nationName(owner))}, ${fmtQty(myOut)}/wk)</dd>
+    </dl>
+    <div class="panel-section"><h3>Produced by</h3>
+      <p>${[...producers.entries()].map(([bid, lvl]) =>
+        `${esc(getOf(data().BUILDINGS, bid)?.name || titleCase(bid))} (Lv ${fmt(lvl)} total)`).join(' · ') || 'No building produces this directly (RGO/derived good).'}</p></div>
+    <p class="muted">Price history is not tracked in this simulation, so no price chart is shown.</p>
+    <div class="btn-row"><button type="button" class="btn btn-gold" data-action="close-modal">Close</button></div>`,
+    { kind: 'good' });
+}
 
 /* ---------------- legibility: summary strips, scorecard, tooltips ----------------
    Round 4 (Ian: "it is hard to know how I am doing... tooltips should be
@@ -3092,9 +5448,20 @@ function scorecardHtml(player) {
   const rank = rankings().find((r) => r.id === player)?.rank ?? '—';
   const tier = rank <= 8 ? 'Great Power' : rank <= 16 ? 'Major power' : 'Minor power';
   const bal = st.weeklyBalance;
+  // Round 5: the politics headline is the angriest powerful interest
+  // group, not the bare radical share (that is the secondary chip).
+  const angry = Object.entries(n.igs || {}).filter(([ig]) => getOf(data().INTEREST_GROUPS, ig))
+    .map(([ig, e]) => ({ ig, approval: e.approval || 0, clout: e.clout || 0,
+      score: Math.max(0, -(e.approval || 0)) * (e.clout || 0) }))
+    .sort((a, b) => b.score - a.score)[0];
+  const angryName = angry ? (getOf(data().INTEREST_GROUPS, angry.ig)?.name || titleCase(angry.ig)) : null;
+  const politicsVerdict = angry && angry.approval <= -15 && angry.clout >= 12
+    ? `${angryName} ${angry.approval <= -25 ? 'furious' : 'angry'} (${fmtSigned(angry.approval)}, clout ${fmt(angry.clout)}%)`
+    : angry && angry.approval < -4 ? `${angryName} unhappy (${fmtSigned(angry.approval)})`
+    : 'interest groups calm';
   const verdict = [
     bal < -2 ? 'treasury bleeding' : bal > 2 ? 'treasury growing' : 'budget roughly balanced',
-    pct(st.radicals) > 25 ? 'radicals dangerous' : pct(st.radicals) > 12 ? 'unrest building' : 'streets quiet',
+    politicsVerdict,
     warsList().some((w) => [...(w.attackers || []), ...(w.defenders || [])].includes(player)) ? 'at war' : 'at peace',
   ].join(' · ');
   const objectives = (() => { try { return objectivesHtml(); } catch { return ''; } })();
@@ -3107,6 +5474,10 @@ function scorecardHtml(player) {
       statChip('Pop', `${fmt(st.pop)}k`, 'pop', trendArrow(player, 'pop')),
       statChip('Prestige', fmt(st.prestige), 'prestige', trendArrow(player, 'prestige')),
       statChip('SoL', fmt(st.sol, 1), 'sol', trendArrow(player, 'sol')),
+      ...(angry && angry.approval < 0
+        ? [statChip(`Angriest: ${angryName}`, `${fmtSigned(angry.approval)} · clout ${fmt(angry.clout)}%`,
+            'The interest group most upset with your rule, weighted by clout. Falling SoL radicalizes its member pops; a furious powerful group drives movements, legitimacy loss and revolution risk. See Interest groups in Politics for its reasons and what would appease it.')]
+        : []),
       statChip('Radicals', `${fmt(pct(st.radicals))}%`, 'radicals', trendArrow(player, 'radicals', true)),
       statChip('Literacy', `${fmt(pct(st.literacy))}%`, 'literacy', trendArrow(player, 'literacy')),
       statChip('Brigades', fmt(st.brigades), 'brigades'),
@@ -3220,7 +5591,37 @@ function advisorHtml(player) {
     ? 'Court the other principality: relations +2/month advances Unite readiness.'
     : 'Set a diplomatic focus to raise relations +2/month with a neighbour.', 'diplomacy']);
   if (!(n.constructionQueue || []).length) tips.push(['Construction idle', 'Queue a building, or watch the investment pool — capitalists build on their own too.', 'construction']);
-  if (pct(st.radicals) > 20) tips.push(['Radicals high', `${fmt(pct(st.radicals))}% radicals. SoL, reforms and legitimacy are the levers.`, 'politics']);
+  // Round 5: warn about the upset interest group, not bare radicals.
+  const angryIg = Object.entries(n.igs || {}).filter(([ig]) => getOf(data().INTEREST_GROUPS, ig))
+    .map(([ig, e]) => ({ ig, approval: e.approval || 0, clout: e.clout || 0,
+      score: Math.max(0, -(e.approval || 0)) * (e.clout || 0), reasons: e.reasons || [] }))
+    .sort((a, b) => b.score - a.score)[0];
+  if (angryIg && angryIg.approval <= -15 && angryIg.clout >= 12) {
+    const name = getOf(data().INTEREST_GROUPS, angryIg.ig)?.name || titleCase(angryIg.ig);
+    const worst = angryIg.reasons.find((r) => r.value < 0);
+    const mood = angryIg.approval <= -25 ? 'furious' : 'angry';
+    tips.unshift([`${name} ${mood} (${fmtSigned(angryIg.approval)})`,
+      `${name} ${mood} (${fmtSigned(angryIg.approval)})${worst ? ` over ${worst.label.toLowerCase()}` : ''}, clout ${fmt(angryIg.clout)}% — revolution risk ${fmt(n.revolutionRisk || 0)} and rising if ignored. Politics shows its reasons and what would appease it.`,
+      'politics']);
+  } else if (pct(st.radicals) > 20) {
+    tips.push(['Radicals high', `${fmt(pct(st.radicals))}% of pops are radical. Falling SoL feeds them; rising SoL loyalizes them. Watch which interest groups they stand behind.`, 'politics']);
+  }
+  // Generals worker (round 5): a leaderless army at war fights at -1 a
+  // roll - say so, with the fix, only when a fix is actually available.
+  try {
+    const atWarNow = warsList().some((w) => [...(w.attackers || []), ...(w.defenders || [])].includes(player));
+    const leaderless = armiesList().filter((a) => a.nation === player && !a.general && (a.brigades || []).length);
+    if (atWarNow && leaderless.length) {
+      const avail = typeof mil().availableGenerals === 'function' ? mil().availableGenerals(G.state, player) : [];
+      const promo = promotionStatusOf(player, 'general');
+      if (avail.length || promo?.ok) {
+        tips.unshift([`${leaderless.length} army stack(s) leaderless at war`,
+          `${leaderless[0].name || 'An army'} has no general and fights at -1 to every battle roll. `
+          + (avail.length ? `${avail[0].name} is available to assign` : `Promote one from your officer corps for £${fmt(promo.cost)}k`)
+          + ' in Military > Generals & admirals.', 'military']);
+      }
+    }
+  } catch { /* advisor must never break the panel */ }
   if (!tips.length) tips.push(['Steady course', 'Check the scorecard, then let time run and watch the journal.', 'politics']);
   return `<div class="panel-section advisor"><h3>What should I do now?</h3>
     ${tips.slice(0, 3).map(([title, body, tab]) => `<div class="advisor-row">
@@ -3430,7 +5831,6 @@ function companiesSection(player) {
 function politicsPanel() {
   const player = focusNation();
   const n = nationState(player);
-  const igs = entriesOf(n.igs);
   const enact = n.lawEnactment;
   const lawGroups = entriesOf(data().LAW_GROUPS).map(([gid, group]) => {
     const current = n.laws?.[gid];
@@ -3452,33 +5852,80 @@ function politicsPanel() {
       }).join('')}
     </div>`;
   }).join('');
+  // Round 5: politics leads with the interest groups. Cards sorted by
+  // anger x clout; approval is a sum of named reasons (politics.js
+  // igApprovalBreakdown); radicals/loyalists are secondary stats.
+  const report = (() => {
+    try { return typeof sim().igReport === 'function' ? sim().igReport(G.state, player) : null; }
+    catch { return null; }
+  })();
+  const chainTip = 'The chain: falling standard of living radicalizes pops; radical pops behind a powerful, furious interest group become movements, legitimacy loss and revolution risk. Rising SoL loyalizes pops and calms their group. Appease an angry group with the laws it wants, lower taxes, or better lives for its members.';
+  const reasonRow = (r) => `<div class="ig-reason ${r.value < 0 ? 'ig-neg' : 'ig-pos'}">
+      <span>${esc(r.label)}</span><b>${fmtSigned(r.value, 1)}</b></div>`;
+  const igCards = report?.cards?.length ? report.cards.map((c) => {
+    const upset = c.reasons.filter((r) => r.value < 0).slice(0, 3);
+    const happy = c.reasons.filter((r) => r.value > 0).slice(0, 2);
+    const shown = c.approval < 0 ? [...upset, ...happy.slice(0, 1)] : [...happy, ...upset.slice(0, 1)];
+    const appease = (c.appeasement || [])[0];
+    const barPct = clamp((c.approval + 60) / 120 * 100, 0, 100);
+    return `<div class="card ig-card${c.approval <= -15 && c.clout >= 12 ? ' ig-card-danger' : ''}">
+      <div class="ig-head"><b>${esc(c.name)}</b>
+        <span class="tag ig-mood-${esc(c.mood.toLowerCase())}">${esc(c.mood)} ${fmtSigned(c.approval)}</span></div>
+      ${(c.ideologies || []).length ? `<div class="ig-ideologies">${c.ideologies.map((t) => `<span class="ig-ideology">${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="ig-clout-row" tabindex="0" data-tip="${esc(`Clout ${fmt(c.clout)}% — political weight in lawmaking and unrest. It drifts with the group's member professions and wealth.`)}">
+        <span class="ig-bar-label">Clout</span>
+        <span class="ig-clout-bar"><span class="ig-clout-fill" style="width:${clamp(c.clout, 0, 100).toFixed(1)}%"></span></span>
+        <b>${fmt(c.clout)}%</b></div>
+      <div class="ig-clout-row" tabindex="0" data-tip="${esc(`Approval ${fmtSigned(c.approval)} = the reasons below added up. Below -15 with real clout, a group starts organizing movements against you.`)}">
+        <span class="ig-bar-label">Approval</span>
+        <span class="ig-approval-bar"><span class="ig-approval-zero"></span>
+          <span class="ig-approval-fill ${c.approval < 0 ? 'ig-fill-neg' : 'ig-fill-pos'}"
+            style="${c.approval < 0
+              ? `left:${barPct.toFixed(1)}%;width:${(50 - barPct).toFixed(1)}%`
+              : `left:50%;width:${(barPct - 50).toFixed(1)}%`}"></span></span>
+        <b class="${c.approval < 0 ? 'ig-neg' : 'ig-pos'}">${fmtSigned(c.approval)}</b></div>
+      <div class="ig-stats muted">Members <b>${fmt((c.stats?.share || 0) * 100)}%</b> of pops
+        · member SoL <b>${fmt(c.stats?.sol || 0, 1)}</b> · radicals among members <b>${fmt(c.stats?.radicals || 0)}%</b></div>
+      ${shown.length ? `<div class="ig-reasons">${shown.map(reasonRow).join('')}</div>` : ''}
+      ${appease ? `<div class="ig-appease muted">Appease: ${appease.kind === 'law'
+          ? `<b>${esc(appease.lawName)}</b> instead of ${esc(appease.fromName || 'current law')}`
+          : `<b>${esc(appease.label)}</b>`} <span class="ig-pos"><b>${fmtSigned(appease.delta, 1)} approval</b></span>
+        ${appease.kind === 'law' ? `<button type="button" class="btn btn-small" data-action="enact-law"
+          data-group="${esc(appease.group)}" data-law="${esc(appease.lawId)}"
+          ${enact ? 'disabled title="Another law is being enacted"' : obsAttr()}>Enact</button>` : ''}</div>` : ''}
+    </div>`;
+  }).join('') : '<p class="empty-note">Interest groups form as your society develops.</p>';
+  const risk = report ? report.revolutionRisk : (n.revolutionRisk || 0);
+  const igSection = `<div class="panel-section"><h3>Interest groups — who is upset, and why</h3>
+    <div class="ig-risk-strip" tabindex="0" data-tip="${esc(chainTip)}">
+      <span>Revolution risk <b class="${risk >= 30 ? 'ig-neg' : risk >= 15 ? '' : 'ig-pos'}">${fmt(risk)}</b></span>
+      <span class="muted">radical pops ${fmt(pct(n.radicals))}% · loyalists ${fmt(pct(n.loyalists))}% · legitimacy ${fmt(n.legitimacy ?? '—')}</span>
+    </div>
+    <p class="muted">${esc(chainTip)}</p>
+    ${igCards}
+  </div>`;
   return panelShell('Politics', `${esc(nationDef(player).leader || '')}${nationDef(player).govType ? ' · ' + esc(nationDef(player).govType) : ''}`,
     `
     ${advisorHtml(player)}
-    ${scorecardHtml(player)}
+    <div class="ig-layout"><div class="ig-layout-grid">
+      <div class="ig-col-main">${igSection}</div>
+      <div class="ig-col-side">
+        ${scorecardHtml(player)}
+        <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
+        ${movementsElectionsSection(player)}
+      </div>
+    </div></div>
     ${summaryStrip(player, [
       statChip('Legitimacy', fmt(n.legitimacy ?? '—'), 'legitimacy'),
+      statChip('Revolution risk', fmt(risk), chainTip),
       statChip('Radicals', `${fmt(pct(n.radicals))}%`, 'radicals', trendArrow(player, 'radicals', true)),
       statChip('Literacy', `${fmt(pct(n.literacy))}%`, 'literacy', trendArrow(player, 'literacy')),
       statChip('Decisions ready', fmt((() => { try { return ev().availableDecisions(G.state, player).filter((d) => d.ok).length; } catch { return '—'; } })()), 'Decisions whose requirements are all met right now. See the Decisions section below.'),
     ])}
     ${leaderBioHtml(player)}
-    <div class="panel-section"><h3>Journal — objectives</h3>${objectivesHtml()}</div>
     ${worldSystemsSection(player)}
-    ${movementsElectionsSection(player)}
     ${companiesSection(player)}
     <div class="panel-section"><h3>Decisions</h3>${decisionsHtml()}</div>
-    <div class="panel-section"><h3>Interest groups</h3>
-      ${igs.length ? igs.map(([igid, ig]) => {
-        const name = getOf(data().INTEREST_GROUPS, igid)?.name || titleCase(igid);
-        const approval = isNum(ig.approval) ? ig.approval : 0;
-        return `<div style="margin:.55rem 0"><b>${esc(name)}</b>
-          ${barRow('Clout', pct(ig.clout), `${fmt(pct(ig.clout))}%`, 'navy')}
-          ${barRow('Approval', clamp(approval <= 1.5 && approval >= -1.5 ? (approval + 1) * 50 : approval + 50, 0, 100),
-            fmtSigned(Math.abs(approval) <= 1.5 ? approval * 100 : approval), approval < 0 ? 'bad' : 'good')}
-        </div>`;
-      }).join('') : '<p class="empty-note">Interest groups form as your society develops.</p>'}
-    </div>
     ${enact ? `<div class="panel-section"><h3>Enacting</h3><div class="card selected-card">
       <h4>${esc(titleCase(enact.lawId || ''))}</h4>
       <div class="progress"><div style="width:${pct(enact.progress).toFixed(1)}%"></div></div>
@@ -3486,7 +5933,6 @@ function politicsPanel() {
     </div></div>` : ''}
     <div class="panel-section"><h3>Laws</h3>${lawGroups || '<p class="empty-note">No law data.</p>'}</div>`);
 }
-
 /* ---------------- technology panel ---------------- */
 function technologyPanel() {
   const player = focusNation();
@@ -3494,30 +5940,45 @@ function technologyPanel() {
   const researched = new Set(n.techs || []);
   const current = n.research;
   const cats = [['production', 'Production'], ['military', 'Military'], ['society', 'Society']];
+  // Tier = prerequisite depth; rendered as a tree (tier columns with
+  // connectors on laptop, stacked tier list on phone; see .tech-tree CSS).
+  const tierOf = (tid, seen = new Set()) => {
+    if (seen.has(tid)) return 0; seen.add(tid);
+    const t = getOf(data().TECHS, tid);
+    const pr = (Array.isArray(t?.prereq) ? t.prereq : t?.prereq ? [t.prereq] : []);
+    return pr.length ? 1 + Math.max(...pr.map((x) => tierOf(x, seen))) : 0;
+  };
   const sections = cats.map(([cat, label]) => {
     const techs = entriesOf(data().TECHS).filter(([, t]) => (t.category || 'production') === cat);
     if (!techs.length) return '';
-    return `<div class="panel-section"><h3>${label}</h3>${techs.map(([tid, t]) => {
-      const done = researched.has(tid);
-      const prereqs = (Array.isArray(t.prereq) ? t.prereq : t.prereq ? [t.prereq] : []);
-      const available = !done && prereqs.every((p) => researched.has(p));
-      const isCurrent = current && String(current.id) === String(tid);
-      const progressPct = isCurrent && isNum(t.cost) && t.cost > 0
-        ? clamp((current.progress || 0) / t.cost * 100, 0, 100) : 0;
-      const effects = typeof t.effects === 'string' ? t.effects
-        : Object.entries(t.effects || {}).map(([k, v]) => `${titleCase(k)} ${fmtSigned(v)}`).join(' · ');
-      return `<div class="card${isCurrent ? ' selected-card' : ''}">
-        <h4>${done ? '✓ ' : available ? '' : '🔒 '}${esc(t.name || titleCase(tid))}
-          <span class="muted">cost ${fmt(t.cost)}</span></h4>
-        ${t.desc ? `<div class="muted">${esc(t.desc)}</div>` : ''}
-        ${effects ? `<div class="muted">${esc(effects)}</div>` : ''}
-        ${prereqs.length ? `<div class="muted">Requires: ${prereqs.map((p) => esc(getOf(data().TECHS, p)?.name || titleCase(p))).join(', ')}</div>` : ''}
-        ${isCurrent ? `<div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
-          <div class="muted">Researching — ${fmt(progressPct)}%</div>` : ''}
-        ${!done && !isCurrent ? `<div class="btn-row"><button type="button" class="btn btn-small" data-action="research"
-          data-tech="${esc(tid)}" ${available ? obsAttr() : 'disabled title="Prerequisites not met"'}>Research</button></div>` : ''}
-      </div>`;
-    }).join('')}</div>`;
+    const byTier = new Map();
+    for (const [tid, t] of techs) {
+      const tier = tierOf(tid);
+      if (!byTier.has(tier)) byTier.set(tier, []);
+      byTier.get(tier).push([tid, t]);
+    }
+    const tiers = [...byTier.entries()].sort((a, b) => a[0] - b[0]).map(([tier, list]) => `
+      <div class="tech-tier"><div class="tech-tier-label">Tier ${tier + 1}</div>
+      ${list.map(([tid, t]) => {
+        const done = researched.has(tid);
+        const prereqs = (Array.isArray(t.prereq) ? t.prereq : t.prereq ? [t.prereq] : []);
+        const available = !done && prereqs.every((x) => researched.has(x));
+        const isCurrent = current && String(current.id) === String(tid);
+        const progressPct = isCurrent && isNum(t.cost) && t.cost > 0
+          ? clamp((current.progress || 0) / t.cost * 100, 0, 100) : 0;
+        const effects = typeof t.effects === 'string' ? t.effects
+          : Object.entries(t.effects || {}).map(([k, v]) => `${titleCase(k)} ${fmtSigned(v)}`).join(' · ');
+        return `<div class="tech-node${done ? ' tech-done' : ''}${isCurrent ? ' selected-card' : ''}${!available && !done ? ' tech-locked' : ''}"
+          data-tip="${esc([t.desc || '', effects, prereqs.length ? 'Requires: ' + prereqs.map((x) => getOf(data().TECHS, x)?.name || titleCase(x)).join(', ') : ''].filter(Boolean).join(' — '))}">
+          <b>${done ? '✓ ' : available || isCurrent ? '' : '🔒 '}${esc(t.name || titleCase(tid))}</b>
+          <span class="muted">cost ${fmt(t.cost)}${effects ? ' · ' + esc(effects) : ''}</span>
+          ${isCurrent ? `<div class="progress"><div style="width:${progressPct.toFixed(1)}%"></div></div>
+            <span class="muted">Researching — ${fmt(progressPct)}%</span>` : ''}
+          ${!done && !isCurrent ? `<button type="button" class="btn btn-small" data-action="research"
+            data-tech="${esc(tid)}" ${available ? obsAttr() : 'disabled title="Prerequisites not met"'}>Research</button>` : ''}
+        </div>`;
+      }).join('')}</div>`).join('');
+    return `<div class="panel-section"><h3>${label}</h3><div class="tech-tree">${tiers}</div></div>`;
   }).join('');
   return panelShell('Technology',
     current ? `Researching ${esc(getOf(data().TECHS, current.id)?.name || titleCase(current.id))} · literacy ${fmt(pct(n.literacy))}% (research speed)` : `No active research — pick one below · literacy ${fmt(pct(n.literacy))}%`,
@@ -3547,10 +6008,146 @@ function generalOptions(army) {
       .map(([id, g]) => ({ id, ...g }));
   }
   if (army.general && !generals.some((g) => String(g.id) === String(army.general))) {
-    generals.unshift({ id: army.general, ...getOf(data().GENERALS, army.general) });
+    generals.unshift(commanderDetailOf(army.general) || { id: army.general, ...getOf(data().GENERALS, army.general) });
   }
   return generals;
 }
+/* ---- generals & admirals (round 5): roster, promotion, locked era list.
+   Options for the army/fleet pickers carry commanderDetail() stats
+   (age, four traits, numeric effects, current assignment) so the
+   custom picker rows can show them; no native select element here. ---- */
+function commanderDetailOf(id) {
+  if (!id) return null;
+  try {
+    if (typeof mil().commanderDetail === 'function') return mil().commanderDetail(G.state, id);
+  } catch { /* fall through */ }
+  const g = getOf(data().GENERALS, id) || getOf(data().ADMIRALS, id) || G.state?.generals?.[id];
+  return g ? { id, ...g, traits: { attack: g.attack || 0, defense: g.defense || 0, maneuver: g.maneuver || 0, logistics: g.logistics || 0 } } : null;
+}
+function commanderName(id) {
+  return commanderDetailOf(id)?.name || id || 'none';
+}
+function genTraitText(g) {
+  const t = g?.traits || {};
+  return `atk ${fmtSigned(t.attack || 0)} · def ${fmtSigned(t.defense || 0)} · manoeuvre ${fmtSigned(t.maneuver || 0)} · logistics ${fmtSigned(t.logistics || 0)}`;
+}
+function genEffectsText(g) {
+  const e = g?.effects;
+  if (!e) return '';
+  return g.kind === 'admiral'
+    ? `fleet power ${fmtSigned(e.fleetPowerPct)}%`
+    : `battle roll ${fmtSigned(e.attackRoll)} attacking / ${fmtSigned(e.defenseRoll)} defending · march ${fmtSigned(e.marchPct)}% · org recovery ${fmtSigned(e.orgRecoveryPct)}%`;
+}
+function genRosterCard(g, player) {
+  const kind = g.kind || 'general';
+  const assignedName = kind === 'admiral' ? g.assignedFleetName : g.assignedArmyName;
+  const assignedId = kind === 'admiral' ? g.assignedFleetId : g.assignedArmyId;
+  // One-tap assign target: largest leaderless army/fleet.
+  const target = !assignedId && !isObserver() ? (kind === 'admiral'
+    ? fleetsList().filter((f) => f.nation === player && !f.admiral)
+      .sort((a, b) => (b.ships || 0) - (a.ships || 0))[0]
+    : armiesList().filter((a) => a.nation === player && !a.general && (a.brigades || []).length)
+      .sort((a, b) => (b.brigades || []).length - (a.brigades || []).length)[0]) : null;
+  return `<div class="card gen-card">
+    <h4>${kind === 'admiral' ? '⚓' : '★'} ${esc(g.name)}
+      <span class="muted">${g.generic ? 'promoted' : 'named'}${isNum(g.age) ? ` · age ${fmt(g.age)}` : ''} · ${esc(g.trait || '')}</span>
+      <span class="tag ${assignedName ? 'easy' : ''}">${assignedName ? esc(assignedName) : 'unassigned'}</span></h4>
+    <div class="gen-traits">${esc(genTraitText(g))}</div>
+    <div class="muted">${esc(genEffectsText(g))}</div>
+    <div class="btn-row">
+      ${target ? `<button type="button" class="btn btn-small btn-gold" data-action="${kind === 'admiral' ? 'adm-assign' : 'gen-assign'}"
+        data-general="${esc(g.id)}" data-unit="${esc(target.id)}"${obsAttr()}>Assign to ${esc(target.name || (kind === 'admiral' ? 'fleet' : 'army'))}</button>` : ''}
+      ${assignedId ? `<button type="button" class="btn btn-small" data-action="${kind === 'admiral' ? 'adm-relieve' : 'gen-relieve'}"
+        data-unit="${esc(assignedId)}"${obsAttr()}>Relieve</button>` : ''}
+    </div>
+  </div>`;
+}
+function genLockedRows(list, kind) {
+  if (!list.length) return '';
+  const year = G.state?.date?.y ?? 1836;
+  return `<h4 class="gen-locked-head">Named ${kind}s not yet available</h4>
+    ${list.map((g) => `<div class="gen-locked-row">
+      <span><b>${esc(g.name)}</b> <span class="muted">${esc(genTraitText(g))}${g.trait ? ` · ${esc(g.trait)}` : ''}</span></span>
+      <span class="muted">${year > (g.died || 9999) ? `died ${g.died}` : `available ${g.availableYear}`} — ${esc(g.unavailableReason || '')}</span>
+    </div>`).join('')}`;
+}
+function generalsSection(player) {
+  let roster = null;
+  try {
+    if (typeof mil().commanderRoster === 'function') roster = mil().commanderRoster(G.state, player);
+  } catch { roster = null; }
+  if (!roster) return '';
+  const gp = roster.promotion.general, ap = roster.promotion.admiral;
+  const pool = gp.pool;
+  const promoBlock = (status, kind, action) => `
+    <div class="gen-promo">
+      <button type="button" class="btn btn-small btn-gold" data-action="${action}"
+        ${status.ok ? obsAttr() : `disabled title="${esc(status.reasons[0] || '')}"`}>
+        Promote ${kind} — £${fmt(status.cost)}k</button>
+      <span class="muted">${fmt(status.count.total)}/${fmt(status.cap)} ${kind}s
+        (${fmt(status.count.named)} named + ${fmt(status.count.promoted)} promoted)
+        ${status.cooldownDaysLeft ? `· cooldown ${fmt(status.cooldownDaysLeft)} days` : `· ${fmt(status.cooldownDays)}-day cooldown between promotions`}</span>
+      ${status.ok ? '' : `<div class="gen-blocked">${status.reasons.map(esc).join('<br>')}</div>`}
+    </div>`;
+  return `<div class="panel-section gen-section"><h3>Generals &amp; admirals</h3>
+    <p class="gen-how"><b>How to get more:</b> promote a commander from your officer corps
+      (money + a 180-day staff-college cooldown, capped by army size), or wait for named
+      commanders below to take up their commissions in their era. Assign them from each
+      army/fleet card. <b>No general means -1 to every battle roll</b> — worse than even a
+      mediocre promoted general.</p>
+    <div class="muted">Officer corps: <b>${fmt(pool.officers * 1000)} officers</b> ·
+      quality <b>${esc(pool.qualityLabel)}</b> (promoted traits average about ${fmt(pool.expectedTrait, 1)} of 4) ·
+      literacy ${fmt(pool.literacy)}% · barracks ${fmt(pool.barracks)} · universities ${fmt(pool.universities)}.
+      Literacy, barracks, universities, Army Professionalism / General Staff and a professional
+      army law all raise promoted quality; named greats are usually better still.</div>
+    ${promoBlock(gp, 'general', 'promote-general')}
+    ${roster.generals.length ? roster.generals.map((g) => genRosterCard(g, player)).join('')
+      : '<p class="empty-note">No generals yet. Promote one above — your armies fight at -1 a roll until you do.</p>'}
+    ${genLockedRows(roster.lockedGenerals, 'general')}
+    <h4 class="gen-locked-head">Admirals</h4>
+    ${promoBlock(ap, 'admiral', 'promote-admiral')}
+    ${roster.admirals.length ? roster.admirals.map((g) => genRosterCard(g, player)).join('')
+      : '<p class="empty-note">No admirals. A promoted admiral adds fleet power; assign from the fleet card.</p>'}
+    ${genLockedRows(roster.lockedAdmirals, 'admiral')}
+  </div>`;
+}
+function admiralOptions(fleet) {
+  let admirals = [];
+  try {
+    if (typeof mil().availableAdmirals === 'function') admirals = mil().availableAdmirals(G.state, fleet.nation) || [];
+  } catch { admirals = []; }
+  if (fleet.admiral && !admirals.some((g) => String(g.id) === String(fleet.admiral))) {
+    const cur = commanderDetailOf(fleet.admiral);
+    if (cur) admirals.unshift(cur);
+  }
+  return admirals;
+}
+function promotionStatusOf(player, kind) {
+  try {
+    if (typeof mil().promotionStatus === 'function') return mil().promotionStatus(G.state, player, kind);
+  } catch { /* ignore */ }
+  return null;
+}
+// The "promote" pseudo-option shared by army/fleet pickers: value
+// '__promote__' is handled in the bind handler, never assigned as an id.
+function genPromoteOption(player, kind) {
+  const st = promotionStatusOf(player, kind);
+  if (!st) return null;
+  return {
+    value: '__promote__', label: `Promote a new ${kind}…`, iconHtml: '＋',
+    group: 'Promote from the officer corps',
+    detail: `£${fmt(st.cost)}k · ${st.pool.qualityLabel} officer corps, traits ~${fmt(st.pool.expectedTrait, 1)} of 4`,
+    stats: [
+      { k: 'cost', v: `£${fmt(st.cost)}k` },
+      { k: `${kind}s`, v: `${fmt(st.count.total)}/${fmt(st.cap)}` },
+      ...(st.cooldownDaysLeft ? [{ k: 'cooldown', v: `${fmt(st.cooldownDaysLeft)}d`, tone: 'neg' }] : []),
+    ],
+    note: st.ok ? 'Promotes and assigns to this command at once.' : '',
+    disabled: !st.ok, disabledReason: st.reasons[0] || '',
+    searchText: `promote recruit new ${kind} officer`,
+  };
+}
+
 function armyCard(a) {
   const player = focusNation();
   const mine = a.nation === player;
@@ -3581,18 +6178,49 @@ function armyCard(a) {
         : `Staff order: ${esc(titleCase(armyFrontOrder(a)))} — will march when a target appears.`}</div>`
       : mine && a.frontOrder ? `<div class="muted">Army order: ${esc(titleCase(a.frontOrder))}</div>` : ''}
     ${mine ? `<div class="form-grid"><label>General</label>
-      <select data-bind="general" data-army="${esc(a.id)}"${obsAttr()}>
-        <option value="">— none —</option>
-        ${generals.map((g) => `<option value="${esc(g.id)}" ${String(a.general) === String(g.id) ? 'selected' : ''}>
-          ${esc(g.name || titleCase(g.id))}${isNum(g.attack) ? ` (atk ${fmtSigned(g.attack)}, def ${fmtSigned(g.defense || 0)}${g.trait ? ', ' + esc(g.trait) : ''})` : ''}</option>`).join('')}
-      </select></div>
+      ${pickerHtml({ key: `general:${a.id}`, bind: 'general', attrs: { army: a.id },
+        label: `General for ${a.name || 'army'}`, value: a.general || '',
+        disabled: isObserver(), disabledReason: OBSERVER_MSG,
+        options: [
+          { value: '', label: '— none —', iconHtml: '☆', detail: 'no commander: -1 to every battle roll',
+            note: 'Leaderless armies fight at -1 to every daily battle roll. Promote a general from the officer corps (below) or assign a named one.' },
+          ...generals.map((g) => {
+            const def = { ...getOf(data().GENERALS, g.id), ...g };
+            const tr = def.traits || { attack: def.attack || 0, defense: def.defense || 0, maneuver: def.maneuver || 0, logistics: def.logistics || 0 };
+            const year = G.state?.date?.y ?? 1836;
+            const commanding = armiesList().find((o) =>
+              String(o.general) === String(g.id) && String(o.id) !== String(a.id));
+            const here = String(a.general) === String(g.id);
+            return {
+              value: g.id, label: def.name || titleCase(g.id), iconHtml: '★',
+              group: commanding ? 'Commanding another army' : 'Available',
+              detail: [def.generic ? 'promoted' : 'named', def.trait,
+                `atk ${fmtSigned(tr.attack)} · def ${fmtSigned(tr.defense)} · man ${fmtSigned(tr.maneuver)} · log ${fmtSigned(tr.logistics)}`]
+                .filter(Boolean).join(' · '),
+              stats: [
+                { k: 'attack', v: fmtSigned(tr.attack), tone: tr.attack >= 4 ? 'pos' : tr.attack < 0 ? 'neg' : '' },
+                { k: 'defence', v: fmtSigned(tr.defense), tone: tr.defense >= 4 ? 'pos' : tr.defense < 0 ? 'neg' : '' },
+                { k: 'manoeuvre', v: fmtSigned(tr.maneuver) },
+                { k: 'logistics', v: fmtSigned(tr.logistics) },
+                ...(isNum(def.born) ? [{ k: 'age', v: fmt(year - def.born) }] : []),
+                { k: 'army', v: here ? 'this army' : commanding ? (commanding.name || 'another army') : 'unassigned' },
+              ],
+              note: [commanding ? `Taking him leaves ${commanding.name || 'that army'} leaderless.` : '',
+                def.effects ? `Battle roll ${fmtSigned(def.effects.attackRoll)} atk / ${fmtSigned(def.effects.defenseRoll)} def · march ${fmtSigned(def.effects.marchPct)}% · org recovery ${fmtSigned(def.effects.orgRecoveryPct)}%` : '']
+                .filter(Boolean).join(' '),
+              searchText: `${def.trait || ''} ${g.id} ${def.generic ? 'promoted' : 'named'}`,
+            };
+          }),
+          genPromoteOption(player, 'general'),
+        ].filter(Boolean) })}</div>
+    ${a.general ? '' : '<div class="gen-blocked">No general: -1 to every battle roll. Promote one from the picker above or in Generals &amp; admirals below.</div>'}
     <div class="btn-row">
       <button type="button" class="btn btn-small" data-action="select-army" data-army="${esc(a.id)}">Select</button>
       <button type="button" class="btn btn-small" data-action="move-mode" data-army="${esc(a.id)}"${obsAttr()}>Move…</button>
       <button type="button" class="btn btn-small" data-action="split-army" data-army="${esc(a.id)}" ${brigades.length < 2 ? 'disabled' : obsAttr()}>Split half</button>
       ${mergeTargets.map((o) => `<button type="button" class="btn btn-small" data-action="merge-army"
         data-army="${esc(a.id)}" data-other="${esc(o.id)}"${obsAttr()}>Merge ${esc(o.name || 'army')}</button>`).join('')}
-    </div>` : `<div class="muted">General: ${esc(getOf(data().GENERALS, a.general)?.name || 'none')}</div>`}
+    </div>` : `<div class="muted">General: ${esc(a.general ? commanderName(a.general) : 'none (-1 to battle rolls)')}</div>`}
   </div>`;
 }
 function peaceSelectionFor(war) {
@@ -3714,6 +6342,37 @@ function fleetsSection(player) {
           : ' · sail (no coaling needed)') : ''}
         ${(f.buildQueue || []).length ? `<br>On the slipway: ${f.buildQueue.map((q) => `${q.count}× ${esc(classes[q.classId]?.name || titleCase(q.classId))} (ready in ~${fmt(Math.max(0, q.readyDay - G.state.day))} days)`).join(', ')}` : ''}</div>
         ${barRow('Readiness', clamp(f.strength || 0, 0, 100), fmt(f.strength || 0), (f.strength || 0) < 45 ? 'bad' : 'good')}
+        <div class="form-grid"><label>Admiral</label>
+          ${pickerHtml({ key: `admiral:${f.id}`, bind: 'admiral', attrs: { fleet: f.id },
+            label: `Admiral for ${f.name || 'fleet'}`, value: f.admiral || '',
+            disabled: isObserver(), disabledReason: OBSERVER_MSG,
+            options: [
+              { value: '', label: '— none —', iconHtml: '☆', detail: 'no admiral',
+                note: 'No fleet-power bonus. Promote an admiral from the officer corps (below).' },
+              ...admiralOptions(f).map((g) => {
+                const tr = g.traits || { attack: g.attack || 0, defense: g.defense || 0, maneuver: g.maneuver || 0, logistics: g.logistics || 0 };
+                const commanding = fleetsList().find((o) =>
+                  String(o.admiral) === String(g.id) && String(o.id) !== String(f.id));
+                return {
+                  value: g.id, label: g.name || titleCase(g.id), iconHtml: '⚓',
+                  group: commanding ? 'Commanding another fleet' : 'Available',
+                  detail: [g.generic ? 'promoted' : 'named', g.trait,
+                    `atk ${fmtSigned(tr.attack)} · def ${fmtSigned(tr.defense)} · man ${fmtSigned(tr.maneuver)} · log ${fmtSigned(tr.logistics)}`]
+                    .filter(Boolean).join(' · '),
+                  stats: [
+                    { k: 'attack', v: fmtSigned(tr.attack) }, { k: 'defence', v: fmtSigned(tr.defense) },
+                    { k: 'manoeuvre', v: fmtSigned(tr.maneuver) }, { k: 'logistics', v: fmtSigned(tr.logistics) },
+                    ...(isNum(g.age) ? [{ k: 'age', v: fmt(g.age) }] : []),
+                    { k: 'fleet', v: String(f.admiral) === String(g.id) ? 'this fleet' : commanding ? (commanding.name || 'another fleet') : 'unassigned' },
+                  ],
+                  note: [commanding ? `Taking him leaves ${commanding.name || 'that fleet'} without an admiral.` : '',
+                    g.effects ? `Fleet power ${fmtSigned(g.effects.fleetPowerPct)}%` : ''].filter(Boolean).join(' '),
+                  searchText: `${g.trait || ''} ${g.id} admiral`,
+                };
+              }),
+              genPromoteOption(player, 'admiral'),
+            ].filter(Boolean) })}
+        </div>
         <div class="btn-row">
           <button type="button" class="btn btn-small" data-action="blockade" data-fleet="${esc(f.id)}"
             ${G.selectedProvince ? obsAttr() : 'disabled'}>Blockade selected province${G.selectedProvince ? ` (${esc(prov(G.selectedProvince).name)})` : ''}</button>
@@ -3756,6 +6415,7 @@ function militaryPanel() {
     <div class="panel-section"><h3>${isObserver() ? esc(nationName(player)) + ' armies' : 'Your armies'}</h3>
       ${mine.length ? mine.map(armyCard).join('') : '<p class="empty-note">No armies. Recruit brigades from a province panel.</p>'}
     </div>
+    ${generalsSection(player)}
     ${fleetsSection(player)}
     ${battlesList().length ? `<div class="panel-section"><h3>Battle reports</h3>
       ${battlesList().map(battleReportHtml).join('')}</div>` : ''}
@@ -3833,12 +6493,12 @@ function diploFocusHtml(player) {
     if ((player === 'WAL' && focus.target === 'MOL') || (player === 'MOL' && focus.target === 'WAL')) {
       try {
         const r = ev().unifyReadiness(G.state);
-        goalLine = `<div class="muted">🇷🇴 Unite the Principalities readiness: <b>${r.pct}%</b>${r.next ? ` — next: ${esc(r.next.label)}` : ' — ready in Politics → Decisions!'}</div>
+        goalLine = `<div class="muted">${flagHtml('ROM', 22, G.state.date?.y)} Unite the Principalities readiness: <b>${r.pct}%</b>${r.next ? ` — next: ${esc(r.next.label)}` : ' — ready in Politics → Decisions!'}</div>
           <div class="progress"><div style="width:${r.pct}%"></div></div>`;
       } catch { /* readiness optional */ }
     }
     card = `<div class="card focus-card selected-card">
-      <h4><span class="sw" style="display:inline-block;width:.9em;height:.9em;background:${esc(nationColor(focus.target))};border:1px solid rgba(43,33,24,.5)"></span>
+      <h4>${flagHtml(focus.target, 24, G.state.date?.y)}
         Courting ${esc(nationName(focus.target))}</h4>
       <div>Relations <b>${fmtSigned(relNow)}</b> <span class="trend pos">▲ +${gain}/month</span>
         <span class="muted">(started ${fmtSigned(focus.startRel ?? relNow)}, gained +${fmt(focus.gained || 0)} over ${months} month(s), upkeep £${upkeep}k/month${setup ? '; mission setting up — gains start next month' : ''}${focus.capped ? '; at the focus ceiling' : ''})</span></div>
@@ -3865,7 +6525,7 @@ function diploFocusHtml(player) {
         const att = (() => { try { return diplo().attitudeOf(G.state, r.id, player); } catch { return ''; } })();
         return `<button type="button" class="picker-row" data-action="set-diplo-focus" data-nation="${esc(r.id)}"
           data-tip="Court ${esc(nationName(r.id))}: relations ${fmtSigned(relNow)} now, +${gain}/month up to +${cap}. Their attitude toward you: ${esc(att)}.">
-          <span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span>
+          ${flagHtml(r.id, 22, G.state.date?.y)}
           <b>${esc(nationName(r.id))}</b>${r.rank <= 8 ? ' <span class="tag gp">GP</span>' : ''}
           <span class="muted">#${r.rank} · ${esc(att)} · relations ${fmtSigned(relNow)} → +${gain}/mo to +${cap}</span>
         </button>`;
@@ -3897,7 +6557,7 @@ function diplomacyPanel() {
     return `<tr class="${isFocus ? 'focus-row' : ''}">
     <td><button type="button" class="nation-row-btn" data-action="diplo-target" data-nation="${esc(r.id)}"
       data-tip="${esc(nationName(r.id))} — rank #${r.rank}, attitude toward you: ${att}. Relations ${fmtSigned(relNow)}.${isFocus ? ' Your envoys are courting them (+2/month).' : ''} Tap to see actions: focus, gift, pacts, war.">
-      <span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span>
+      ${flagHtml(r.id, 22, G.state.date?.y)}
       <b>${esc(nationName(r.id))}</b>${r.rank <= 8 ? ' <span class="tag gp">GP</span>' : ''}${atWarWith(player, r.id) ? ' ⚔' : ''}${isFocus ? ' <span class="tag easy">✉ courting</span>' : ''}</button></td>
     <td class="num">#${r.rank}</td><td class="num">${fmt(r.prestige)}</td>
     <td class="num ${relNow < 0 ? 'neg' : 'pos'}">${fmtSigned(relNow)}${isFocus ? ' ▲' : ''}</td>
@@ -3917,6 +6577,70 @@ function diplomacyPanel() {
       .map((r) => `<div class="muted">${esc(r.label)}: <b>${esc(String(r.value))}</b></div>`).join(''); }
     catch { return ''; }
   })() : '';
+  // Custom pickers (round 5): war goal warscore/infamy, state pop/output.
+  // Infamy mirrors military.infamyCost's table (not exported); shown as ~.
+  const goalCostOf = (type, stateName) => {
+    for (const mod of [diplo(), mil()]) {
+      if (typeof mod.goalCost === 'function') {
+        try {
+          const c = mod.goalCost(G.state, { type, nation: player, target, state: stateName });
+          if (isNum(c) && c > 0) return Math.round(c);
+        } catch { /* fallback below */ }
+      }
+    }
+    return { annex_state: 25, humiliate: 10, reparations: 15, liberate: 25 }[type] ?? 10;
+  };
+  const infamyOf = (type) => {
+    if (['WAL', 'MOL', 'ROM'].includes(player) && target === 'OTT') return 15;
+    return { annex_state: 11, humiliate: 3, reparations: 4, liberate: 2 }[type] ?? 5;
+  };
+  const warGoalPickOptions = [
+    ['annex_state', 'Annex state', '🗺', `Take ${G.warGoalState || 'a border state'} from ${nationName(target)} outright.`],
+    ['humiliate', 'Humiliate', '🎭', `Force ${nationName(target)} to eat crow: prestige swing, no land.`],
+    ['reparations', 'War reparations', '£', `${nationName(target)} pays for the war over the following years.`],
+    ['liberate', 'Liberate nation', '🕊', `Free a subject people from ${nationName(target)} as an independent state.`],
+  ].map(([v, l, glyph, note]) => ({
+    value: v, label: l, iconHtml: glyph,
+    detail: `${goalCostOf(v, G.warGoalState)} warscore · ~${infamyOf(v)} infamy`,
+    stats: [
+      { k: 'warscore cost', v: fmt(goalCostOf(v, G.warGoalState)) },
+      { k: 'infamy', v: `~${infamyOf(v)}`, tone: infamyOf(v) >= 10 ? 'neg' : '' },
+      { k: 'your infamy now', v: fmt(n.infamy || 0) },
+    ],
+    note,
+    disabled: v === 'annex_state' && !targetStates.length,
+    disabledReason: v === 'annex_state' && !targetStates.length
+      ? `${nationName(target)} has no states to annex` : '',
+  }));
+  const targetProvs = target ? provincesOfNation(target) : [];
+  const warStatePickOptions = targetStates.length ? targetStates.map((stateName) => {
+    const provs = targetProvs.filter((pr) => pr.state === stateName);
+    const pop = provs.reduce((sum, pr) => sum + (pr.pop || 0), 0);
+    const levels = provs.reduce((sum, pr) => sum + buildingLevels(pr), 0);
+    const capId = nationState(target).capital || nationDef(target).capital;
+    const hasCapital = provs.some((pr) => String(pr.id) === String(capId));
+    const cultures = {};
+    for (const pr of provs) {
+      const c = majorityCulture(pr);
+      if (c) cultures[c] = (cultures[c] || 0) + (pr.pop || 0);
+    }
+    const topCulture = Object.entries(cultures).sort((a, b) => b[1] - a[1])[0]?.[0];
+    return {
+      value: stateName, label: stateName, iconHtml: hasCapital ? '♛' : '🗺',
+      detail: `${fmt(pop)}k pop · ${goalCostOf('annex_state', stateName)} warscore`,
+      stats: [
+        { k: 'provinces', v: fmt(provs.length) },
+        { k: 'pop', v: `${fmt(pop)}k` },
+        { k: 'building levels', v: fmt(levels) },
+        { k: 'warscore cost', v: fmt(goalCostOf('annex_state', stateName)) },
+        { k: 'infamy', v: `~${infamyOf('annex_state')}` },
+      ],
+      note: [hasCapital ? `Contains the capital (${capitalName(target)})` : '',
+        topCulture ? `mostly ${titleCase(topCulture)}` : '',
+        provs.slice(0, 4).map((pr) => pr.name).join(', ')].filter(Boolean).join(' · '),
+    };
+  }) : [{ value: '', label: '—', detail: 'no states', disabled: true,
+    disabledReason: `${nationName(target)} holds no state to annex` }];
   return panelShell('Diplomacy', 'Relations run −200 (hostile) to +200 (allied in spirit). Tap a nation for actions.',
     `
     ${summaryStrip(player, [
@@ -3951,14 +6675,14 @@ function diplomacyPanel() {
         : `<div class="card"><h4>Declare war</h4>
           <div class="form-grid">
             <label for="war-goal">War goal</label>
-            <select id="war-goal" data-bind="war-goal"${obsAttr()}>
-              ${[['annex_state', 'Annex state'], ['humiliate', 'Humiliate'], ['reparations', 'War reparations'], ['liberate', 'Liberate nation']]
-                .map(([v, l]) => `<option value="${v}" ${G.warGoalType === v ? 'selected' : ''}>${l}</option>`).join('')}
-            </select>
+            ${pickerHtml({ key: 'war-goal', id: 'war-goal', bind: 'war-goal', label: 'War goal',
+              value: G.warGoalType, options: warGoalPickOptions,
+              disabled: isObserver(), disabledReason: OBSERVER_MSG })}
             <label for="war-state">State</label>
-            <select id="war-state" data-bind="war-state" ${G.warGoalType === 'annex_state' ? obsAttr() : 'disabled'}>
-              ${targetStates.map((s) => `<option value="${esc(s)}" ${G.warGoalState === s ? 'selected' : ''}>${esc(s)}</option>`).join('') || '<option value="">—</option>'}
-            </select>
+            ${pickerHtml({ key: 'war-state', id: 'war-state', bind: 'war-state', label: 'State to annex',
+              value: G.warGoalState, options: warStatePickOptions,
+              disabled: isObserver() || G.warGoalType !== 'annex_state',
+              disabledReason: isObserver() ? OBSERVER_MSG : 'Only used by the Annex state goal' })}
           </div>
           <p class="muted">A diplomatic play gives ${esc(nationName(target))} the chance to back down and lets
           other powers back either side before escalation becomes war. Declaring war directly skips the play
@@ -3980,16 +6704,17 @@ function diplomacyPanel() {
 /* ---------------- ledger & log ---------------- */
 function ledgerPanel() {
   const focus = focusNation();
-  const rows = rankings().map((r) => `<tr class="${r.id === focus ? 'player-row' : ''}">
+  const rankRows = rankings();
+  const rows = rankRows.map((r) => `<tr class="${r.id === focus ? 'player-row' : ''}">
     <td class="num">${r.rank}${r.rank <= 8 ? ' ★' : ''}</td>
-    <td><span class="sw" style="display:inline-block;width:.8em;height:.8em;background:${esc(nationColor(r.id))};border:1px solid rgba(43,33,24,.5)"></span> ${esc(nationName(r.id))}</td>
+    <td>${flagHtml(r.id, 22, G.state.date?.y)} ${esc(nationName(r.id))}</td>
     <td class="num">${fmt(r.prestige)}</td><td class="num">${fmt(r.industryScore)}</td>
     <td class="num">${fmt(r.militaryScore)}</td><td class="num">${fmt(r.gdp)}</td>
     <td class="num">${fmt(r.pop)}k</td><td class="num"><b>${fmt(r.totalScore)}</b></td>
     ${isObserver() ? `<td><button type="button" class="btn btn-small" data-action="inspect-nation" data-nation="${esc(r.id)}">Inspect</button></td>` : ''}</tr>`).join('');
   return panelShell('Ledger', '★ = Great Power (top eight). Prestige, industry and military might decide rank.',
     summaryStrip(focus, [
-      statChip('Your rank', `#${rows.find((r) => r.id === focus)?.rank ?? '—'}`, 'prestige'),
+      statChip('Your rank', `#${rankRows.find((r) => r.id === focus)?.rank ?? '—'}`, 'prestige'),
       statChip('GDP', `£${fmt(stats(focus).gdp)}k`, 'gdp', trendArrow(focus, 'gdp')),
       statChip('Treasury', `£${fmt(stats(focus).treasury)}k`, 'treasury', trendArrow(focus, 'treasury')),
       statChip('Balance', `${fmtSigned(stats(focus).weeklyBalance, 1)}/wk`, 'balance'),
@@ -4122,7 +6847,7 @@ function showHelp() {
     <h3>Controls — laptop &amp; desktop</h3>
     <p>Drag to pan, wheel zooms on the cursor, click a province to inspect it.
     Click an army counter to select it, then <b>right-click</b> a province (or Move… then click)
-    to march. <b>Space</b> pauses, <b>1–5</b> set speed (<b>,</b>/<b>.</b> nudge it),
+    to march. <b>Space</b> pauses, <b>1–5</b> set speed (<b>,</b>/<b>.</b> nudge it). Event popups (and decision confirmations and this help) hold the clock while open, then restore whatever you had before - playing resumes, paused stays paused. Unpause during an event if you like: the game runs behind it and your choice stands. A new war involving you also pauses once, with a headline toast.
     <b>+</b>/<b>−</b> zoom, <b>R</b> jumps to Romania, <b>0</b> to the world,
     <b>M</b> cycles map modes, <b>[</b>/<b>]</b> switch panel tabs, <b>O</b> toggles the
     outliner, <b>Ctrl/Cmd+S</b> saves, <b>?</b> opens this help, and <b>Esc</b> closes
@@ -4202,7 +6927,6 @@ function checkPendingEvent() {
   if (isObserver()) { resolveObserverEvent(); return; }
   if (!G.state?.pendingEvent || G.modalOpen) return;
   const { pending, def } = pendingEventDef();
-  G.paused = true; renderTop();
   const nation = pending.nation || G.state.player;
   let text = '';
   try { text = typeof def?.text === 'function' ? def.text(G.state, nation) : (def?.text || ''); }
@@ -4215,14 +6939,16 @@ function checkPendingEvent() {
     ${headline ? `<div class="event-headline">🗞 ${esc(headline)}</div>` : ''}
     <h2>${esc(def?.title || 'An event demands attention')}</h2>
     <p>${esc(text)}</p>
+    <p class="muted event-clock-hint">⏸ Clock held while you decide — it resumes as it was
+    afterwards. Press Space or ▶ Play above to let time run meanwhile; that choice stands.</p>
     ${choices.map((c, i) => `<button type="button" class="choice-btn" data-action="event-choice" data-index="${i}">
-      <b>${esc(c.label || `Option ${i + 1}`)}</b>${c.desc || c.description ? `<span>${esc(c.desc || c.description)}</span>` : ''}</button>`).join('')}`);
+      <b>${esc(c.label || `Option ${i + 1}`)}</b>${c.desc || c.description ? `<span>${esc(c.desc || c.description)}</span>` : ''}</button>`).join('')}`, { kind: 'event' });
 }
 function checkGameOver() {
   if (!G.state || G.gameOverShown || G.modalOpen) return;
   const year = G.state.date?.y;
   if (!(G.state.gameOver || (isNum(year) && year > GAME_END_YEAR))) return;
-  G.gameOverShown = true; G.paused = true; renderTop();
+  G.gameOverShown = true;
   if (isObserver()) {
     const o = observerOutcomes();
     const yn = (b) => (b ? '✓ yes' : '○ no');
@@ -4257,7 +6983,7 @@ function checkGameOver() {
     <div class="btn-row">
       <button type="button" class="btn btn-gold" data-action="continue-sandbox">Continue sandbox past 1900</button>
       <button type="button" class="btn" data-action="restart">New game</button>
-    </div>`);
+    </div>`, { kind: 'game-over', restore: false });
     return;
   }
   const player = G.state.player;
@@ -4280,7 +7006,7 @@ function checkGameOver() {
     <div class="btn-row">
       <button type="button" class="btn btn-gold" data-action="continue-sandbox">Continue sandbox past 1900</button>
       <button type="button" class="btn" data-action="restart">New game</button>
-    </div>`);
+    </div>`, { kind: 'game-over', restore: false });
 }
 
 /* ---------------- game loop ---------------- */
@@ -4306,7 +7032,7 @@ function tickDays(n) {
     }
     if (G.state.pendingEvent) {
       if (isObserver()) resolveObserverEvent(); // never stall the observer clock
-      else break;
+      else if (!(G.modalOpen && G.pauseMachine.userOverrode)) break;
     }
   }
   recordStatHistory();
@@ -4331,7 +7057,10 @@ function tickDays(n) {
         toast(headline ? `🗞 ${headline}`
           : `⚔ War: ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`);
       } else if (w.attackers?.includes(G.state.player) || w.defenders?.includes(G.state.player)) {
-        G.paused = true;
+        // Notification pause (no modal, no restore): hold the clock so the
+        // declaration is not missed - unless the user deliberately unpaused
+        // during an open event modal, in which case their choice stands.
+        if (!(G.modalOpen && G.pauseMachine.userOverrode)) G.paused = true;
         toast(headline ? `⚔ 🗞 ${headline}`
           : `⚔ War! ${(w.attackers || []).map(nationName).join(', ')} vs ${(w.defenders || []).map(nationName).join(', ')}`, true);
       }
@@ -4376,7 +7105,7 @@ function startLoop() {
     const now = performance.now();
     const dt = Math.min(0.5, (now - last) / 1000);
     last = now;
-    if (!G.state || G.paused || G.modalOpen || document.hidden) return;
+    if (!G.state || G.paused || document.hidden) return;
     G.tickAcc += SPEED_DAYS_PER_SEC[G.speed] * dt;
     // Tick budget: never let one interval monopolise a phone CPU. Cap days
     // per interval (accumulator carries the rest, capped so a stall does
@@ -4391,10 +7120,11 @@ function startLoop() {
 /* ---------------- actions ---------------- */
 const PLAYER_ACTIONS = new Set(['build', 'cancel-construction', 'recruit', 'recruit-fleet', 'colonize',
   'blockade', 'split-army', 'merge-army', 'mobilize', 'demobilize', 'enact-law', 'research',
-  'take-decision', 'confirm-decision', 'set-diplo-focus', 'clear-diplo-focus', 'propose-pact', 'create-trade', 'delete-trade', 'improve-relations', 'declare-war',
+  'take-decision', 'confirm-decision', 'pm-apply', 'toggle-subsidy', 'pm-apply-nation', 'expand-building-level', 'confirm-demolish', 'set-diplo-focus', 'clear-diplo-focus', 'propose-pact', 'create-trade', 'delete-trade', 'improve-relations', 'declare-war',
   'make-peace', 'white-peace', 'add-goal', 'move-mode', 'start-play', 'back-play',
   'back-down', 'front-order', 'start-megaproject', 'movement-response',
-  'charter-company', 'expand-company', 'build-ship', 'fleet-return']);
+  'charter-company', 'expand-company', 'build-ship', 'fleet-return',
+  'promote-general', 'promote-admiral', 'gen-assign', 'gen-relieve', 'adm-assign', 'adm-relieve']);
 function handleAction(action, el) {
   const player = G.state?.player;
   const refresh = () => refreshAll();
@@ -4406,6 +7136,10 @@ function handleAction(action, el) {
   if (isObserver() && PLAYER_ACTIONS.has(action)) { toast(OBSERVER_MSG, true); return; }
   switch (action) {
     case 'start-nation': startGame(el.dataset.nation); break;
+    case 'menu-play': case 'menu-settings': case 'menu-setting':
+    case 'sel-back': case 'sel-pick': case 'sel-search-pick': case 'sel-play':
+    case 'sel-region': case 'sel-zoom': case 'sel-random': case 'sel-toggle-list': case 'sel-sheet-toggle':
+      handleSelAction(action, el); break;
     case 'start-observer': startGame('OBSERVER'); break;
     case 'take-control': takeControl(el.dataset.nation); break;
     case 'release-control': releaseControl(); break;
@@ -4445,7 +7179,7 @@ function handleAction(action, el) {
     case 'load': loadGame(); break;
     case 'restart': restartToSelect(); break;
     case 'toggle-pause':
-      G.paused = !G.paused; renderTop(); break;
+      G.paused = !G.paused; noteUserClockChange(); renderTop(); break;
     case 'top-menu':
       G.topMenuOpen = !G.topMenuOpen;
       document.body.classList.toggle('top-menu-open', G.topMenuOpen);
@@ -4463,12 +7197,12 @@ function handleAction(action, el) {
       break;
     }
     case 'speed':
-      G.speed = clamp(parseInt(el.dataset.speed, 10) || 2, 1, 5); G.paused = false; renderTop(); break;
+      G.speed = clamp(parseInt(el.dataset.speed, 10) || 2, 1, 5); G.paused = false; noteUserClockChange(); renderTop(); break;
     case 'speed-cycle':
-      G.speed = G.speed >= 5 ? 1 : G.speed + 1; G.paused = false; renderTop(); break;
+      G.speed = G.speed >= 5 ? 1 : G.speed + 1; G.paused = false; noteUserClockChange(); renderTop(); break;
     case 'speed-step':
       G.speed = clamp(G.speed + (parseInt(el.dataset.dir, 10) || 0), 1, 5);
-      G.paused = false; renderTop(); break;
+      G.paused = false; noteUserClockChange(); renderTop(); break;
     case 'map-mode':
       G.mapMode = el.dataset.mode; renderMapDynamic(); break;
     case 'zoom-in': zoomBy(1.3); break;
@@ -4484,6 +7218,21 @@ function handleAction(action, el) {
       const r = callApi(sim().queueColonization, [G.state, player, el.dataset.province],
         `Colonization of ${prov(el.dataset.province).name} begun — settlers embark.`);
       if (r.ok) refresh(); break;
+    }
+    case 'legend-toggle': {
+      const legend = $('#mapLegend');
+      if (legend) legend.dataset.touched = '1';
+      legend?.classList.toggle('legend-collapsed');
+      if (legend) {
+        const body = legend.querySelector('.legend-body')?.innerHTML || '';
+        legend.innerHTML = legendHtml(body);
+      }
+      break;
+    }
+    case 'map-anim': {
+      G.mapAnim = !G.mapAnim;
+      try { localStorage.setItem('victoria-ian-map-anim', G.mapAnim ? 'on' : 'off'); } catch { /* private mode */ }
+      applyMapAnim(); renderTop(); break;
     }
     case 'event-pacing': {
       const order = ['calm', 'normal', 'lively'];
@@ -4527,6 +7276,106 @@ function handleAction(action, el) {
       G.activeTab = 'military'; G.panelDirty = true; renderPanel(true);
       openPanelSheet('half'); break;
     }
+    case 'pm-apply': {
+      const r = callApi(sim().setProductionMethod,
+        [G.state, el.dataset.province, el.dataset.building, el.dataset.pm],
+        'Production method changed.');
+      if (r.ok) { G.pmPreview = null; refresh(); }
+      break;
+    }
+    case 'pm-cancel':
+      G.pmPreview = null; G.panelDirty = true; renderPanel(true); break;
+    case 'top-box':
+      G.activeTab = el.dataset.tab; G.buildingDetail = null;
+      G.panelDirty = true; renderPanel(true); openPanelSheet('half'); break;
+    case 'buildings-tab':
+      G.buildingsTab = el.dataset.tab; G.panelDirty = true; renderPanel(true); break;
+    case 'detail-tab':
+      G.detailTab = el.dataset.tab; G.panelDirty = true; renderPanel(true); break;
+    case 'expand-building':
+      G.expandedBuilding = G.expandedBuilding === el.dataset.building ? null : el.dataset.building;
+      G.panelDirty = true; renderPanel(true); break;
+    case 'toggle-ownership':
+      G.ownershipOpen = G.ownershipOpen === el.dataset.building ? null : el.dataset.building;
+      G.panelDirty = true; renderPanel(true); break;
+    case 'toggle-subsidy': {
+      const on = !(nationState(player).subsidies?.[el.dataset.building]);
+      const r = callApi(sim().setSubsidy, [G.state, player, el.dataset.building, on], '');
+      if (r.ok) refresh();
+      break;
+    }
+    case 'pm-preview-nation': {
+      const bid2 = el.dataset.building;
+      const rows = allProvinces().filter((x) => x.owner === player && x.buildings?.[bid2]?.level);
+      const allCurrent = rows.length && rows.every((x) => x.buildings[bid2].pm === el.dataset.pm);
+      G.pmPreviewNation = allCurrent ? null : { bid: bid2, pmId: el.dataset.pm };
+      G.panelDirty = true; renderPanel(true); break;
+    }
+    case 'pm-cancel-nation':
+      G.pmPreviewNation = null; G.panelDirty = true; renderPanel(true); break;
+    case 'pm-apply-nation': {
+      let changed = 0;
+      for (const x of allProvinces().filter((q) => q.owner === player && q.buildings?.[el.dataset.building]?.level)) {
+        const r = sim().setProductionMethod(G.state, x.id, el.dataset.building, el.dataset.pm);
+        if (r.ok) changed++;
+      }
+      G.pmPreviewNation = null;
+      toast(changed ? `Production method applied in ${changed} province(s).` : 'No province could switch (technology?).', !changed);
+      refresh(); break;
+    }
+    case 'pm-preview-detail': {
+      const d = G.buildingDetail; if (!d) break;
+      const cur = prov(d.province).buildings?.[d.building]?.pm;
+      G.pmPreview = el.dataset.pm === cur ? null
+        : { province: d.province, building: d.building, pmId: el.dataset.pm };
+      G.panelDirty = true; renderPanel(true); break;
+    }
+    case 'open-building-detail': {
+      G.savedPanelScroll = $('#panelContent')?.scrollTop ?? 0;
+      G.savedPanelTab = G.activeTab;
+      selectProvince(el.dataset.province);
+      G.buildingDetail = { province: el.dataset.province, building: el.dataset.building };
+      G.detailTab = 'info'; G.activeTab = 'province';
+      G.panelDirty = true; renderPanel(true);
+      const pc = $('#panelContent'); if (pc) pc.scrollTop = 0;
+      if (isMobileLayout()) setSheet('full');
+      break;
+    }
+    case 'close-building-detail': {
+      G.buildingDetail = null; G.pmPreview = null;
+      if (G.savedPanelTab) G.activeTab = G.savedPanelTab;
+      G.restorePanelScroll = G.savedPanelScroll;
+      G.panelDirty = true; renderPanel(true);
+      if (isMobileLayout() && G.sheetState === 'full') setSheet('half');
+      break;
+    }
+    case 'expand-building-level': {
+      const r = callApi(sim().queueConstruction,
+        [G.state, player, el.dataset.province, el.dataset.building],
+        'Expansion queued.');
+      if (r.ok) refresh();
+      break;
+    }
+    case 'demolish-building': {
+      const def2 = getOf(data().BUILDINGS, el.dataset.building) || {};
+      openModal(`<h2>Demolish ${esc(def2.name || titleCase(el.dataset.building))}?</h2>
+        <p>One level in ${esc(prov(el.dataset.province).name)} will be torn down. Jobs and output go with it. This cannot be undone.</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-danger" data-action="confirm-demolish"
+            data-province="${esc(el.dataset.province)}" data-building="${esc(el.dataset.building)}">Demolish one level</button>
+          <button type="button" class="btn" data-action="close-modal">Cancel</button>
+        </div>`, { kind: 'confirm' });
+      break;
+    }
+    case 'confirm-demolish': {
+      const r = callApi(sim().demolishBuilding,
+        [G.state, el.dataset.province, el.dataset.building], '');
+      closeModal();
+      if (r.ok) refresh();
+      break;
+    }
+    case 'good-detail':
+      showGoodDetail(el.dataset.province, el.dataset.good); break;
     case 'build': {
       const r = callApi(sim().queueConstruction, [G.state, player, el.dataset.province, el.dataset.building],
         `Queued ${getOf(data().BUILDINGS, el.dataset.building)?.name || titleCase(el.dataset.building)} in ${prov(el.dataset.province).name}.`);
@@ -4570,6 +7419,28 @@ function handleAction(action, el) {
     }
     case 'fleet-return': {
       const r = callApi(mil().returnFleetToPort, [G.state, el.dataset.fleet], 'Fleet returns to port.');
+      if (r.ok) refresh(); break;
+    }
+    case 'promote-general':
+    case 'promote-admiral': {
+      const kind = action === 'promote-admiral' ? 'admiral' : 'general';
+      const r = callApi(mil().promoteGeneral, [G.state, player, { kind }], '');
+      if (r.ok) refresh(); break;
+    }
+    case 'gen-assign': {
+      const r = callApi(mil().assignGeneral, [G.state, el.dataset.unit, el.dataset.general], '');
+      if (r.ok) refresh(); break;
+    }
+    case 'gen-relieve': {
+      const r = callApi(mil().assignGeneral, [G.state, el.dataset.unit, null], 'General relieved.');
+      if (r.ok) refresh(); break;
+    }
+    case 'adm-assign': {
+      const r = callApi(mil().assignAdmiral, [G.state, el.dataset.unit, el.dataset.general], '');
+      if (r.ok) refresh(); break;
+    }
+    case 'adm-relieve': {
+      const r = callApi(mil().assignAdmiral, [G.state, el.dataset.unit, null], 'Admiral relieved.');
       if (r.ok) refresh(); break;
     }
     case 'split-army': {
@@ -4788,7 +7659,7 @@ function handleAction(action, el) {
 function handleBind(el) {
   const player = G.state?.player;
   const bind = el.dataset.bind;
-  if (bind === 'nation-search') { G.nationSearch = el.value; renderNationSelect(); return; }
+  if (bind === 'nation-search') { selSearchInput(el.value); return; }
   if (bind === 'decision-search') { G.decisionSearch = el.value; G.panelDirty = true; renderPanel(true);
     const inp = document.querySelector('[data-bind="decision-search"]');
     if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } return; }
@@ -4806,7 +7677,7 @@ function handleBind(el) {
     return;
   }
   if (bind === 'inspect-nation') { setInspected(el.value); return; }
-  if (isObserver() && ['tax', 'tariff', 'gov-spending', 'pm', 'general'].includes(bind)) {
+  if (isObserver() && ['tax', 'tariff', 'gov-spending', 'pm', 'general', 'admiral'].includes(bind)) {
     toast(OBSERVER_MSG, true);
     G.panelDirty = true; renderPanel(true); // restore the control's real value
     return;
@@ -4835,14 +7706,26 @@ function handleBind(el) {
       if (bind === 'tax') n.taxRate = v; else if (bind === 'tariff') n.tariffRate = v; else n.govSpending = v;
     }
     renderTop();
-  } else if (bind === 'pm') {
-    const r = callApi(sim().setProductionMethod,
-      [G.state, el.dataset.province, el.dataset.building, el.value], 'Production method changed.');
-    if (r.ok) refreshAll();
+  } else if (bind === 'pm-preview') {
+    // Preview only: show IO/cost/profit deltas, apply/cancel decides.
+    const cur = prov(el.dataset.province).buildings?.[el.dataset.building]?.pm;
+    G.pmPreview = el.value === cur ? null
+      : { province: el.dataset.province, building: el.dataset.building, pmId: el.value };
+    G.panelDirty = true; renderPanel(true);
   } else if (bind === 'general') {
-    const r = callApi(mil().assignGeneral,
-      [G.state, el.dataset.army, el.value || null],
-      el.value ? `${getOf(data().GENERALS, el.value)?.name || 'General'} takes command.` : 'General relieved.');
+    // '__promote__' is the picker pseudo-option: promote + assign at once.
+    const r = el.value === '__promote__'
+      ? callApi(mil().promoteGeneral, [G.state, G.state.player, { assignArmyId: el.dataset.army }], '')
+      : callApi(mil().assignGeneral,
+        [G.state, el.dataset.army, el.value || null],
+        el.value ? `${commanderName(el.value)} takes command.` : 'General relieved.');
+    if (r.ok) refreshAll();
+  } else if (bind === 'admiral') {
+    const r = el.value === '__promote__'
+      ? callApi(mil().promoteGeneral, [G.state, G.state.player, { kind: 'admiral', assignFleetId: el.dataset.fleet }], '')
+      : callApi(mil().assignAdmiral,
+        [G.state, el.dataset.fleet, el.value || null],
+        el.value ? `${commanderName(el.value)} takes command.` : 'Admiral relieved.');
     if (r.ok) refreshAll();
   } else if (bind === 'trade-good') G.tradeForm.good = el.value;
   else if (bind === 'trade-partner') G.tradeForm.partner = el.value;
@@ -4856,10 +7739,13 @@ export function initUI(api) {
   G.api = api || {};
   try {
     G.uiComfortable = localStorage.getItem('victoria-ian-ui-scale') === 'comfortable';
+    const storedAnim = localStorage.getItem('victoria-ian-map-anim');
+    G.mapAnim = storedAnim ? storedAnim === 'on'
+      : !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   } catch { G.uiComfortable = false; }
   document.body.classList.toggle('ui-comfortable', G.uiComfortable);
   setSheet('peek');
-  renderNationSelect();
+  initStartFlow();
   initFlavorRotation();
   wireMap();
   wireSheetDrag();
@@ -4890,10 +7776,10 @@ export function initUI(api) {
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
-    if (e.code === 'Space' && G.state && !G.modalOpen) {
-      e.preventDefault(); G.paused = !G.paused; renderTop();
+    if (e.code === 'Space' && G.state) {
+      e.preventDefault(); G.paused = !G.paused; noteUserClockChange(); renderTop();
     } else if (e.key === 'Escape') {
-      if (G.modalOpen) closeModal();
+      if (G.modalOpen && G.modalKind !== 'event') closeModal();
       else if (G.topMenuOpen) { G.topMenuOpen = false; document.body.classList.remove('top-menu-open'); }
       else if (G.moveMode) { G.moveMode = false; updateMoveHint(); }
       else if (G.selectedBattle) { G.selectedBattle = null; renderBattleCard(); }
@@ -4901,11 +7787,11 @@ export function initUI(api) {
     } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S') && G.state) {
       e.preventDefault(); saveGame();
     } else if (G.state && ['1', '2', '3', '4', '5'].includes(e.key)) {
-      G.speed = parseInt(e.key, 10); G.paused = false; renderTop();
+      G.speed = parseInt(e.key, 10); G.paused = false; noteUserClockChange(); renderTop();
     } else if (G.state && e.key === ',') {
-      G.speed = clamp(G.speed - 1, 1, 5); renderTop();
+      G.speed = clamp(G.speed - 1, 1, 5); noteUserClockChange(); renderTop();
     } else if (G.state && e.key === '.') {
-      G.speed = clamp(G.speed + 1, 1, 5); G.paused = false; renderTop();
+      G.speed = clamp(G.speed + 1, 1, 5); G.paused = false; noteUserClockChange(); renderTop();
     } else if (G.state && (e.key === '+' || e.key === '=')) {
       zoomBy(1.25);
     } else if (G.state && e.key === '-') {
@@ -4926,12 +7812,14 @@ export function initUI(api) {
       G.panelDirty = true; renderPanel(true); openPanelSheet('half');
     } else if (G.state && (e.key === 'o' || e.key === 'O')) {
       G.outlinerCollapsed = !G.outlinerCollapsed; renderOutliner(true);
-    } else if (e.key === '?' || (e.key === 'h' && G.state)) {
+    } else if ((e.key === '?' || (e.key === 'h' && G.state)) && G.modalKind !== 'event') {
       showHelp();
     }
   });
   const overlay = $('#modalOverlay');
-  overlay?.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+  overlay?.addEventListener('click', (e) => {
+    if (e.target === overlay && G.modalKind !== 'event') closeModal();
+  });
 
   // QA automation handle (SPEC UI contract).
   if (typeof window !== 'undefined') {

@@ -268,8 +268,8 @@ const GHOST_SEEDS = [
   '23.78,46.57,cluj;23.87,47.15,cluj;23.06,47.18,cluj;23.05,46.36,cluj;23.3,46.95,cluj',
   '24.35,46.55,targu_mures;25.35,46.92,targu_mures;25.95,46.91,targu_mures;25.9,46.55,targu_mures;24.75,46.35,targu_mures',
   '24.67,47.65,bistrita;25.57,46.97,bistrita;24.15,47.35,bistrita',
-  '22.47,47.68,satu_mare;23.58,47.66,satu_mare;24.42,47.71,satu_mare;22.95,47.45,satu_mare',
-  '22.35,46.67,oradea;22.34,47.35,oradea;21.65,46.8,oradea;22.15,46.95,oradea',
+  '22.47,47.68,satu_mare;23.58,47.66,satu_mare;24.42,47.71,satu_mare;22.95,47.45,satu_mare;23.3,48.18,satu_mare;22.88,47.79,satu_mare',
+  '22.35,46.67,oradea;22.34,47.35,oradea;22.15,46.95,oradea;21.93,47.05,oradea',
   '21.69,46.09,arad;21.85,46.43,arad;21.45,45.95,arad',
   '21.9,45.69,timisoara;20.95,45.85,timisoara;21.55,45.45,timisoara;20.39,45.38,timisoara;20.64,44.87,timisoara;21.3,45.12,timisoara;20.47,45.83,timisoara',
   '22.22,45.42,resita;21.72,45.03,resita;21.67,44.73,resita;22.28,44.68,resita;22.45,45.05,resita;22.85,45.35,resita',
@@ -296,7 +296,7 @@ const GHOST_SEEDS = [
   '21.95,42.99,nis;21.9,42.55,nis;20.52,43.14,nis;22.59,43.15,sofia',
   '17.81,43.34,sarajevo;17.19,44.77,sarajevo;18.68,44.54,sarajevo;15.87,44.82,sarajevo;18.2,43.05,sarajevo',
   '18.68,45.55,zagreb;18.01,45.16,zagreb;19.0,45.35,zagreb;15.65,45.55,zagreb;16.35,46.3,zagreb',
-  '18.75,42.65,cetinje;19.25,42.45,cetinje',
+  '18.92,42.39,cetinje;19.25,42.45,cetinje;18.95,42.77,cetinje;19.26,42.44,cetinje',
   '21.17,42.66,skopje;20.74,42.21,skopje;20.29,42.66,skopje;21.43,41.03,skopje;20.8,41.12,skopje;20.97,42.01,skopje;21.72,42.13,skopje;22.19,41.74,skopje;21.78,41.72,skopje;21.55,41.35,skopje;20.78,40.62,skopje;20.08,41.11,skopje;19.82,41.33,skopje;19.46,41.32,skopje;19.51,42.07,skopje;19.49,40.47,skopje;20.14,40.08,skopje;20.0,39.87,skopje;22.64,41.44,skopje',
   // Greece + Ottoman Thessaly/Epirus/Crete/Cyprus/Aegean
   '20.85,39.67,salonica;20.99,39.16,salonica;20.75,38.96,salonica;22.42,39.64,salonica;22.94,39.36,salonica;21.77,39.56,salonica;21.27,40.52,salonica;21.41,40.78,salonica;21.79,40.3,salonica;22.2,40.52,salonica;23.55,41.09,salonica;24.14,41.15,salonica;24.41,40.94,salonica;24.89,41.14,salonica;22.85,40.85,salonica',
@@ -318,6 +318,18 @@ const GHOST_SEEDS = [
   '40.21,37.91,erzurum;43.38,38.49,erzurum;42.11,38.4,erzurum;41.49,38.74,erzurum;39.22,38.67,erzurum;38.31,38.31,erzurum;43.1,40.6,erzurum;42.7,41.11,erzurum;43.05,39.72,erzurum;44.08,39.55,erzurum;44.04,39.92,erzurum',
   '41.67,42.15,tbilisi;42.7,42.27,tbilisi;44.11,41.98,tbilisi;42.98,41.64,tbilisi;49.87,40.41,tbilisi;46.36,40.68,tbilisi;47.5,42.98,tbilisi;45.69,43.32,tbilisi;44.68,43.02,tbilisi;43.61,43.49,tbilisi;41.97,45.04,tbilisi',
   '45.41,39.21,yerevan;43.85,40.79,yerevan;44.49,40.81,yerevan;46.75,39.76,yerevan',
+  // Round 5 global audit seed corrections (Vic2 state logic as reference):
+  // Quebec City was montreal, Recife was salvador, Jinan/Shandong was
+  // beijing, Kinshasa was brazzaville, Dubrovnik/Kotor (Austrian
+  // Dalmatia) were cetinje, Merv/Turkmenistan was herat (now tehran:
+  // Persian-claimed Khorasan fringe rather than Afghan).
+  '-71.21,46.81,quebec;-68.53,48.45,quebec;-71.07,48.43,quebec;-72.54,46.34,quebec;-71.89,45.4,quebec;-73.57,45.5,montreal;-74.0,46.1,montreal',
+  '-34.9,-8.05,recife;-34.86,-7.12,recife;-35.21,-5.79,recife;-35.97,-8.28,recife;-36.49,-8.88,recife;-35.74,-9.67,recife;-38.5,-12.97,salvador;-37.07,-10.95,salvador',
+  '117.12,36.65,tianjin;120.38,36.07,tianjin;121.45,37.46,tianjin;114.51,38.04,beijing;112.55,37.87,beijing',
+  '15.31,-4.32,kinshasa;13.46,-5.82,kinshasa;15.2,-4.45,kinshasa;15.6,-4.4,kinshasa;11.85,-4.78,brazzaville;15.0,-3.9,brazzaville',
+  '18.11,42.64,zagreb;17.7,42.84,zagreb;17.65,43.05,zagreb;18.54,42.45,zagreb;18.77,42.42,zagreb',
+  '61.83,37.66,tehran;58.38,37.95,tehran;59.57,36.3,tehran;62.2,34.35,herat',
+  '9.7,45.05,bologna;10.33,44.8,bologna;10.93,44.65,bologna;11.34,44.49,bologna',
 ].join(';');
 const GHOST_SEEDS_EUROPE = [
   // Britain & Ireland
@@ -346,7 +358,7 @@ const GHOST_SEEDS_EUROPE = [
   '12.39,43.11,rome;12.11,42.42,rome;13.18,41.72,rome',
   '13.51,43.62,bologna;10.93,44.65,bologna;10.33,44.8,milan;12.57,44.42,bologna',
   '11.33,43.32,florence;10.4,43.72,florence;10.31,43.55,florence;11.11,42.76,florence',
-  '10.99,45.44,venice;11.88,45.41,venice;13.23,46.06,venice;12.2,45.66,venice',
+  '10.99,45.44,venice;11.88,45.41,venice;13.23,46.06,venice;12.2,45.66,venice;12.34,45.44,venice;11.12,46.07,innsbruck;11.35,46.5,innsbruck;10.79,45.16,milan;10.02,45.13,milan;9.16,45.19,milan;9.67,45.7,milan;9.08,45.81,milan',
   '10.22,45.54,milan;9.67,45.7,milan;8.62,45.45,turin;9.16,45.19,milan',
   '7.32,45.74,turin;7.55,44.39,turin;8.62,44.91,turin;8.03,44.38,turin',
   '8.48,44.31,genoa;9.82,44.11,genoa;8.93,44.41,genoa',
@@ -361,14 +373,28 @@ const GHOST_SEEDS_EUROPE = [
   '5.69,50.85,liege;6.13,49.61,liege;5.57,50.63,liege',
   '7.45,46.95,zurich;9.37,47.42,zurich;8.31,47.05,zurich',
   '7.59,46.8,geneva;6.63,46.52,geneva;7.15,46.2,geneva',
-  '14.29,48.31,vienna;13.05,47.81,innsbruck;15.44,48.2,vienna',
-  '14.31,46.62,graz;13.85,46.61,graz;15.65,46.55,graz;14.51,46.05,ljubljana_placeholder',
-  '14.51,46.05,zagreb;13.62,45.55,trieste;14.44,45.33,trieste',
-  '20.15,46.25,budapest;21.63,47.53,budapest;20.78,48.1,budapest;19.83,45.27,budapest;19.67,46.1,budapest;18.07,46.07,budapest;17.64,47.68,budapest',
-  '16.61,49.2,prague;17.25,49.59,prague;18.28,49.83,prague;13.38,49.75,prague;14.47,48.97,prague;15.83,50.21,prague;15.06,50.77,prague;14.04,50.66,prague;12.87,50.23,prague',
-  '18.09,48.31,pressburg;19.15,48.74,pressburg;18.74,49.22,pressburg;21.26,48.72,pressburg;21.24,48.99,pressburg;22.3,48.62,pressburg;22.72,48.44,pressburg',
-  '20.99,50.01,krakow;22.0,50.04,krakow;19.94,50.06,krakow',
-  '22.77,49.78,lemberg;24.71,48.92,lemberg;25.59,49.55,lemberg;23.55,49.35,lemberg',
+  // Round 5 Habsburg rebuild (1836 Austrian Empire, Vic2 state logic as
+  // reference for grouping only): Vienna = Lower/Upper Austria; Graz =
+  // Styria+Carinthia+Carniola (Ljubljana was zagreb); Trieste = Littoral
+  // (Istria/Gorizia/Fiume); Zagreb = Croatia-Slavonia+Dalmatia incl.
+  // Kotor (Dalmatian coast was sarajevo/NONE); Budapest = Hungary proper
+  // + Backa, incl. Burgenland towns (Sopron/Eisenstadt were vienna) and
+  // Medimurje, excl. Srem (zagreb) and the Bekes plain west of Oradea;
+  // Pressburg = Slovakia+Ruthenia (Uzhhorod was a gap); Prague =
+  // Bohemia+Moravia+Austrian Silesia (Opava/Tesin), Prussian Silesia
+  // (Opole/Katowice) to breslau, Congress Poland (Czestochowa) to
+  // warsaw; Krakow/Lemberg split on the San (Przemysl/Sanok lemberg,
+  // Rzeszow krakow), Kolomyia Galicia not Bukovina.
+  '14.29,48.31,vienna;13.05,47.81,innsbruck;15.44,48.2,vienna;16.24,47.81,vienna;15.62,48.2,vienna;14.87,48.23,vienna',
+  '14.31,46.62,graz;13.85,46.61,graz;15.65,46.55,graz;14.51,46.05,graz;15.27,46.24,graz;15.44,47.07,graz;14.85,46.55,graz',
+  '13.62,45.55,trieste;14.44,45.33,trieste;13.85,44.87,trieste;13.62,45.94,trieste;13.64,45.65,trieste',
+  '15.98,45.81,zagreb;16.34,46.3,zagreb;15.55,45.49,zagreb;18.68,45.55,zagreb;19.0,45.35,zagreb;18.01,45.16,zagreb;17.68,45.34,zagreb;16.84,45.9,zagreb;15.23,44.12,zagreb;15.89,43.73,zagreb;16.44,43.51,zagreb;18.09,42.65,zagreb;18.77,42.42,zagreb;19.61,44.98,zagreb',
+  '20.15,46.25,budapest;21.63,47.53,budapest;20.78,48.1,budapest;19.83,45.27,budapest;19.67,46.1,budapest;18.23,46.07,budapest;17.64,47.68,budapest;16.59,47.68,budapest;16.52,47.85,budapest;16.62,47.23,budapest;16.85,46.84,budapest;16.99,46.45,budapest;16.43,46.38,budapest;17.91,47.09,budapest;18.41,47.19,budapest;17.78,46.36,budapest;18.71,46.35,budapest;19.69,46.91,budapest;20.18,47.18,budapest;20.37,47.9,budapest;21.09,46.68,budapest;21.72,47.95,budapest;18.74,47.79,budapest;19.13,47.78,budapest;19.04,47.5,budapest;18.13,47.76,budapest',
+  '16.61,49.2,prague;17.25,49.59,prague;18.28,49.83,prague;13.38,49.75,prague;14.47,48.97,prague;15.83,50.21,prague;15.06,50.77,prague;14.04,50.66,prague;12.87,50.23,prague;17.9,49.94,prague;18.63,49.75,prague;14.42,50.09,prague',
+  '18.09,48.31,pressburg;19.15,48.74,pressburg;18.74,49.22,pressburg;21.26,48.72,pressburg;21.24,48.99,pressburg;22.3,48.62,pressburg;22.72,48.44,pressburg;17.59,48.38,pressburg;18.16,47.99,pressburg;19.67,48.33,pressburg;20.57,48.66,pressburg;21.92,48.76,pressburg;22.5,48.2,pressburg',
+  '20.99,50.01,krakow;22.0,50.04,krakow;19.94,50.06,krakow;20.69,49.62,krakow;21.42,49.95,krakow',
+  '22.77,49.78,lemberg;24.71,48.92,lemberg;25.59,49.55,lemberg;23.55,49.35,lemberg;22.21,49.56,lemberg;25.04,48.53,lemberg;24.03,49.84,lemberg;23.85,49.26,lemberg',
+  '17.92,50.67,breslau;19.02,50.26,breslau;18.67,50.29,breslau;16.16,51.21,breslau;15.73,50.9,breslau;19.12,50.81,warsaw',
   // Germany
   '8.8,53.08,hanover;9.92,51.54,hanover;10.53,52.27,hanover;8.05,52.28,hanover;9.73,52.37,hanover',
   '10.69,53.87,hamburg;11.42,53.63,hamburg;9.98,53.55,hamburg',
@@ -383,7 +409,7 @@ const GHOST_SEEDS_EUROPE = [
   '18.6,53.01,posen;18.01,53.12,posen;18.09,51.76,posen;16.93,52.41,posen',
   '19.4,54.15,danzig;18.65,54.35,danzig',
   '20.49,53.78,koenigsberg;21.14,55.71,koenigsberg;20.51,54.71,koenigsberg',
-  '9.5,51.31,hanover;10.1,53.7,kiel;9.43,54.79,kiel;9.56,54.51,kiel;10.21,56.16,kiel;9.92,57.05,kiel;8.45,55.47,kiel;10.39,55.4,copenhagen;12.57,55.68,copenhagen',
+  '9.5,51.31,hanover;10.1,53.7,kiel;9.43,54.79,kiel;9.56,54.51,kiel;10.21,56.16,kiel;9.92,57.05,kiel;8.45,55.47,kiel;10.39,55.4,copenhagen;12.57,55.68,copenhagen;-21.94,64.15,copenhagen;-18.09,65.68,copenhagen;-14.4,65.27,copenhagen;-22.44,63.99,copenhagen',
   // Scandinavia & Finland
   '17.64,59.86,stockholm;16.19,58.59,stockholm;15.62,58.41,stockholm;15.21,59.27,stockholm;16.54,59.61,stockholm;17.14,60.67,stockholm;17.31,62.39,stockholm;20.26,63.83,stockholm;22.16,65.58,stockholm;20.22,67.86,stockholm;16.36,56.66,malmo;15.59,56.16,malmo;14.16,57.78,gothenburg;12.86,56.67,gothenburg;12.29,58.28,gothenburg;13.5,59.38,stockholm',
   '18.96,69.65,bergen;14.4,67.28,bergen;6.15,62.47,bergen;5.73,58.97,bergen;10.4,63.43,christiania;7.99,58.15,christiania;10.2,59.74,christiania;11.07,60.79,christiania;10.47,61.12,christiania',
@@ -607,7 +633,11 @@ const LABEL_OFFSETS = {
   copenhagen: [1.9, -0.6], kiel: [-1.4, 0.8], milan: [-1.5, -0.7], venice: [1.7, -0.6],
   turin: [-1.5, 0.5], genoa: [0.4, 1.15], florence: [-1.8, 0.4], bologna: [1.8, -0.5],
   rome: [-1.4, 0.6], naples: [1.7, 0.5], vienna: [0.4, -1.15], prague: [-0.5, -1.15],
-  budapest: [0.5, 1.15], pressburg: [-2.2, -0.7], graz: [-1.3, 0.8], zagreb: [-1.5, 0.7],
+  // Round 5: Pressburg label sits over Slovakia (was west, colliding
+  // with Vienna); Budapest label south-east on the plain; Zagreb/Graz
+  // labels inside their (now larger) provinces.
+  budapest: [0.9, 1.3], pressburg: [2.6, -0.9], graz: [-0.6, 0.9], zagreb: [-0.4, 0.9],
+  krakow: [0.3, -1.0], lemberg: [0.3, -1.0], innsbruck: [0.2, -1.0],
   trieste: [1.6, 0.7], istanbul: [1.9, -0.7], edirne: [-1.6, -0.7], salonica: [-1.9, 0.5],
   sofia: [-1.4, -0.7], varna: [1.6, -0.5], ruse: [1.5, 0.65], plovdiv: [0.4, 1.05],
   belgrade: [-1.8, -0.5], nis: [1.3, 0.6], athens: [1.5, 0.5], patras: [-1.7, 0.4],
@@ -619,7 +649,7 @@ const LABEL_OFFSETS = {
 };
 
 /* ---------------- assignment rules ---------------------------------------- */
-const EXCLUDE_ADM0 = new Set(['AUS', 'ATA', 'GRL', 'ISL', 'NZL', 'PNG', 'SLB', 'VUT', 'FJI', 'NCL',
+const EXCLUDE_ADM0 = new Set(['AUS', 'ATA', 'GRL', 'NZL', 'PNG', 'SLB', 'VUT', 'FJI', 'NCL',
   'PYF', 'GUM', 'ASM', 'MNP', 'VIR', 'JAM', 'BHS', 'BRB', 'TTO', 'ATG', 'DMA', 'GRD', 'KNA', 'LCA',
   'VCT', 'ABW', 'CUW', 'SXM', 'BES', 'CYM', 'TCA', 'BMU', 'FRO', 'IMN', 'JEY', 'GGY', 'MLT', 'AND',
   'MCO', 'LIE', 'SMR', 'VAT', 'NPL', 'BTN', 'MDV', 'MUS', 'SYC', 'COM', 'STP', 'SHN', 'FLK', 'SGS',
@@ -703,23 +733,10 @@ for (const chunk of [GHOST_SEEDS, GHOST_SEEDS_EUROPE, GHOST_SEEDS_WORLD, GHOST_S
   }
 }
 log('seeds', seeds.length, 'ghosts', ghostCount);
-// Voronoi cell per seed (only used to split admin units that contain
-// several game provinces; the split line is then wiggled, never rendered
-// as a geometric cell).
-for (const s of seeds) {
-  let cell = [[s.x - 320, s.y - 320], [s.x + 320, s.y - 320], [s.x + 320, s.y + 320], [s.x - 320, s.y + 320]];
-  const others = seeds.filter((o) => o !== s)
-    .map((o) => [Math.hypot(o.x - s.x, o.y - s.y), o]).sort((a, b) => a[0] - b[0]);
-  for (const [d, o] of others) {
-    let radius = 0;
-    for (const v of cell) radius = Math.max(radius, Math.hypot(v[0] - s.x, v[1] - s.y));
-    if (d > 2 * radius + 1) break;
-    cell = clipBisector(cell, [s.x, s.y], [o.x, o.y]);
-    if (!cell.length) break;
-  }
-  s.cell = cell;
-}
-log('seed cells done');
+// Round 5: global per-seed Voronoi cells are no longer precomputed
+// (that was ~100s and the memory peak of the build). Multi-province
+// admin units are split with cells recomputed among their inside
+// seeds only (see assignment below), so no global cell is needed.
 // Seed spatial grid for point-in-part queries.
 const seedGrid = new Map();
 for (const s of seeds) {
@@ -738,8 +755,8 @@ function seedsInBBox(bb) {
   return out;
 }
 
-const admin = await loadNE('admin1');
-const gbFeatures = [];
+let admin = await loadNE('admin1');
+let gbFeatures = [];
 for (const [iso, level] of Object.entries(GB_FILES)) {
   const gj = await loadGB(iso, level);
   for (const f of gj.features) {
@@ -747,7 +764,7 @@ for (const [iso, level] of Object.entries(GB_FILES)) {
   }
   log('geoBoundaries', iso, level, gj.features.length, 'units');
 }
-const adminFeatures = [
+let adminFeatures = [
   ...admin.features
     .filter((f) => !GB_FILES[f.properties.adm0_a3])
     .map((f) => ({ adm0: f.properties.adm0_a3 || '', name: f.properties.name || '', geometry: f.geometry })),
@@ -759,7 +776,7 @@ const riversGJ = await loadNE('rivers');
 log('boundary data loaded', adminFeatures.length, 'admin features (NE 10m + geoBoundaries theatre)');
 
 /* --- admin-1 topology: shared border chains simplified once --- */
-const nodeIdByKey = new Map(); const nodeXY = [];
+let nodeIdByKey = new Map(); let nodeXY = [];
 function nodeId(lon, lat) {
   const key = `${lon.toFixed(5)},${lat.toFixed(5)}`;
   let id = nodeIdByKey.get(key);
@@ -770,7 +787,7 @@ function nodeId(lon, lat) {
   }
   return id;
 }
-const parts = []; // {adm0,name,rings:[nodeIds...]} rings[0]=outer, rest holes
+let parts = []; // {adm0,name,rings:[nodeIds...]} rings[0]=outer, rest holes
 for (const f of adminFeatures) {
   const g = f.geometry; if (!g) continue;
   const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
@@ -797,31 +814,54 @@ for (const f of adminFeatures) {
   }
 }
 log('admin parts', parts.length, 'nodes', nodeXY.length);
+admin = null; gbFeatures = null; adminFeatures = null; globalThis.gc?.();
 const EDGE_BASE = 4194304;
 const edgeKey = (a, b) => (a < b ? a * EDGE_BASE + b : b * EDGE_BASE + a);
-const neighbours = new Map(); // nodeId -> Set(nodeId)
-const allEdges = new Set();
+// Round 5 memory: CSR typed-array adjacency instead of Map<node,Set>
+// (1.27M nodes/edges; the Set graph OOM-killed the build under
+// parallel-worker memory pressure). Edge keys sort/dedupe in a
+// Float64Array; neighbours live in one Int32Array with offsets.
+let rawKeys = [];
 for (const part of parts) {
   for (const ring of part.rings) {
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i]; const b = ring[(i + 1) % ring.length];
-      if (a === b) continue;
-      allEdges.add(edgeKey(a, b));
-      if (!neighbours.has(a)) neighbours.set(a, new Set());
-      if (!neighbours.has(b)) neighbours.set(b, new Set());
-      neighbours.get(a).add(b); neighbours.get(b).add(a);
+      if (a !== b) rawKeys.push(edgeKey(a, b));
     }
   }
 }
-log('unique edges', allEdges.size);
+let sortedKeys = Float64Array.from(rawKeys).sort();
+rawKeys = null;
+let edgeCount = 0;
+for (let i = 0; i < sortedKeys.length; i++) {
+  if (i === 0 || sortedKeys[i] !== sortedKeys[i - 1]) sortedKeys[edgeCount++] = sortedKeys[i];
+}
+sortedKeys = sortedKeys.subarray(0, edgeCount);
+log('unique edges', edgeCount);
+const nodeCount = nodeXY.length;
+const degree = new Int32Array(nodeCount);
+for (let i = 0; i < edgeCount; i++) {
+  degree[Math.floor(sortedKeys[i] / EDGE_BASE)]++;
+  degree[sortedKeys[i] % EDGE_BASE]++;
+}
+const nbrOffset = new Int32Array(nodeCount + 1);
+for (let i = 0; i < nodeCount; i++) nbrOffset[i + 1] = nbrOffset[i] + degree[i];
+let nbrs = new Int32Array(nbrOffset[nodeCount]);
+const fillAt = Int32Array.from(nbrOffset.subarray(0, nodeCount));
+for (let i = 0; i < edgeCount; i++) {
+  const a = Math.floor(sortedKeys[i] / EDGE_BASE); const b = sortedKeys[i] % EDGE_BASE;
+  nbrs[fillAt[a]++] = b; nbrs[fillAt[b]++] = a;
+}
+const nbrList = (node) => nbrs.subarray(nbrOffset[node], nbrOffset[node + 1]);
 // Chains between junction nodes (degree != 2); leftover edges form loops.
-const chains = []; const chainOfEdge = new Map(); const visitedEdge = new Set();
+let chains = []; let chainOfEdge = new Map(); let visitedEdge = new Set();
 function walkChain(start, first) {
   const nodes = [start, first];
   visitedEdge.add(edgeKey(start, first));
   let prev = start; let cur = first;
-  while ((neighbours.get(cur)?.size || 0) === 2) {
-    const next = [...neighbours.get(cur)].find((n) => n !== prev);
+  while (degree[cur] === 2) {
+    const list = nbrList(cur);
+    const next = list[0] === prev ? list[1] : list[0];
     if (next === undefined || visitedEdge.has(edgeKey(cur, next))) break;
     visitedEdge.add(edgeKey(cur, next));
     nodes.push(next); prev = cur; cur = next;
@@ -829,25 +869,27 @@ function walkChain(start, first) {
   }
   return nodes;
 }
-for (const [node, nbrs] of neighbours) {
-  if (nbrs.size === 2) continue;
-  for (const nb of nbrs) {
+for (let node = 0; node < nodeCount; node++) {
+  if (degree[node] === 2 || degree[node] === 0) continue;
+  for (const nb of nbrList(node)) {
     if (visitedEdge.has(edgeKey(node, nb))) continue;
     const nodes = walkChain(node, nb);
     const cid = chains.length; chains.push(nodes);
     for (let i = 0; i + 1 < nodes.length; i++) chainOfEdge.set(edgeKey(nodes[i], nodes[i + 1]), cid);
   }
 }
-for (const ek of allEdges) {
+for (let i = 0; i < edgeCount; i++) {
+  const ek = sortedKeys[i];
   if (visitedEdge.has(ek)) continue;
   const a = Math.floor(ek / EDGE_BASE); const b = ek % EDGE_BASE;
   const nodes = walkChain(a, b);
   const cid = chains.length; chains.push(nodes);
-  for (let i = 0; i + 1 < nodes.length; i++) chainOfEdge.set(edgeKey(nodes[i], nodes[i + 1]), cid);
+  for (let j = 0; j + 1 < nodes.length; j++) chainOfEdge.set(edgeKey(nodes[j], nodes[j + 1]), cid);
 }
 log('chains', chains.length);
+nbrs = null; sortedKeys = null; visitedEdge = null; globalThis.gc?.();
 // Simplify each chain once (shared borders stay identical on both sides).
-const chainPts = chains.map((nodes) => {
+let chainPts = chains.map((nodes) => {
   const pts = nodes.map((id) => nodeXY[id]);
   const closed = nodes.length > 3 && nodes[0] === nodes[nodes.length - 1];
   if (closed) {
@@ -859,7 +901,7 @@ const chainPts = chains.map((nodes) => {
 let fallbackGroups = 0;
 function reassembleRing(ring) {
   // Rotate to a junction node so chain groups are whole chains.
-  let start = ring.findIndex((id) => (neighbours.get(id)?.size || 0) !== 2);
+  let start = ring.findIndex((id) => degree[id] !== 2);
   if (start < 0) start = 0;
   const rot = [...ring.slice(start), ...ring.slice(0, start)];
   const out = [];
@@ -899,6 +941,7 @@ for (const part of parts) {
   part.bbox = bboxOf(part.outer);
 }
 log('rings reassembled, fallback groups', fallbackGroups);
+chains = null; chainOfEdge = null; chainPts = null; nodeIdByKey = null; nodeXY = null; globalThis.gc?.();
 
 /* --- assign admin parts to game provinces --- */
 const piecesByProv = new Map(PROVINCES.map((p) => [p.id, []])); // {outer, holes}
@@ -924,12 +967,27 @@ for (const part of parts) {
     wholeParts++;
   } else if (provsInside.length > 1) {
     splitParts++;
-    // Clip by all seed cells that reach into the part (inside seeds plus
-    // neighbours across its border): using inside seeds only left pale
-    // unassigned holes where a neighbour's cell covered part of the unit.
-    const candBox = [part.bbox[0] - 8, part.bbox[1] - 8, part.bbox[2] + 8, part.bbox[3] + 8];
-    for (const s of seedsInBBox(candBox)) {
-      const piece = clipByConvex(part.outer, s.cell);
+    // Round 5 (Ian: "budapests boarders are ugly and weird" + Vic2-states
+    // audit): split a multi-province admin unit ONLY among the provinces
+    // with seeds inside it, using Voronoi cells recomputed within that
+    // inside set. The old rule also clipped by every neighbouring seed
+    // whose global cell reached into the unit, which carved foreign
+    // wedges/slivers of outside provinces into the unit (Budapest
+    // fragments around Lake Balaton, Dalmatia given to Sarajevo, etc.)
+    // and left the unit's own provinces with exclave pieces. Cells of
+    // the inside set tile the plane, so the split still covers the
+    // whole unit with no unassigned holes, and borders between units
+    // follow the real admin lines.
+    for (const s of inside) {
+      let cell = [[part.bbox[0] - 40, part.bbox[1] - 40], [part.bbox[2] + 40, part.bbox[1] - 40],
+        [part.bbox[2] + 40, part.bbox[3] + 40], [part.bbox[0] - 40, part.bbox[3] + 40]];
+      for (const o of inside) {
+        if (o === s) continue;
+        cell = clipBisector(cell, [s.x, s.y], [o.x, o.y]);
+        if (!cell.length) break;
+      }
+      if (!cell.length) continue;
+      const piece = clipByConvex(part.outer, cell);
       if (piece.length >= 3 && Math.abs(signedArea(piece)) > 0.01) {
         piecesByProv.get(s.prov).push({ outer: piece, holes: [] });
       }
@@ -946,6 +1004,8 @@ for (const part of parts) {
     } else unassigned.push(part);
   }
 }
+const adminPartCount = parts.length;
+parts = null; globalThis.gc?.();
 log('assigned whole', wholeParts, 'split', splitParts, 'nearest', nearestParts,
   'unassigned parts', unassigned.length);
 const unByAdm0 = {};
@@ -980,30 +1040,52 @@ function repairExclaves() {
         flat.push(piece);
       }
     }
-    // Point grid for touch detection.
-    const CELL = 1.2; const grid = new Map();
+    // Touch detection (round 5): vertex-to-SEGMENT distance, not just
+    // vertex-to-vertex. Pieces sharing a long straight split edge (or a
+    // cross-source border with different vertex spacing) touch along the
+    // edge while their vertices sit >0.4 units apart; vertex-only touch
+    // read those as separated exclaves (Budapest's Balaton fragments)
+    // and could not reassign them. Segment grid + per-vertex query.
+    const CELL = 1.2; const segGrid = new Map();
     flat.forEach((piece, i) => {
-      for (const [x, y] of piece.outer) {
-        const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
-        if (!grid.has(k)) grid.set(k, []);
-        grid.get(k).push([x, y, i]);
-      }
-    });
-    const touch = new Map(); // "i|j" -> contact point count
-    for (const [k, list] of grid) {
-      const [gx, gy] = k.split(',').map(Number);
-      const near = [];
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        near.push(...(grid.get(`${gx + dx},${gy + dy}`) || []));
-      }
-      for (const [x, y, i] of list) for (const [x2, y2, j] of near) {
-        if (j <= i) continue;
-        if ((x - x2) ** 2 + (y - y2) ** 2 < EXCLAVE_TOUCH ** 2) {
-          const key = `${i}|${j}`;
-          touch.set(key, (touch.get(key) || 0) + 1);
+      const ring = piece.outer;
+      for (let e = 0; e < ring.length; e++) {
+        const a = ring[e]; const b = ring[(e + 1) % ring.length];
+        const seg = [a, b, i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (CELL / 2)));
+        const seenCells = new Set();
+        for (let t = 0; t <= steps; t++) {
+          const px = a[0] + (b[0] - a[0]) * t / steps;
+          const py = a[1] + (b[1] - a[1]) * t / steps;
+          for (let gx = Math.floor((px - EXCLAVE_TOUCH) / CELL);
+               gx <= Math.floor((px + EXCLAVE_TOUCH) / CELL); gx++) {
+            for (let gy = Math.floor((py - EXCLAVE_TOUCH) / CELL);
+                 gy <= Math.floor((py + EXCLAVE_TOUCH) / CELL); gy++) {
+              const k = `${gx},${gy}`;
+              if (seenCells.has(k)) continue;
+              seenCells.add(k);
+              if (!segGrid.has(k)) segGrid.set(k, []);
+              segGrid.get(k).push(seg);
+            }
+          }
         }
       }
-    }
+    });
+    const touch = new Map(); // "i|j" -> contact count
+    flat.forEach((piece, i) => {
+      for (const pt of piece.outer) {
+        const k = `${Math.floor(pt[0] / CELL)},${Math.floor(pt[1] / CELL)}`;
+        const seen = new Set();
+        for (const [a, b, j] of segGrid.get(k) || []) {
+          if (j === i || seen.has(j)) continue;
+          if (pointSegDist2(pt, a, b) < EXCLAVE_TOUCH ** 2) {
+            seen.add(j);
+            const key = i < j ? `${i}|${j}` : `${j}|${i}`;
+            touch.set(key, (touch.get(key) || 0) + 1);
+          }
+        }
+      }
+    });
     const touchAdj = flat.map(() => []);
     for (const [key, count] of touch) {
       const [a, b] = key.split('|').map(Number);
@@ -1144,8 +1226,10 @@ for (const { rings } of geoPolys(landGJ)) {
 }
 const LAND_PATH = landRings.map((r) => pathOfRing(r)).join('');
 log('land rings', landRings.length, 'path chars', LAND_PATH.length);
-// Land raster (0.5-unit cells) for frontier-vs-coast tests.
-const RASTER_RES = 0.5; const RW = Math.ceil(MAP_W / RASTER_RES); const RH = Math.ceil(MAP_H / RASTER_RES);
+// Land raster (0.25-unit cells) for frontier-vs-coast tests in border
+// derivation (round 5: 0.5 cells read fjords/island coasts as land on
+// both sides, drawing heavy "frontier" lines around every coast).
+const RASTER_RES = 0.25; const RW = Math.ceil(MAP_W / RASTER_RES); const RH = Math.ceil(MAP_H / RASTER_RES);
 const landRaster = new Uint8Array(RW * RH);
 {
   const rowEdges = Array.from({ length: RH }, () => []);
@@ -1229,8 +1313,10 @@ const PROVINCE_POLYGONS = {};
 const PROVINCE_AREA = {};
 const PROVINCE_CENTROID = {};
 let totalProvPoints = 0;
-const borderEdgeMap = new Map(); // key -> {a,b,provs:Set}
 const coordKey = (p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`;
+// Raw piece edges (outer rings + hole rings) for border derivation.
+const rawEdges = []; // {a, b, prov, hole}
+const flatPieces = []; // {outer, holes, prov, bbox, centroid}
 for (const prov of PROVINCES) {
   const pieces = piecesByProv.get(prov.id) || [];
   let d = ''; let area = 0; let cx = 0; let cy = 0;
@@ -1245,19 +1331,30 @@ for (const prov of PROVINCES) {
     if (a < 0.008) continue;
     area += a;
     const c = centroidOf(outer); cx += c[0] * a; cy += c[1] * a;
-    const wiggled = wiggleRing(outer);
+    // Winding normalization (Ian: "ice land and crimea for somereason
+    // are unclickable"): province paths render fill-rule:nonzero, so
+    // overlapping pieces of one province must wind the SAME way or
+    // they cancel and the overlap is unfilled/unclickable. Crimea was
+    // covered by one big positive ring plus negative-winding raion
+    // pieces (geoBoundaries overlapping units) -> winding sum 0 over
+    // most of the peninsula. 45 provinces had mixed winding. Emit all
+    // outer rings positive, holes negative: overlaps fill, true holes
+    // (enclaves/lakes not covered by an own piece) still cut out.
+    const orient = (ring, positive) =>
+      (signedArea(ring) > 0) === positive ? ring : [...ring].reverse();
+    const wiggled = wiggleRing(orient(outer, true));
     totalProvPoints += wiggled.length;
     d += pathOfRing(wiggled);
-    for (const hole of piece.holes || []) d += pathOfRing(wiggleRing(hole));
+    for (const hole of piece.holes || []) d += pathOfRing(wiggleRing(orient(hole, false)));
+    flatPieces.push({ outer, holes: piece.holes || [], prov: prov.id,
+      bbox: bboxOf(outer), centroid: c });
     for (let i = 0; i < outer.length; i++) {
-      const p = outer[i]; const q = outer[(i + 1) % outer.length];
-      const kp = coordKey(p); const kq = coordKey(q);
-      if (kp === kq) continue;
-      const key = kp < kq ? `${kp}|${kq}` : `${kq}|${kp}`;
-      let e = borderEdgeMap.get(key);
-      if (!e) { e = { a: p, b: q, provs: new Set(), count: 0 }; borderEdgeMap.set(key, e); }
-      e.count++;
-      e.provs.add(prov.id);
+      rawEdges.push({ a: outer[i], b: outer[(i + 1) % outer.length], prov: prov.id, hole: false });
+    }
+    for (const hole of piece.holes || []) {
+      for (let i = 0; i < hole.length; i++) {
+        rawEdges.push({ a: hole[i], b: hole[(i + 1) % hole.length], prov: prov.id, hole: true });
+      }
     }
   }
   PROVINCE_POLYGONS[prov.id] = d;
@@ -1267,24 +1364,195 @@ for (const prov of PROVINCES) {
     : [prov.x, prov.y];
   if (!d) console.warn('province with NO polygon:', prov.id, prov.name);
 }
-// Chain border edges into polylines per province pair ('' = frontier with
-// unmodelled land; coast edges are dropped, the coastline stroke covers them).
-const pairEdges = new Map(); // "a|b" -> [{a,b}]
-for (const e of borderEdgeMap.values()) {
-  const provs = [...e.provs];
-  let pair = null;
-  if (provs.length >= 2) pair = provs.slice(0, 2).sort().join('|');
-  else if (e.count === 1) {
-    const mx = (e.a[0] + e.b[0]) / 2; const my = (e.a[1] + e.b[1]) / 2;
-    const dx = e.b[0] - e.a[0]; const dy = e.b[1] - e.a[1];
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len * 0.45; const ny = dx / len * 0.45;
-    if (onLand(mx + nx, my + ny) && onLand(mx - nx, my - ny)) pair = `${provs[0]}|`;
-  }
-  if (!pair) continue;
-  if (!pairEdges.has(pair)) pairEdges.set(pair, []);
-  pairEdges.get(pair).push(e);
+
+/* Border derivation v2 (round 5, Ian: "budapests boarders are ugly and
+   weird" / "your map has weird territories").
+   V1 matched piece edges by exact endpoints only. That fails wherever
+   the two sides of a border come from different source fabrics
+   (geoBoundaries Romania/Serbia/Ukraine vs Natural Earth Hungary/
+   Croatia/Poland...), wherever a split unit's clip point subdivides a
+   neighbour's long edge, and around city-county enclaves (Budapest,
+   Debrecen, Vienna, Prague...) whose hole ring was never matched.
+   Result: the same border drawn twice (once as a province pair, once
+   as a heavy '' "frontier with unmodelled land"), dangling heavy lines
+   inside empires, closed enclave loops, lake shores (Balaton) and
+   fjord/island coasts drawn as national frontiers, and missing
+   internal borders. Budapest alone carried 69.9 map units of spurious
+   frontier; the world total was ~15,700.
+   V2: exact-matched edges keep their pair (or are internal if both
+   sides are the same province). Every other edge is classified by
+   sampling both sides: other province -> pair border; same province
+   -> internal, dropped; water/lake -> coast, dropped; land with no
+   province -> '' frontier (genuinely unmodelled land). Duplicate
+   lines for the same pair (the two source fabrics' versions of one
+   border) are deduped, keeping the exact/longer line. */
+const exactEdge = new Map(); // key -> {provs:Set, count}
+for (const e of rawEdges) {
+  const kp = coordKey(e.a); const kq = coordKey(e.b);
+  if (kp === kq) continue;
+  const key = kp < kq ? `${kp}|${kq}` : `${kq}|${kp}`;
+  let rec = exactEdge.get(key);
+  if (!rec) { rec = { provs: new Set(), count: 0 }; exactEdge.set(key, rec); }
+  rec.count++; rec.provs.add(e.prov);
 }
+// Spatial index of pieces for point-in-province sampling.
+const PIECE_CELL = 4; const pieceGrid = new Map(); const bigPieces = [];
+for (const piece of flatPieces) {
+  const [x0, y0, x1, y1] = piece.bbox;
+  if ((x1 - x0) * (y1 - y0) > 6000) { bigPieces.push(piece); continue; }
+  for (let gx = Math.floor(x0 / PIECE_CELL); gx <= Math.floor(x1 / PIECE_CELL); gx++) {
+    for (let gy = Math.floor(y0 / PIECE_CELL); gy <= Math.floor(y1 / PIECE_CELL); gy++) {
+      const k = `${gx},${gy}`;
+      if (!pieceGrid.has(k)) pieceGrid.set(k, []);
+      pieceGrid.get(k).push(piece);
+    }
+  }
+}
+const provincesAtCache = new Map();
+function provincesAt(x, y) {
+  const ck = `${Math.round(x * 20)},${Math.round(y * 20)}`;
+  const cached = provincesAtCache.get(ck);
+  if (cached) return cached;
+  const out = new Map(); // prov -> nearest piece centroid dist2
+  const cand = pieceGrid.get(`${Math.floor(x / PIECE_CELL)},${Math.floor(y / PIECE_CELL)}`) || [];
+  for (const piece of [...cand, ...bigPieces]) {
+    const bb = piece.bbox;
+    if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
+    if (!pointInRing([x, y], piece.outer)) continue;
+    if (piece.holes.some((h) => pointInRing([x, y], h))) continue;
+    const d2 = (piece.centroid[0] - x) ** 2 + (piece.centroid[1] - y) ** 2;
+    if (!out.has(piece.prov) || d2 < out.get(piece.prov)) out.set(piece.prov, d2);
+  }
+  provincesAtCache.set(ck, out);
+  return out;
+}
+const lakeBBoxes = lakeRings.map((r) => ({ ring: r, bbox: bboxOf(r) }));
+const inLake = (x, y) => lakeBBoxes.some(({ ring, bbox }) =>
+  x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3] && pointInRing([x, y], ring));
+// Probe one side of an edge chunk: returns {kind:'other',prov} |
+// {kind:'own'} | {kind:'water'} | {kind:'frontier'}.
+function probeSide(mx, my, nx, ny, own) {
+  for (const off of [0.16, 0.34, 0.55]) {
+    const x = mx + nx * off; const y = my + ny * off;
+    const here = provincesAt(x, y);
+    let other = null; let otherD = Infinity;
+    for (const [prov, d2] of here) {
+      if (prov !== own && d2 < otherD) { other = prov; otherD = d2; }
+    }
+    if (other) return { kind: 'other', prov: other, off };
+    if (here.has(own)) {
+      // Inside own province at this offset: if a gap/other province lay
+      // further out we would be crossing own territory to reach it, so
+      // only keep probing when very close to the edge (overlap sliver).
+      if (off > 0.2) return { kind: 'own' };
+      continue;
+    }
+    if (!onLand(x, y) || inLake(x, y)) return { kind: 'water' };
+    // Land, no province: keep probing in case the neighbour's fabric
+    // starts a little further out (cross-source gap).
+  }
+  return { kind: 'frontier' };
+}
+const subEdges = []; // {a, b, pair, len, exact}
+let sampledEdges = 0; let internalEdges = 0;
+for (const e of rawEdges) {
+  const kp = coordKey(e.a); const kq = coordKey(e.b);
+  if (kp === kq) continue;
+  const key = kp < kq ? `${kp}|${kq}` : `${kq}|${kp}`;
+  const rec = exactEdge.get(key);
+  const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]);
+  if (rec && rec.count >= 2) {
+    // Shared exactly: pair border if another province shares it (emit
+    // once, from the alphabetically first province), else internal.
+    const provs = [...rec.provs].sort();
+    if (provs.length >= 2) {
+      if (e.prov === provs[0]) {
+        subEdges.push({ a: e.a, b: e.b, pair: provs.slice(0, 2).join('|'), len, exact: true });
+      }
+    } else internalEdges++;
+    continue;
+  }
+  sampledEdges++;
+  const n = Math.max(1, Math.ceil(len / 0.7));
+  const dx = (e.b[0] - e.a[0]) / (len || 1); const dy = (e.b[1] - e.a[1]) / (len || 1);
+  const nx = -dy; const ny = dx;
+  let runPair = null; let runStart = 0;
+  const flush = (endIdx) => {
+    if (!runPair) return;
+    const t0 = runStart / n; const t1 = endIdx / n;
+    const a = [e.a[0] + (e.b[0] - e.a[0]) * t0, e.a[1] + (e.b[1] - e.a[1]) * t0];
+    const b = [e.a[0] + (e.b[0] - e.a[0]) * t1, e.a[1] + (e.b[1] - e.a[1]) * t1];
+    subEdges.push({ a, b, pair: runPair, len: len * (t1 - t0), exact: false });
+    runPair = null;
+  };
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const mx = e.a[0] + (e.b[0] - e.a[0]) * t;
+    const my = e.a[1] + (e.b[1] - e.a[1]) * t;
+    const s1 = probeSide(mx, my, nx, ny, e.prov);
+    const s2 = probeSide(mx, my, -nx, -ny, e.prov);
+    let pair = null;
+    const others = [s1, s2].filter((s) => s.kind === 'other')
+      .sort((u, v) => u.off - v.off);
+    if (others.length) pair = [e.prov, others[0].prov].sort().join('|');
+    else if (s1.kind === 'frontier' || s2.kind === 'frontier') {
+      // Genuine frontier only if the other side is not own territory
+      // (enclave hole in own province) and not water.
+      if (s1.kind !== 'own' && s2.kind !== 'own') pair = `${e.prov}|`;
+      else if ((s1.kind === 'frontier' && s2.kind === 'water') ||
+               (s2.kind === 'frontier' && s1.kind === 'water')) pair = `${e.prov}|`;
+    }
+    if (pair !== runPair) { flush(i); runPair = pair; runStart = i; }
+  }
+  flush(n);
+}
+log('border edges raw', rawEdges.length, 'sampled', sampledEdges,
+  'internal dropped', internalEdges, 'subedges', subEdges.length);
+// Dedupe duplicate lines for the same pair (two fabrics, one border).
+const pairEdges = new Map(); // pair -> [{a,b}]
+{
+  const byPair = new Map();
+  for (const se of subEdges) {
+    if (!byPair.has(se.pair)) byPair.set(se.pair, []);
+    byPair.get(se.pair).push(se);
+  }
+  let deduped = 0;
+  for (const [pair, list] of byPair) {
+    list.sort((u, v) => (v.exact - u.exact) || (v.len - u.len));
+    const kept = [];
+    const grid = new Map(); const CELL = 1;
+    for (const se of list) {
+      const mx = (se.a[0] + se.b[0]) / 2; const my = (se.a[1] + se.b[1]) / 2;
+      const ang = Math.atan2(se.b[1] - se.a[1], se.b[0] - se.a[0]);
+      let dup = false;
+      for (let gx = Math.floor(mx / CELL) - 1; gx <= Math.floor(mx / CELL) + 1 && !dup; gx++) {
+        for (let gy = Math.floor(my / CELL) - 1; gy <= Math.floor(my / CELL) + 1 && !dup; gy++) {
+          for (const k of grid.get(`${gx},${gy}`) || []) {
+            let da = Math.abs(ang - k.ang) % Math.PI;
+            if (da > Math.PI / 2) da = Math.PI - da;
+            if (da < 0.6 && pointSegDist2([mx, my], k.a, k.b) < 0.45 ** 2) { dup = true; break; }
+          }
+        }
+      }
+      if (dup) { deduped++; continue; }
+      const rec = { a: se.a, b: se.b, ang };
+      kept.push(se);
+      const x0 = Math.floor((Math.min(se.a[0], se.b[0]) - 0.5) / CELL);
+      const x1 = Math.floor((Math.max(se.a[0], se.b[0]) + 0.5) / CELL);
+      const y0 = Math.floor((Math.min(se.a[1], se.b[1]) - 0.5) / CELL);
+      const y1 = Math.floor((Math.max(se.a[1], se.b[1]) + 0.5) / CELL);
+      for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+        const k = `${gx},${gy}`;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(rec);
+      }
+    }
+    pairEdges.set(pair, kept);
+  }
+  log('border subedges deduped (duplicate fabric lines)', deduped);
+}
+// Chain border edges into polylines per province pair ('' = frontier
+// with unmodelled land; coast/internal edges were dropped above).
 const BORDER_SEGMENTS = [];
 let borderPoints = 0;
 for (const [pair, edges] of pairEdges) {
@@ -1365,7 +1633,7 @@ const meta = {
   source: 'Natural Earth 10m admin-1 + 50m land/lakes/rivers/relief (public domain); geoBoundaries gbOpen ROU/MDA ADM1 + UKR/BGR/SRB ADM2 (see docs/SOURCES.md)',
   provinces: PROVINCES.length,
   ghostSeeds: ghostCount,
-  adminParts: parts.length,
+  adminParts: adminPartCount,
   assignedWhole: wholeParts, assignedSplit: splitParts, assignedNearest: nearestParts,
   unassignedParts: unassigned.length,
   provincePoints: totalProvPoints, borderPairs: BORDER_SEGMENTS.length,

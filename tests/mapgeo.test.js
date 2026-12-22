@@ -22,15 +22,25 @@ const inRing = (x, y, ring) => {
   return ins;
 };
 const ringsByProv = new Map(PROVINCES.map((p) => [p.id, parseRings(G.PROVINCE_POLYGONS[p.id])]));
+// Nonzero winding, matching the renderer's fill-rule:nonzero (styles.css
+// .province). Even-odd toggling misreads overlapping same-province pieces
+// (Crimea: big ring + raion pieces) as holes -- that was the unclickable
+// Crimea bug. Winding normalization in build-mapgeo makes overlaps fill.
+const winding = (x, y, ring) => {
+  let wn = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [xi, yi] = ring[i]; const [xj, yj] = ring[(i + 1) % ring.length];
+    const cross = (xj - xi) * (y - yi) - (x - xi) * (yj - yi);
+    if (yi <= y) { if (yj > y && cross > 0) wn++; }
+    else if (yj <= y && cross < 0) wn--;
+  }
+  return wn;
+};
+const hitProv = (id, x, y) =>
+  ringsByProv.get(id).reduce((sum, r) => sum + winding(x, y, r), 0) !== 0;
 const provinceAt = (lon, lat) => {
   const x = (lon + 168) * 5; const y = (72 - lat) * 20 / 3;
-  const hits = [];
-  for (const p of PROVINCES) {
-    let ins = false;
-    for (const r of ringsByProv.get(p.id)) if (inRing(x, y, r)) ins = !ins;
-    if (ins) hits.push(p.id);
-  }
-  return hits;
+  return PROVINCES.filter((p) => hitProv(p.id, x, y)).map((p) => p.id);
 };
 
 test('every province has a real-boundary shape in frame with positive area', () => {
@@ -65,9 +75,7 @@ test('province centres sit in (or on the coast of) their own shape', () => {
     return Math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy));
   };
   for (const p of PROVINCES) {
-    let ins = false;
-    for (const r of ringsByProv.get(p.id)) if (inRing(p.x, p.y, r)) ins = !ins;
-    if (ins) continue;
+    if (hitProv(p.id, p.x, p.y)) continue;
     let d = Infinity;
     for (const r of ringsByProv.get(p.id)) {
       for (let i = 0; i < r.length; i++) d = Math.min(d, segD(p.x, p.y, r[i], r[(i + 1) % r.length]));
@@ -109,7 +117,7 @@ test('flagship geography: 1836 Romanian theatre point checks', () => {
 });
 
 test('border segments reference real provinces; labels are well-formed', () => {
-  assert.ok(G.BORDER_SEGMENTS.length > 900);
+  assert.ok(G.BORDER_SEGMENTS.length > 800); // round 5 dedupe: 840 entries, was >900 with duplicate fabric lines
   for (const [a, b, d] of G.BORDER_SEGMENTS) {
     assert.ok(PROVINCE_BY_ID[a], `border from unknown ${a}`);
     assert.ok(b === '' || PROVINCE_BY_ID[b], `border to unknown ${b}`);
@@ -176,4 +184,168 @@ test('manual straits are the only cross-group land links', () => {
     assert.ok(neighborsOf(a).includes(b), `manual link ${a}-${b} not in adjacency`);
   }
   assert.ok(manual.has('lille|london') && manual.has('fez|seville'));
+});
+
+test('clickable coverage: Iceland and Crimea have province polygons (Ian bug)', () => {
+  const ownerAt = (lon, lat) => provinceAt(lon, lat)
+    .map((id) => `${id}/${PROVINCE_BY_ID[id].owner1836}`);
+  // Iceland was excluded from the admin fabric entirely (no province
+  // polygon at all); it is Danish in 1836, assigned to copenhagen.
+  assert.deepEqual(ownerAt(-21.94, 64.15), ['copenhagen/DEN']); // Reykjavik
+  assert.deepEqual(ownerAt(-18.09, 65.68), ['copenhagen/DEN']); // Akureyri
+  // Crimea was covered by overlapping pieces with opposite winding,
+  // cancelling under fill-rule:nonzero. Winding is normalized now.
+  assert.deepEqual(ownerAt(34.10, 44.95), ['odessa/RUS']); // Simferopol
+  assert.deepEqual(ownerAt(33.52, 44.62), ['odessa/RUS']); // Sevastopol
+  assert.deepEqual(ownerAt(36.47, 45.36), ['odessa/RUS']); // Kerch
+  assert.deepEqual(ownerAt(30.72, 46.48), ['odessa/RUS']); // Odessa
+});
+
+test('every province is clickable: valid rings, interior sample hits own polygon', () => {
+  const ringArea = (ring) => {
+    let s = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [x1, y1] = ring[i]; const [x2, y2] = ring[(i + 1) % ring.length];
+      s += x1 * y2 - x2 * y1;
+    }
+    return s / 2;
+  };
+  for (const p of PROVINCES) {
+    const rings = ringsByProv.get(p.id);
+    assert.ok(rings.length >= 1, `${p.id} no rings`);
+    // Outer rings wind positive, holes negative (build-mapgeo
+    // normalization); a province must have positive-area land.
+    const positives = rings.filter((r) => ringArea(r) > 0.02);
+    assert.ok(positives.length >= 1, `${p.id} no positive outer ring`);
+    assert.ok(G.PROVINCE_AREA[p.id] > 1, `${p.id} area ${G.PROVINCE_AREA[p.id]}`);
+    // Interior sampling: grid over the largest ring's bbox must find
+    // points that hit-test (nonzero winding, as the browser does)
+    // inside this province.
+    const main = positives.sort((a, b) => ringArea(b) - ringArea(a))[0];
+    const xs = main.map((q) => q[0]); const ys = main.map((q) => q[1]);
+    const x0 = Math.min(...xs); const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys); const y1 = Math.max(...ys);
+    let hits = 0;
+    for (let i = 0; i <= 24 && hits < 8; i++) {
+      for (let j = 0; j <= 24 && hits < 8; j++) {
+        const x = x0 + (x1 - x0) * i / 24; const y = y0 + (y1 - y0) * j / 24;
+        if (hitProv(p.id, x, y)) hits++;
+      }
+    }
+    assert.ok(hits >= 8, `${p.id} only ${hits} interior sample hits`);
+  }
+});
+
+test('Habsburg 1836 geography: Budapest/Hungary and crown lands point checks', () => {
+  const ownerAt = (lon, lat) => provinceAt(lon, lat)
+    .map((id) => `${id}/${PROVINCE_BY_ID[id].owner1836}`);
+  // Hungary proper incl. Burgenland towns and the Bekes plain.
+  assert.deepEqual(ownerAt(19.04, 47.50), ['budapest/AUS']); // Buda
+  assert.deepEqual(ownerAt(16.59, 47.68), ['budapest/AUS']); // Sopron
+  assert.deepEqual(ownerAt(16.52, 47.85), ['budapest/AUS']); // Eisenstadt
+  assert.deepEqual(ownerAt(21.09, 46.68), ['budapest/AUS']); // Bekescsaba
+  assert.deepEqual(ownerAt(19.83, 45.27), ['budapest/AUS']); // Novi Sad (Backa)
+  // Crown lands: Carniola to Graz, Dalmatia to Zagreb, Ruthenia to
+  // Pressburg, Austrian Silesia to Prague, Prussian Silesia to Breslau.
+  assert.deepEqual(ownerAt(14.51, 46.05), ['graz/AUS']); // Ljubljana
+  assert.deepEqual(ownerAt(15.23, 44.12), ['zagreb/AUS']); // Zadar
+  assert.deepEqual(ownerAt(18.11, 42.64), ['zagreb/AUS']); // Dubrovnik
+  assert.deepEqual(ownerAt(22.72, 48.44), ['pressburg/AUS']); // Mukachevo
+  assert.deepEqual(ownerAt(17.90, 49.94), ['prague/AUS']); // Opava
+  assert.deepEqual(ownerAt(17.92, 50.67), ['breslau/PRU']); // Opole
+  assert.deepEqual(ownerAt(19.02, 50.26), ['breslau/PRU']); // Katowice
+  assert.deepEqual(ownerAt(25.04, 48.53), ['lemberg/AUS']); // Kolomyia (Galicia)
+  assert.deepEqual(ownerAt(11.12, 46.07), ['innsbruck/AUS']); // Trento (Tyrol)
+  assert.deepEqual(ownerAt(10.79, 45.16), ['milan/AUS']); // Mantua (Lombardy)
+  assert.deepEqual(ownerAt(20.46, 44.82), ['belgrade/SRB']); // Belgrade
+  // Global audit spot checks.
+  // Quebec City / Jinan sit in overlapping admin-fabric pieces of two
+  // same-owner provinces; assert the right province covers the point.
+  assert.ok(ownerAt(-71.21, 46.81).includes('quebec/CAN')); // Quebec City
+  assert.deepEqual(ownerAt(-34.90, -8.05), ['recife/BRA']); // Recife
+  assert.ok(ownerAt(117.12, 36.65).includes('tianjin/QIN')); // Jinan, Shandong
+  assert.deepEqual(ownerAt(15.35, -4.38), ['kinshasa/UNC']); // Kinshasa (south bank)
+});
+
+test('Habsburg provinces are one contiguous landmass (no whitelist slivers)', () => {
+  // Positive (outer) rings only; holes are not exclaves. Touch is
+  // vertex-to-segment within 0.35 units, as in the pipeline repair.
+  const ringArea = (ring) => {
+    let s = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [x1, y1] = ring[i]; const [x2, y2] = ring[(i + 1) % ring.length];
+      s += x1 * y2 - x2 * y1;
+    }
+    return s / 2;
+  };
+  const segD2 = (pt, a, b) => {
+    const vx = b[0] - a[0]; const vy = b[1] - a[1];
+    const L = vx * vx + vy * vy;
+    let t = L ? ((pt[0] - a[0]) * vx + (pt[1] - a[1]) * vy) / L : 0;
+    t = Math.max(0, Math.min(1, t));
+    return (pt[0] - (a[0] + t * vx)) ** 2 + (pt[1] - (a[1] + t * vy)) ** 2;
+  };
+  const strayCount = (id) => {
+    // All rings (outer + holes): a city-county enclave piece touches
+    // the surrounding county's hole ring and sits inside its outer
+    // ring, so union by touch OR containment. Component size counts
+    // positive (outer) area only.
+    const rings = ringsByProv.get(id).filter((r) => Math.abs(ringArea(r)) > 0.02);
+    const parent = rings.map((_, i) => i);
+    const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+    const cents = rings.map((r) => [
+      r.reduce((sum, q) => sum + q[0], 0) / r.length,
+      r.reduce((sum, q) => sum + q[1], 0) / r.length]);
+    for (let i = 0; i < rings.length; i++) {
+      for (let j = i + 1; j < rings.length; j++) {
+        let touch = inRing(cents[i][0], cents[i][1], rings[j]) ||
+          inRing(cents[j][0], cents[j][1], rings[i]);
+        if (!touch) {
+          outer: for (const pt of rings[i]) {
+            for (let e = 0; e < rings[j].length; e++) {
+              if (segD2(pt, rings[j][e], rings[j][(e + 1) % rings[j].length]) < 0.35 ** 2) {
+                touch = true; break outer;
+              }
+            }
+          }
+        }
+        if (touch) { const a = find(i); const b = find(j); if (a !== b) parent[a] = b; }
+      }
+    }
+    const comps = new Map();
+    rings.forEach((r, i) => {
+      const k = find(i);
+      comps.set(k, (comps.get(k) || 0) + Math.max(0, ringArea(r)));
+    });
+    return [...comps.values()].sort((a, b) => b - a).slice(1).filter((a) => a > 0.8).length;
+  };
+  // Dalmatian islands (zagreb) and Venetian lagoon islands are real
+  // islands; every other Habsburg province must be a single landmass.
+  const islandAllowance = { zagreb: 2 };
+  for (const p of PROVINCES.filter((q) => q.owner1836 === 'AUS')) {
+    const strays = strayCount(p.id);
+    assert.ok(strays <= (islandAllowance[p.id] || 0),
+      `${p.id} has ${strays} stray land components`);
+  }
+});
+
+test('states are contiguous in the adjacency graph (Vic2 state logic)', () => {
+  const byState = new Map();
+  for (const p of PROVINCES) {
+    if (!byState.has(p.state)) byState.set(p.state, []);
+    byState.get(p.state).push(p.id);
+  }
+  assert.equal(byState.size, 242);
+  for (const [state, ids] of byState) {
+    const set = new Set(ids);
+    const seen = new Set([ids[0]]);
+    const stack = [ids[0]];
+    while (stack.length) {
+      const cur = stack.pop();
+      for (const n of [...neighborsOf(cur), ...seaLinksOf(cur)]) {
+        if (set.has(n) && !seen.has(n)) { seen.add(n); stack.push(n); }
+      }
+    }
+    assert.equal(seen.size, ids.length, `state ${state} not contiguous: ${ids.join(',')}`);
+  }
 });

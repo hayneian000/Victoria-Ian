@@ -28,11 +28,13 @@ import {
 // Workstream 3 hooks: movements/parties/companies live in politics.js.
 import {
   settlePoliticsMonthly, partyLawSupport, companyThroughputBonus,
-  initCompanyState, ensurePoliticsState,
+  initCompanyState, ensurePoliticsState, updateProvinceRadicals, igLawPressure,
 } from './politics.js';
 export {
   respondToMovement, expandCompany, companiesOf, holdElection,
   movementStage, STAGE_LABELS,
+  // Round 5: IG-first politics for the UI (cards, anger, revolution risk).
+  igReport, igMood, mostAngryIg, revolutionRisk, igApprovalBreakdown,
 } from './politics.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -539,6 +541,123 @@ export function marketPrice(state, nationId, gid) {
   if (m && Number.isFinite(m.price)) return m.price;
   return state.market?.[gid]?.price ?? GOODS[gid]?.basePrice ?? 0;
 }
+
+// ---------------- Building economics (round 5 IO cards) ----------------
+// Single source of truth for a building's weekly inputs/outputs/costs.
+// settleWeek calls computeBuildingEcon with the exact context it settles
+// with and stores the result on b._econ (last settlement actuals, stripped
+// from saves); buildingEconomics() rebuilds the same context from current
+// state for previews (PM switch, hypothetical level 1). Money is £k/week,
+// goods are units/week, prices are £k/unit in the owner's LOCAL market.
+// profit here is the TOTAL for the building; b.profit stays per-level.
+function computeBuildingEcon(ctx) {
+  const { bid, pm, level, employment, prod, infra, occupied, industryEff,
+    agriEff, slaveBonus, tradeEff, rgoValue, companyBonus, price } = ctx;
+  const pme = pmEntries(pm);
+  const jobsTotal = pme.jobsTotal * level;
+  const scale = BUILDING_SCALE * level * employment * prod * infra * occupied
+    / (1 + Math.max(0, level - 1) * 0.09);
+  const line = (gid, qty) => {
+    const p = price(gid);
+    const basePrice = GOODS[gid]?.basePrice ?? p;
+    return { good: gid, qty, price: p, basePrice, total: qty * p,
+      priceRatio: basePrice > 0 ? p / basePrice : 1,
+      shortage: basePrice > 0 && p / basePrice >= 1.3 };
+  };
+  const inputs = pme.inputs.map(([gid, qty]) => line(gid, qty * scale));
+  const inputCost = inputs.reduce((s, l) => s + l.total, 0);
+  let outputs = [];
+  if (!SERVICE.has(bid) && !RGO_BOOST[bid]) {
+    outputs = pme.outputs.map(([gid, qty]) =>
+      line(gid, qty * scale * industryEff * companyBonus));
+  }
+  if (bid === 'plantation') {
+    outputs = pme.outputs.map(([gid, qty]) =>
+      line(gid, qty * scale * agriEff * slaveBonus));
+  }
+  const outputValue = outputs.reduce((s, l) => s + l.total, 0);
+  // Revenue that is not a sold good: rail/port service fees, or the
+  // logging/mine/plantation share of the boosted RGO it enables.
+  let serviceRevenue = 0; let serviceLabel = '';
+  if (bid === 'railway' || bid === 'port') {
+    serviceRevenue = level * employment * 1.6 * (1 + tradeEff);
+    serviceLabel = bid === 'railway' ? 'Freight & fares' : 'Harbour dues';
+  } else if (RGO_BOOST[bid]) {
+    serviceRevenue = rgoValue * 0.12 * level * employment;
+    serviceLabel = 'Share of boosted RGO output';
+  }
+  const revenue = bid === 'plantation' ? serviceRevenue + outputValue
+    : (SERVICE.has(bid) || RGO_BOOST[bid]) ? serviceRevenue : outputValue;
+  const va = revenue - inputCost;
+  const wages = Math.max(0, va) * 0.64
+    + (SERVICE.has(bid) ? jobsTotal * employment * 0.012 : 0);
+  const profit = va - wages;
+  return {
+    building: bid, pm: pm.id, level, employment, scale,
+    inputs, outputs, inputCost, outputValue, serviceRevenue, serviceLabel,
+    revenue, wages, profit,
+    profitPerLevel: level > 0 ? profit / level : 0,
+    margin: revenue > 0 ? profit / revenue : null,
+    jobs: jobsTotal, employedJobs: jobsTotal * employment,
+    jobsByProfession: pme.jobs.map(([prof, j]) => ({ profession: prof, jobs: j * level })),
+    service: SERVICE.has(bid), rgoBoost: !!RGO_BOOST[bid],
+  };
+}
+// Estimate at current prices/employment. opts: {pmId, level, employment}.
+// Does not mutate state. `estimated:true` marks preview numbers (the next
+// settlement may move employment/prices first); b._econ is the actual.
+export function buildingEconomics(state, provinceId, buildingId, opts = {}) {
+  const prov = state.provinces[provinceId];
+  const def = BUILDINGS[buildingId];
+  if (!prov || !def) return null;
+  const nation = state.nations[prov.owner];
+  if (!nation) return null;
+  const existing = prov.buildings?.[buildingId];
+  const level = opts.level ?? existing?.level ?? 1;
+  const employment = opts.employment ?? existing?.employment ?? 0.6;
+  const pm = pmOf(buildingId, opts.pmId ?? existing?.pm ?? def.pms[0].id);
+  const eff = allEffects(state, nation);
+  // Same infrastructure/market-access derivation as settleWeek, read-only.
+  let infra = 1;
+  if (prov.buildings.railway) infra += 0.05 * prov.buildings.railway.level * prov.buildings.railway.employment;
+  if (prov.buildings.port) infra += 0.04 * prov.buildings.port.level * prov.buildings.port.employment;
+  if (prov.port) infra += 0.015 * prov.port;
+  let access = clamp(0.38 + (prov.coastal ? 0.14 : 0) + (prov.port || 0) * 0.09
+    + (prov.buildings.railway ? 0.16 * prov.buildings.railway.level * prov.buildings.railway.employment : 0)
+    + (prov.buildings.port ? 0.1 * prov.buildings.port.level * prov.buildings.port.employment : 0)
+    + (prov.buildings.construction_sector ? 0.05 : 0), 0.3, 1);
+  if (prov.blockaded) access *= 1 - 0.64 * clamp(prov.blockadeStrength ?? 1, 0, 1);
+  access *= 0.55 + 0.45 * incorporationOf(prov);
+  infra *= 0.72 + 0.28 * access;
+  const rgoLabor = (prov.professions.farmers || 0) + (prov.professions.peasants || 0)
+    + (prov.professions.laborers || 0) + (prov.professions.slaves || 0);
+  const econ = computeBuildingEcon({
+    bid: buildingId, pm, level, employment,
+    prod: clamp(nation.productivity || 1, 0.5, 3.2), infra,
+    occupied: prov.controller !== prov.owner ? 0.35 : 1,
+    industryEff: 1 + (eff.industry || 0), agriEff: 1 + (eff.agriculture || 0),
+    slaveBonus: rgoLabor > 0 ? 1 + 0.55 * ((prov.professions.slaves || 0) / rgoLabor) : 1,
+    tradeEff: eff.trade || 0,
+    rgoValue: prov._rgoValue || 0,
+    companyBonus: 1 + companyThroughputBonus(state, nation, buildingId),
+    price: (gid) => marketPrice(state, prov.owner, gid),
+  });
+  const own = ownershipShares(state, nation);
+  const distributable = Math.max(0, econ.profit);
+  return { ...econ, estimated: true, marketAccess: access,
+    modifiers: {
+      productivity: clamp(nation.productivity || 1, 0.5, 3.2), infra,
+      industryEff: 1 + (eff.industry || 0),
+      occupied: prov.controller !== prov.owner ? 0.35 : 1,
+      diminishing: 1 / (1 + Math.max(0, level - 1) * 0.09),
+      subsidized: !!(nation.subsidies && nation.subsidies[buildingId]),
+    },
+    ownership: own,
+    ownershipSplit: {
+      state: distributable * own.state, capitalist: distributable * own.capitalist,
+      aristocrat: distributable * own.aristocrat, coop: distributable * (own.coop || 0),
+    } };
+}
 // Rebuild market membership from current suzerainty/customs state, keeping
 // existing prices per leader. A newly-formed market (independence, leaving
 // a union) inherits the prices of the market its members just left, so
@@ -829,39 +948,30 @@ export function settleWeek(state) {
         ? pme.jobs.reduce((s, [prof, j]) => s + fill[prof] * j, 0) / (jobsTotal / b.level)
         : 1;
       // Profitability feedback: loss-makers shed labour, profitable ones hire.
-      const profitSignal = b.profit > 0.2 ? 1 : b.profit < -0.5 ? 0.55 : 0.85;
+      const subsidized = !!(nation.subsidies && nation.subsidies[bid]);
+      // Subsidy (round 5): treasury covers losses, so a subsidized building
+      // does not shed labour for unprofitability.
+      const profitSignal = subsidized ? 1 : b.profit > 0.2 ? 1 : b.profit < -0.5 ? 0.55 : 0.85;
       b.employment = clamp(b.employment + (clamp(empTarget * profitSignal, 0.05, 1) - b.employment) * 0.25, 0.03, 1);
-      // Diminishing returns: each added level in a province yields less
-      // (congestion, marginal sites, managerial span) - no infinite stacking.
-      const scale = BUILDING_SCALE * b.level * b.employment * prod * infra * occupied
-        / (1 + Math.max(0, b.level - 1) * 0.09);
-      let inputCost = 0, outputValue = 0;
-      for (const [gid, qty] of pme.inputs) {
-        mDemand[leader][gid] += qty * scale * demandW;
-        inputCost += qty * scale * price(gid);
-      }
-      if (!SERVICE.has(bid) && !RGO_BOOST[bid]) {
-        const companyBonus = 1 + companyThroughputBonus(state, nation, bid); // WS3 prosperity/level
-        for (const [gid, qty] of pme.outputs) {
-          const out = qty * scale * industryEff * companyBonus;
-          mSupply[leader][gid] += out * supplyW;
-          outputValue += out * price(gid);
-        }
-      }
-      let revenue = outputValue;
-      if (bid === 'railway' || bid === 'port') revenue = b.level * b.employment * 1.6 * (1 + (EFF[nation.id].trade || 0));
-      if (RGO_BOOST[bid]) revenue = rgoValue * 0.12 * b.level * b.employment; // share of boosted RGO
-      if (bid === 'plantation') {
-        // Plantations also ship their PM output directly (cotton/sugar/opium).
-        for (const [gid, qty] of pme.outputs) {
-          const out = qty * scale * agriEff * slaveBonus;
-          mSupply[leader][gid] += out * supplyW;
-          revenue += out * price(gid);
-        }
-      }
+      // Diminishing returns live in computeBuildingEcon's scale (congestion,
+      // marginal sites, managerial span) - no infinite stacking. Round 5:
+      // the same compute feeds the IO cards; b._econ is last settlement's
+      // actual inputs/outputs/prices (additive snapshot, no behaviour change).
+      const econ = computeBuildingEcon({
+        bid, pm, level: b.level, employment: b.employment, prod, infra, occupied,
+        industryEff, agriEff, slaveBonus, tradeEff: EFF[nation.id].trade || 0,
+        rgoValue, companyBonus: 1 + companyThroughputBonus(state, nation, bid),
+        price,
+      });
+      for (const l of econ.inputs) mDemand[leader][l.good] += l.qty * demandW;
+      for (const l of econ.outputs) mSupply[leader][l.good] += l.qty * supplyW;
+      const { revenue, inputCost, wages } = econ;
       const va = revenue - inputCost;
-      const wages = Math.max(0, va) * 0.64 + (SERVICE.has(bid) ? jobsTotal * b.employment * 0.012 : 0);
-      b.profit = b.level > 0 ? (va - wages) / b.level : 0;
+      b._econ = econ;
+      b.profit = econ.profitPerLevel;
+      (b._profitHistory ||= []).push(econ.profit);
+      if (b._profitHistory.length > 52) b._profitHistory.shift();
+      if (subsidized && econ.profit < 0) a.subsidyCost = (a.subsidyCost || 0) - econ.profit;
       wageIncome += wages;
       employedJobs += jobsTotal * b.employment;
       a.wageBill += wages;
@@ -874,6 +984,7 @@ export function settleWeek(state) {
     }
     prov._wagePerWorker = employedJobs > 0 ? wageIncome / employedJobs : 0;
     prov._employedJobs = employedJobs;
+    prov._rgoValue = rgoValue; // for buildingEconomics RGO-boost previews
     prov._valueAdded = rgoValue + buildingVa; // weekly; stateStats annualizes
 
     // --- Pop consumption demand ---
@@ -988,6 +1099,8 @@ export function settleWeek(state) {
       if (cs) capacity += 6 * cs.level * cs.employment;
     }
     capacity = Math.max(1.5, capacity);
+    nation._constructionCapacity = capacity;
+    nation._constructionUsed = capacity; // queue fully allocates capacity
     const queue = nation.constructionQueue;
     // Vic3-style split: private investors get a law-determined share of
     // construction capacity; an empty side lends its share to the other.
@@ -1002,6 +1115,7 @@ export function settleWeek(state) {
     for (let i = queue.length - 1; i >= 0; i--) {
       const item = queue[i];
       const points = capFor(item) * weights[i] / Math.max(1e-9, item.private ? wSumPriv : wSumGov);
+      item._pointsPerWeek = points;
       item.progress += points;
       const frac = points / Math.max(1, item.cost);
       const md = mDemand[nation.marketId];
@@ -1253,15 +1367,17 @@ export function settleWeek(state) {
     // scale with a hoarded treasury above £5M, so colonial/population
     // giants cannot bank hundreds of millions untouched.
     const idleDrag = Math.max(0, nation.treasury - 5000) * 0.0025;
+    const subsidyCost = a.subsidyCost || 0;
+    nation._subsidyCost = subsidyCost;
     const balance = taxIncome + tariffKept + a.tradeNet + (nation.dividends || 0) * 0.5
-      + (canalTolls[nation.id] || 0) - govCost - tribute - interest - idleDrag;
+      + (canalTolls[nation.id] || 0) - govCost - tribute - interest - idleDrag - subsidyCost;
     nation.treasury += balance;
     nation.weeklyBalance = balance;
     nation.gdp = Math.max(0, a.va * 52);
     nation._taxIncome = taxIncome; nation._tribute = tribute; nation._govCost = govCost;
     nation._budget = { taxIncome, tariffs: tariffKept, dividends: (nation.dividends || 0) * 0.5,
       tradeNet: a.tradeNet, canalTolls: canalTolls[nation.id] || 0,
-      govCost, upkeep, adminCost, maintenance, tribute, interest,
+      govCost, upkeep, adminCost, maintenance, tribute, interest, subsidies: subsidyCost,
       taxBase: a.incomeBase + a.rgoTaxable, tariffBase: a.tariff,
       balance, poolInflow: nation.poolInflow || 0 };
     nation._adminCost = adminCost; nation._maintenance = maintenance; nation._upkeep = upkeep;
@@ -1319,19 +1435,12 @@ export function settleMonth(state) {
     const ratio = clamp(incomePerHead / Math.max(0.001, basket), 0.15, 12);
     const solTarget = clamp(9 + 5.5 * Math.log2(ratio + 0.6), 4, 38);
     prov.sol += (solTarget - prov.sol) * 0.2;
-    // Radicals / loyalists.
-    const taxPressure = Math.max(0, nation.taxRate - 0.24) * 60;
-    const solPressure = Math.max(0, 13 - prov.sol) * 0.55;
-    // Rising expectations: literate, urban, later-century pops expect more.
-    // A stagnant SoL that delighted 1836 radicalizes 1880.
-    const expectedSol = 11.5 + prov.literacy * 0.085 + Math.max(0, (state.date?.y ?? 1836) - 1850) * 0.035
-      + urbanShare * 2.2;
-    const expectationGap = Math.max(0, expectedSol - prov.sol) * 1.15;
-    const radicalTarget = clamp(4 + taxPressure + solPressure + expectationGap + (EFF[nation.id].radicals || 0) * 120 + nation.warExhaustion * 0.4, 0, 85);
-    prov.radicals += (radicalTarget - prov.radicals) * 0.12 + (rng(state) - 0.5) * 0.3;
-    prov.radicals = clamp(prov.radicals, 0, 90);
-    const loyalTarget = clamp(6 + Math.max(0, prov.sol - 14) * 0.9 - prov.radicals * 0.25, 0, 70);
-    prov.loyalists += (loyalTarget - prov.loyalists) * 0.1;
+    // Radicals / loyalists (round 5, Vic3-style flow): pops radicalize
+    // when SoL FALLS (plus unmet needs/discrimination/slavery/tax/war),
+    // loyalize when it rises, and both stocks decay. Model + formula in
+    // politics.updateProvinceRadicals.
+    updateProvinceRadicals(state, prov, nation,
+      { urbanShare, effectsRadicals: EFF[nation.id].radicals || 0 });
     // Literacy.
     const univ = prov.buildings.university ? prov.buildings.university.level * prov.buildings.university.employment : 0;
     const litGain = (0.012 + nation.govSpending * 0.05 + univ * 0.05) * (1 + (EFF[nation.id].literacy || 0)) * (100 - prov.literacy) / 100;
@@ -1414,13 +1523,9 @@ export function settleMonth(state) {
     for (const ig of Object.keys(INTEREST_GROUPS)) {
       const entry = nation.igs[ig] || (nation.igs[ig] = { clout: 5, approval: 0 });
       entry.clout = clamp(entry.clout + (cloutTarget[ig] - entry.clout) * 0.04, 0.2, 70);
-      let lawFit = 0;
-      for (const [group, lawId] of Object.entries(nation.laws)) {
-        const law = (LAW_GROUPS[group]?.laws || []).find((l) => l.id === lawId);
-        lawFit += law?.igSupport?.[ig] || 0;
-      }
-      const approvalTarget = clamp(lawFit * 4 + (nation.solAvg - 14) * 1.6 - Math.max(0, nation.taxRate - 0.3) * 90, -60, 60);
-      entry.approval += (approvalTarget - entry.approval) * 0.1;
+      // Approval (round 5) is computed in politics.settleIgApproval as a
+      // sum of named reasons - laws, member SoL/radicals, taxes, war,
+      // grievances - not drifted toward a law-fit target here.
     }
     // Law enactment.
     if (nation.lawEnactment) {
@@ -2085,7 +2190,10 @@ export function lawSupport(state, nationOrId, group, lawId) {
     totalClout += entry.clout;
   }
   const igSupport = totalClout > 0 ? support / totalClout * 22 : 0;
-  return igSupport + partyLawSupport(state, nation, group, lawId); // WS3 government platform
+  // WS3 government platform + round 5: furious IGs fight/push harder than
+  // their static law preference (politics.igLawPressure).
+  return igSupport + partyLawSupport(state, nation, group, lawId)
+    + igLawPressure(state, nation, group, lawId);
 }
 
 // ---------------- Player / AI actions ----------------
@@ -2155,6 +2263,69 @@ export function setProductionMethod(state, provinceId, buildingId, pmId) {
   return { ok: true, msg: `Production method set to ${pm.name}.` };
 }
 
+// Round 5: subsidy toggle (nationwide per building type). Treasury pays
+// the weekly shortfall of loss-making subsidized buildings in settleWeek
+// (budget line `subsidies`); employment no longer sheds for losses.
+// AI never sets subsidies, so observer balance is untouched.
+export function setSubsidy(state, nationId, buildingId, on) {
+  const nation = state.nations[nationId];
+  if (!nation?.alive || !BUILDINGS[buildingId]) return { ok: false, msg: 'Unknown nation or building.' };
+  nation.subsidies = nation.subsidies || {};
+  if (on) nation.subsidies[buildingId] = true; else delete nation.subsidies[buildingId];
+  return { ok: true, msg: on
+    ? `Subsidizing ${BUILDINGS[buildingId].name}: the treasury covers weekly losses so jobs stay filled.`
+    : `Subsidy ended for ${BUILDINGS[buildingId].name}.` };
+}
+export function demolishBuilding(state, provinceId, buildingId) {
+  const prov = state.provinces[provinceId];
+  const b = prov?.buildings?.[buildingId];
+  if (!b || !b.level) return { ok: false, msg: 'Building not present.' };
+  b.level -= 1;
+  const name = BUILDINGS[buildingId]?.name || buildingId;
+  if (b.level <= 0) { delete prov.buildings[buildingId]; return { ok: true, msg: `${name} in ${prov.name} demolished.` }; }
+  return { ok: true, msg: `${name} in ${prov.name} reduced to level ${b.level}.` };
+}
+// Construction capacity (points/week) exactly as settleWeek allocates it,
+// plus queue info for UI/map pins: province, weeks remaining estimate,
+// government vs private, paused (no per-item pause mechanic: always false).
+export function constructionCapacity(state, nationId) {
+  const nation = state.nations[nationId];
+  if (!nation) return 0;
+  const eff = allEffects(state, nation);
+  let capacity = 4 + (eff.construction || 0) * 10;
+  for (const prov of provincesOf(state, nationId)) {
+    const cs = prov.buildings.construction_sector;
+    if (cs) capacity += 6 * cs.level * cs.employment;
+  }
+  return Math.max(1.5, capacity);
+}
+export function constructionQueueInfo(state, nationId) {
+  const nation = state.nations[nationId];
+  if (!nation) return [];
+  const capacity = constructionCapacity(state, nationId);
+  const queue = nation.constructionQueue || [];
+  const privShare = privateConstructionRules(nation).capacityShare;
+  const hasPriv = queue.some((q) => q.private);
+  const hasGov = queue.some((q) => !q.private);
+  const weights = queue.map((_, i) => 1 / (i + 1));
+  const wPriv = queue.reduce((x, q, i) => x + (q.private ? weights[i] : 0), 0);
+  const wGov = queue.reduce((x, q, i) => x + (!q.private ? weights[i] : 0), 0);
+  return queue.map((q, i) => {
+    const cap = !hasPriv || !hasGov ? capacity
+      : capacity * (q.private ? privShare : 1 - privShare);
+    const points = q._pointsPerWeek
+      || cap * weights[i] / Math.max(1e-9, q.private ? wPriv : wGov);
+    return {
+      index: i, province: q.province, building: q.building,
+      private: !!q.private, investor: q.investor || null, reason: q.reason || '',
+      progress: q.progress, cost: q.cost,
+      progressPct: q.cost > 0 ? clamp(q.progress / q.cost * 100, 0, 100) : 0,
+      pointsPerWeek: points,
+      weeksRemaining: points > 0 ? Math.max(0, (q.cost - q.progress) / points) : Infinity,
+      paused: false,
+    };
+  });
+}
 export function startLawEnactment(state, nationId, group, lawId) {
   const nation = state.nations[nationId];
   if (!nation?.alive) return { ok: false, msg: 'Nation does not exist.' };
@@ -2610,7 +2781,15 @@ function formSecession(state, from, toId, def, provinceIds) {
 
 // ---------------- Save / load ----------------
 export function serialize(state) {
-  return JSON.stringify(state);
+  // _econ is a derived last-settlement snapshot (rebuilt next settleWeek);
+  // keep it out of saves so IO cards do not bloat localStorage.
+  return JSON.stringify(state, (k, v) => {
+    if (k === '_econ' || k === '_profitHistory') return undefined;
+    // Defaults deserialize re-injects; strip so save/load round-trips byte-equal.
+    if (k === 'grievance' && v === 0) return undefined;
+    if (k === 'pendingRevolutions' && Array.isArray(v) && !v.length) return undefined;
+    return v;
+  });
 }
 
 export function deserialize(json) {

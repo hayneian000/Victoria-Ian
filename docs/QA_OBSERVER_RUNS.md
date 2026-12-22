@@ -45,3 +45,61 @@ GER ≥10 provs at 1900: 5/6 (was 3/6); ITA ≥8: 2/6 (was 0/6, still collapsing
 Japan GP 5/6 (was 2/6); Austria GP 1/6 and Ottoman majority-loss 2/6 in this 6-seed sample
 (regressed/noisy — 6-seed majorities swing; full 10-seed table above remains the headline record).
 GER/ITA/ROM formation, ROM independence, Civil War, Suez, Ethiopia: 6/6. aiErrors 0, NaN 0.
+
+## Round 5 (seeds 11–20, raw JSON in docs/qa/r5-seed-*.json) — CODE IN FLUX, re-run at integration
+
+Run 2026-12-21 21:54 UTC to 2026-12-22 00:33 UTC, max 2 parallel, on the uncommitted
+working tree (no .git in this tree; no commit hash). Sim code was changing under the
+batch (politics IG, overseas warfare, generals, states regrouping; e.g. `src/sim.js`
+mtime 22:46 UTC, mid-batch, after seed 11 finished and while seeds 12/13 were running),
+so seeds are not all on identical code. Treat as directional only; coordinator re-runs
+the final batch at integration. Metrics extended additively in `tools/observer-runs.mjs`
+(legacy fields unchanged): ROM independence year, Civil War winner, GP ranks/GDP for
+GER/ITA/AUS/RUS/FRA/GBR/ROM/OTT/QIN/NLD, top-8/top-12, Qing/Netherlands provs/literacy/
+techs, world GDP, daily-tracked wars + longest/eternal wars, NaN nation fields, and
+Qing-ever-controls-London (daily controller/owner check).
+
+| Outcome | R5 | R2 baseline |
+|---|---|---|
+| German unification | 9/10 (1864–1871; seed 18 never) | 10/10 |
+| Italian unification | 10/10 (1857–1860) | 10/10 |
+| Romanian unification | 10/10 (1855–1870) | 10/10 |
+| Romania independent by 1900 | 10/10 (indep. year 1876–1879) | 10/10 |
+| Bulgaria emerges | 10/10 (1875–1880; 0 provs left in 3/10) | 9/10 |
+| Ottomans lose majority of European provinces | 7/10 (10 → 0–7 provs, avg 3.4) | 9/10 (avg 2.2) |
+| US Civil War | 10/10 (1861; Union 9, CSA survives 1) | 7/10 |
+| USA reaches Pacific / Texas annexed | 8/10 / 9/10 | 8/10 / 9/10 |
+| Taiping Rebellion | 10/10 (1852) | 8/10 |
+| Qing survives to 1900 | 10/10 (11–21 provs) | 10/10 |
+| Japan Great Power by 1900 | 9/10 (ranks 4–9) | 6/10 |
+| Suez Canal opens | 10/10 (1867–68, except seed 12: 1883) | 10/10 |
+| Ethiopia survives | 10/10 (3–4 provs) | 9/10 |
+| Brazil abolishes slavery | 10/10 | 10/10 |
+| Austria Great Power 1900 | 1/10 (ranks 6–21, 1 unranked) | 5/10 |
+| Russia / France Great Power 1900 | 7/10 / 8/10 | 10/10 / 10/10 |
+| Britain Great Power 1900 | 8/10 (ranks 2–10) | 9/10 |
+| Germany / Italy Great Power 1900 | 5/10 / 1/10 (new metric) | — |
+| Qing / Netherlands Great Power 1900 | 6/10 / 10/10 (new metric) | — |
+| Qing ever controls London | 0/10 (London GBR-owned 1900 in 10/10) | — |
+
+Survival (the R2 weak spot) improved markedly: GER provs 1900
+[18,15,17,19,11,50,18,0,10,15] (≥10 in 9/10; R2 avg 13.2 → R5 avg 17.3, seed 16 GER
+rank 1 with 50 provs), ITA provs [12,10,1,10,9,4,9,9,9,10] (≥8 in 8/10; R2 avg 2.6 →
+R5 avg 8.3), but ITA still rarely a GP (1/10, ranks 8–32) and seed 13 ITA collapses
+to 1 prov / rank 32. ROM provs avg 23.2 (14–26), ranks 12–21.
+Qing/Netherlands distortion persists: Qing ranks 4–10 with GDP 83k–289k (avg ~227k,
+~2.6× USA avg ~87k) on only 11–21 provs, literacy ~59, 35–36 techs; Netherlands is
+GP 10/10 at ranks 1–4 (seed 19 rank 1) with GDP 62k–127k on 9–18 provs.
+Regressions vs R2: Austria GP 5/10 → 1/10, Russia/France GP 10/10 → 7/10 and 8/10
+(seed 11 France rank 31, GDP 984 — collapse), Ottoman majority-loss 9/10 → 7/10,
+GER formation 10/10 → 9/10. Improvements: Civil War 7/10 → 10/10, Japan GP
+6/10 → 9/10, Taiping/Ethiopia/Bulgaria → 10/10.
+Africa colonized avg 90.9% (85–96%). Immigration to USA avg 2.63M (R2 3.1M).
+Wars: legacy Jan-1-sampled 81–125 (avg 106; R2 52–101), daily-tracked 149–206,
+1–4 active at 1900, longest war 3.0–6.1 years, eternal (≥10y, still active) wars 0/10.
+Max nation 26–50/325 provs. World pop 1900 avg 1003M, world GDP avg ~1.22M.
+AI errors 0, NaN violations 0, NaN nation fields 0 in all 10 runs.
+Perf: 877–2120s per seed (avg 1420s, 37–89 ms/day) at 2-parallel under heavy
+parallel-worker load on a 1.5-CPU-shared VM, vs R2 avg 247s — wall-clock is mostly
+contention (plus two VM restarts killed in-flight seeds, re-run), not a clean
+code-speed measurement; re-measure unloaded at integration.

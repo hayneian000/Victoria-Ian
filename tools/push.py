@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GHP = os.path.expanduser("~/workspace/custom-connectors/custom.legacy-github-pat/bin/ghp")
 REPO = "/repos/hayneian000/Victoria-Ian"
 SKIP_DIRS = {".git", "node_modules", "screenshots", "__pycache__"}
-SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".log"}
+SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".log", ".webm", ".mp4"}
 
 def api(method, path, body=None):
     cmd = [GHP, "api", method, path]

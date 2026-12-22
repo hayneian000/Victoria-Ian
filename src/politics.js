@@ -2,6 +2,10 @@
 // from conditions, parties/elections/governments, chartered companies with
 // headquarters/prosperity/expansion, and revolution resolution feeding the
 // existing secession (sim.formNation) + war (military.declareWar) machinery.
+// Round 5: Vic3-style radicals/loyalists flow (SoL falls -> radicals, SoL
+// rises -> loyalists, decay/assimilation) and interest-group approval as a
+// sum of named reasons; angry powerful IGs drive movements, legitimacy,
+// law opposition and revolution risk. See the round-5 section below.
 //
 // Dependency rule: this module imports ONLY data.js. sim.js calls
 // settlePoliticsMonthly() from settleMonth and passes hooks (charterCompany);
@@ -15,7 +19,7 @@
 //                                                   -> + government object
 import {
   COMPANIES, COMPANY_DETAILS, MOVEMENT_DEFS, PARTY_TEMPLATES, PARTY_NAMES,
-  LAW_GROUPS, BUILDINGS, NATIONS,
+  LAW_GROUPS, BUILDINGS, NATIONS, INTEREST_GROUPS,
 } from './data.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -87,6 +91,12 @@ export function ensurePoliticsState(state, nation) {
   }
   if (nation.legitimacy == null) nation.legitimacy = 60;
   if (nation.lastElectionDay == null) nation.lastElectionDay = -1460;
+  // Round 5 IG fields: grievance memory + stored reason breakdown.
+  nation.igs = nation.igs || {};
+  for (const ig of Object.keys(INTEREST_GROUPS)) {
+    const entry = nation.igs[ig] || (nation.igs[ig] = { clout: 5, approval: 0 });
+    if (entry.grievance == null) entry.grievance = 0;
+  }
   return nation;
 }
 
@@ -227,6 +237,25 @@ export function movementTargets(state, nation, provs) {
   for (const type of ['liberalism', 'chartism', 'suffrage', 'separatism']) targets[type] *= era;
   if (c.year < 1850) targets.abolitionism *= 0.72; else if (c.year < 1860) targets.abolitionism *= 0.88;
   targets.reactionary = Math.min(targets.reactionary * 0.88, 72);
+  // Round 5: angry interest groups are the engine of movements. Each
+  // movement draws strength from how furious its backing IGs are and how
+  // much clout they wield; a powerful IG at approval <= -25 organizes a
+  // movement even when raw conditions are mild (boyars after abolition,
+  // industrialists under a tariff wall). Guards keep impossible movements
+  // impossible: no abolitionism without slavery, no suffrage movement
+  // under universal suffrage, etc. (their condition target is exactly 0).
+  for (const [type, def] of Object.entries(MOVEMENT_DEFS)) {
+    let anger = 0, powerfulFurious = false;
+    for (const ig of def.igs || []) {
+      const approval = c.igApproval(ig), clout = c.igClout(ig);
+      anger += Math.max(0, -approval - 8) * clout / 100;
+      if (clout >= 15 && approval <= -25) powerfulFurious = true;
+    }
+    if (targets[type] > 0) targets[type] = clamp(targets[type] + Math.min(18, anger * 1.1), 0, 95);
+    const organizable = targets[type] > 2 || type === 'reactionary' || type === 'liberalism';
+    if (powerfulFurious && organizable) targets[type] = Math.max(targets[type], 38);
+  }
+  targets.reactionary = Math.min(targets.reactionary, 80);
   return { targets, conditions: c };
 }
 
@@ -248,12 +277,44 @@ function demandFor(state, nation, type) {
 }
 
 function shiftIg(nation, igs, delta) {
+  // Round 5: approval is a computed sum of reasons (see igApprovalBreakdown),
+  // so one-off shifts (concessions, repression, elections) land in the
+  // decaying `grievance` memory instead of overwriting approval. The bump
+  // is applied to approval immediately too, and _approvalBase moves with it
+  // so the monthly recompute does not fold it in a second time. External
+  // bumps that only touch approval (events.js igShift, sim abolition) are
+  // detected against _approvalBase at recompute and folded into grievance.
   for (const ig of igs || []) {
-    if (nation.igs?.[ig]) nation.igs[ig].approval = clamp(nation.igs[ig].approval + delta, -60, 60);
+    const entry = nation.igs?.[ig];
+    if (!entry) continue;
+    const base = entry._approvalBase ?? (entry.approval || 0);
+    const oldApproval = entry.approval || 0;
+    entry.grievance = clamp((entry.grievance || 0) + delta, -45, 45);
+    entry.approval = clamp(oldApproval + delta, -60, 60);
+    entry._approvalBase = base + delta;
+    delta = entry.approval - oldApproval; // reason list tracks the clamped move
+    // Keep the stored reason list summing to approval between settles.
+    if (Array.isArray(entry.reasons)) {
+      const line = entry.reasons.find((r) => r.kind === 'events'
+        && (r.label === 'Recent grievances' || r.label === 'Recent favours'));
+      if (line) {
+        line.value += delta;
+        line.label = line.value < 0 ? 'Recent grievances' : 'Recent favours';
+      } else if (delta) {
+        entry.reasons.push({ label: delta < 0 ? 'Recent grievances' : 'Recent favours',
+          value: delta, kind: 'events' });
+      }
+      entry.reasons.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    }
   }
 }
 function shiftRadicals(provs, delta) {
-  for (const p of provs) p.radicals = clamp((p.radicals || 0) + delta, 0, 90);
+  // Positive shifts saturate like the monthly inflow: a crisis cannot
+  // radicalize the already-radical forever (round 5 feedback guard).
+  for (const p of provs) {
+    const r = p.radicals || 0;
+    p.radicals = clamp(r + (delta > 0 ? delta * (1 - r / 110) : delta), 0, 90);
+  }
 }
 
 // Player/AI interaction: concede the demand law, repress, or ignore.
@@ -316,7 +377,7 @@ export function respondToMovement(state, nationId, type, action) {
     const backfire = mv.strength >= 72 && rng(state) < 0.45;
     if (backfire) {
       mv.strength = clamp(mv.strength + 9, 0, 100);
-      shiftRadicals(provs, +7);
+      shiftRadicals(provs, +5);
       nation.prestige = clamp(nation.prestige - 4, 0, 150);
       notify(state, `Repression of the ${def.name} in ${nation.name} backfires: martyrs, barricades, foreign outrage.`, 'politics');
       logEvent(state, 'Repression backfires', `${nation.name}'s crackdown on the ${def.name} radicalised the streets.`, nationId);
@@ -325,7 +386,7 @@ export function respondToMovement(state, nationId, type, action) {
     mv.strength = clamp(mv.strength - 19, 0, 100);
     mv.stage = movementStage(mv.strength);
     mv.monthsAtStage = 0; mv.monthsHigh = 0;
-    shiftRadicals(provs, +4.5);
+    shiftRadicals(provs, +3);
     for (const p of provs) p.loyalists = clamp((p.loyalists || 0) - 2, 0, 70);
     shiftIg(nation, def.igs, -10);
     shiftIg(nation, def.opposedBy, +5);
@@ -337,7 +398,7 @@ export function respondToMovement(state, nationId, type, action) {
   if (action === 'ignore') {
     mv.ignoredUntil = state.day + 120;
     mv.strength = clamp(mv.strength + 5, 0, 100);
-    shiftRadicals(provs, +1.6);
+    shiftRadicals(provs, +1);
     shiftIg(nation, def.igs, -4);
     return { ok: true, msg: `The ${def.name} is ignored. It will not ignore the government back.` };
   }
@@ -418,27 +479,31 @@ function settleMovements(state, nation, provs) {
     }
     // Stage bite: protest radicalises, strikes cost output/treasury,
     // crisis shakes legitimacy and IG approval.
-    if (mv.stage === 'protest') shiftRadicals(provs, 0.12);
+    if (mv.stage === 'protest') shiftRadicals(provs, 0.06);
     else if (mv.stage === 'strike') {
-      shiftRadicals(provs, 0.3);
+      shiftRadicals(provs, 0.15);
       nation.treasury -= 1.5 + mv.strength * 0.045;
       upsertModifier(state, nation, 'movement_strikes', 'Strikes and unrest', 45, { industry: -0.05, radicals: 0.015 });
     } else if (mv.stage === 'crisis' || mv.stage === 'revolution_risk') {
       // Sustained crisis compounds: ignoring a movement at strength 60+
       // for a year costs roughly triple the first month (strikes spread,
       // credit dries up, legitimacy bleeds). Concede or repress.
-      const grind = 1 + Math.min(2, (mv.monthsHigh || 0) / 12);
-      shiftRadicals(provs, (mv.stage === 'crisis' ? 0.55 : 0.9) * grind);
+      const grind = 1 + Math.min(1.5, (mv.monthsHigh || 0) / 12);
+      shiftRadicals(provs, (mv.stage === 'crisis' ? 0.18 : 0.3) * grind);
       nation.treasury -= (3 + mv.strength * 0.08) * grind;
       nation.legitimacy = clamp((nation.legitimacy ?? 60) - (mv.stage === 'crisis' ? 0.8 : 1.6) * grind, 0, 100);
-      shiftIg(nation, MOVEMENT_DEFS[type].igs, -0.7);
+      shiftIg(nation, MOVEMENT_DEFS[type].igs, -0.4);
       upsertModifier(state, nation, 'movement_crisis', 'Political crisis', 45, { industry: -0.09, trade: -0.06, radicals: 0.025 });
     }
-    // Revolution trigger: sustained revolution-risk strength + radical
-    // streets. Queued for engine.resolveRevolutions (needs formNation /
-    // declareWar); cooldown stops civil-war spam.
+    // Revolution trigger: sustained revolution-risk movement strength AND
+    // a regime actually at risk - powerful angry IGs with radical member
+    // pops (revolutionRisk), not bare radical % alone. Queued for
+    // engine.resolveRevolutions (needs formNation / declareWar);
+    // cooldown stops civil-war spam.
     if (mv.stage === 'revolution_risk' && mv.monthsAtStage >= 3
-      && (nation.radicals || 0) > 26 && state.day >= (mv.revolutionCooldownUntil || 0)
+      && ((nation.revolutionRisk ?? 0) >= 30
+        || ((nation.radicals || 0) > 34 && (nation.revolutionRisk ?? 0) >= 20))
+      && state.day >= (mv.revolutionCooldownUntil || 0)
       && provs.length >= 1) {
       state.pendingRevolutions = state.pendingRevolutions || [];
       if (!state.pendingRevolutions.some((r) => r.nation === nation.id && r.type === type)) {
@@ -600,9 +665,9 @@ function settleParties(state, nation) {
   for (const p of nation.parties) {
     p.inGovernment = (nation.government.coalition || [nation.government.partyId]).includes(p.id);
   }
-  // Monthly opposition drag / government honeymoon on IG approval (small;
-  // sim's law-fit drift pulls the other way, so the net is an offset).
-  for (const p of nation.parties) shiftIg(nation, p.igs, p.inGovernment ? +0.22 : -0.3);
+  // Round 5: government/opposition approval is a named reason term in
+  // igApprovalBreakdown (+3 in government / -2 in opposition); the old
+  // monthly shiftIg drift is gone so approval stays a clean sum.
 }
 
 // ---------------- chartered companies ----------------
@@ -733,6 +798,395 @@ function settleCompanies(state, nation, provs) {
   }
 }
 
+// ---------------- round 5: radicals/loyalists + IG approval ----------------
+// Ian: "the radicals system should be more like victoria 3 and have
+// interest groups that are upset instead." Two linked changes:
+//
+// (1) Radicals/loyalists are a FLOW, not a static SoL-gap share. Each month
+// a province's pops radicalize in proportion to how fast their standard of
+// living is FALLING (plus unmet needs, discrimination, slavery, tax and war
+// pressure), loyalize when SoL RISES, and both stocks decay/assimilate
+// (~2.5%/mo radicals, ~1.2%/mo loyalists) so yesterday's spike fades unless
+// conditions keep feeding it. Formula (pp = percentage points of pops):
+//   trend   = EMA of monthly SoL change (0.75 old + 0.25 new)
+//   inflow  = 6.0*max(0,-trend)                    falling living standards
+//           + 0.10*max(0,expectedSoL-sol)          unmet needs/expectations
+//           + 0.06*max(0,10-sol)                   outright hardship
+//           + 0.3*discrimination                   minority share x citizenship law
+//           + 1.6*slaveShare + 2.2*max(0,tax-0.24) + 0.4*warExhaustion(0..1)
+//           + 3.5*max(0,law/tech/modifier radical effects)
+//   radicals += inflow*(1-radicals/110)            saturation
+//             - radicals*(0.03 + 0.25*max(0,trend))    assimilation, faster
+//                                                       when life improves
+//   loyalists += [4.0*max(0,trend) + 0.05*max(0,sol-expectedSoL)
+//             + 6.0*max(0,-radicalEffects)]*(1-loyalists/90)
+//             - loyalists*0.012 - 3.0*max(0,-trend)   disillusionment
+// Equilibrium: calm nation inflow ~0.25pp/mo -> ~8% radicals; prosperous
+// ~0.03 -> ~1%; serfdom+autocracy+discrimination inflow ~0.9 -> ~25%
+// before movement-crisis feedback, which saturates (see shiftRadicals).
+// A SoL slide of 0.15/mo adds ~0.9pp/mo on top until it stops.
+//
+// (2) The player-facing politics layer is the interest groups. Approval is
+// a sum of named reasons (laws loved/hated, member-pop SoL and radical
+// share, taxes, war, government/opposition, recent grievances) that add up
+// exactly; angry powerful IGs feed movements, legitimacy loss, law
+// opposition and revolution risk (see revolutionRisk). Bare radical % is
+// now a secondary stat: what matters is WHO is angry and how much clout
+// and how many radical member pops stand behind them.
+
+// Which professions belong to which IG (weights; a pop can be courted by
+// more than one group, as in Vic3 where pops split political strength).
+export const IG_MEMBERS = {
+  landowners: { aristocrats: 1, farmers: 0.1 },
+  industrialists: { capitalists: 1, engineers: 0.5 },
+  intelligentsia: { clerks: 0.6, engineers: 0.5, bureaucrats: 0.4 },
+  clergy: { clergy: 1 },
+  military: { officers: 1, soldiers: 0.7 },
+  rural_folk: { peasants: 1, farmers: 0.8, slaves: 0.5 },
+  trade_unions: { craftsmen: 0.8, machinists: 1, laborers: 0.6 },
+  petite_bourgeoisie: { shopkeepers: 1, craftsmen: 0.2, clerks: 0.2 },
+};
+// Province SoL is an average; strata live above/below it (Vic3 wealth
+// levels, approximated). Applied to member SoL only, never to prov.sol.
+const IG_SOL_OFFSET = {
+  landowners: 6, industrialists: 5, intelligentsia: 2, clergy: 1,
+  military: 1, rural_folk: -2, trade_unions: -1.5, petite_bourgeoisie: 1.5,
+};
+// How much each IG feels the tax rate (military/clergy are paid by it).
+const IG_TAX_SENSITIVITY = {
+  landowners: 0.7, industrialists: 1.2, intelligentsia: 0.6, clergy: 0.4,
+  military: 0.2, rural_folk: 0.9, trade_unions: 0.8, petite_bourgeoisie: 1.1,
+};
+export const LAW_APPROVAL_WEIGHT = 2.2; // per igSupport point (-2..+2 per law)
+// Ideology tags shown on IG cards (Vic3-style panel layout; descriptive,
+// derived from each group's law-support profile in data.js).
+export const IG_IDEOLOGIES = {
+  landowners: ['Traditionalist', 'Agrarian', 'Authoritarian'],
+  industrialists: ['Liberal', 'Free Trade', 'Industrial'],
+  intelligentsia: ['Liberal', 'Reformist', 'Secular'],
+  clergy: ['Devout', 'Traditionalist'],
+  military: ['Militarist', 'Authoritarian', 'Nationalist'],
+  rural_folk: ['Agrarian', 'Populist'],
+  trade_unions: ['Socialist', 'Labour'],
+  petite_bourgeoisie: ['Protectionist', 'Nationalist', 'Shopkeeper'],
+};
+
+function capitalCulture(state, nation) {
+  if (nation._capCultureFor === nation.capital && nation._capCulture) return nation._capCulture;
+  const cap = state.provinces?.[nation.capital];
+  const top = cap ? Object.entries(cap.cultures || {}).sort((a, b) => b[1] - a[1])[0]?.[0] : null;
+  nation._capCulture = top; nation._capCultureFor = nation.capital;
+  return top;
+}
+export function discriminationFactor(nation) {
+  const c = nation.laws?.religion_citizenship;
+  return c === 'state_religion' ? 1.25 : c === 'tolerated_minorities' ? 0.9
+    : c === 'separation_church_state' ? 0.7 : 0.45;
+}
+
+// Monthly radical/loyalist flow for one province. Called from
+// sim.settleMonth after prov.sol moves; ctx carries the two things only
+// sim knows (urban share, summed law/tech/modifier radical effects).
+export function updateProvinceRadicals(state, prov, nation, ctx = {}) {
+  const urbanShare = ctx.urbanShare ?? 0;
+  const effectsRadicals = ctx.effectsRadicals ?? 0;
+  if (prov.solPrev == null) { prov.solPrev = prov.sol; prov.solTrend = 0; }
+  const dSol = prov.sol - prov.solPrev;
+  prov.solPrev = prov.sol;
+  prov.solTrend = (prov.solTrend || 0) * 0.75 + dSol * 0.25;
+  const trend = prov.solTrend;
+  const year = state.date?.y ?? 1836;
+  // Rising expectations (kept from the old model): a stagnant SoL that
+  // delighted 1836 radicalizes 1880.
+  const expectedSol = 11.5 + (prov.literacy || 0) * 0.085
+    + Math.max(0, year - 1850) * 0.035 + urbanShare * 2.2;
+  const capCulture = capitalCulture(state, nation);
+  const minorityShare = capCulture ? 1 - (prov.cultures?.[capCulture] || 0) : 0;
+  const discrimination = clamp(minorityShare * discriminationFactor(nation), 0, 1);
+  const slaveShare = (prov.professions?.slaves || 0) / Math.max(1, prov.pop || 1);
+  const inflow = 6.0 * Math.max(0, -trend)
+    + 0.10 * Math.max(0, expectedSol - prov.sol)
+    + 0.06 * Math.max(0, 10 - prov.sol)
+    + 0.3 * discrimination
+    + 1.6 * slaveShare
+    + 2.2 * Math.max(0, (nation.taxRate ?? 0.22) - 0.24)
+    + 0.4 * (nation.warExhaustion || 0) // 0..1 scale
+    + 3.5 * Math.max(0, effectsRadicals);
+  const radicals = clamp(prov.radicals || 0, 0, 90);
+  prov.radicals = clamp(radicals
+    + inflow * (1 - radicals / 110)
+    - radicals * (0.03 + 0.25 * Math.max(0, trend)), 0, 90);
+  const loyalInflow = 4.0 * Math.max(0, trend)
+    + 0.05 * Math.max(0, prov.sol - expectedSol)
+    + 6.0 * Math.max(0, -effectsRadicals);
+  const loyalists = clamp(prov.loyalists || 0, 0, 70);
+  prov.loyalists = clamp(loyalists
+    + loyalInflow * (1 - loyalists / 90)
+    - loyalists * 0.012
+    - 3.0 * Math.max(0, -trend), 0, 70);
+  return prov;
+}
+
+// Member-pop aggregates per IG: pop, share of nation, SoL (with strata
+// offset), radical/loyalist share among members. Province aggregates only
+// (no per-pop objects); a province's radicals are apportioned to IGs by
+// member weight, which is the documented approximation.
+export function igMemberStats(state, nation, provs) {
+  const totalPop = Math.max(1, provs.reduce((a, p) => a + (p.pop || 0), 0));
+  const out = {};
+  for (const ig of Object.keys(INTEREST_GROUPS)) {
+    let pop = 0, solW = 0, radW = 0, loyW = 0, trendW = 0;
+    for (const p of provs) {
+      let members = 0;
+      for (const [prof, w] of Object.entries(IG_MEMBERS[ig] || {})) {
+        members += (p.professions?.[prof] || 0) * w;
+      }
+      if (members <= 0) continue;
+      pop += members;
+      solW += members * (p.sol ?? 14);
+      radW += members * (p.radicals || 0);
+      loyW += members * (p.loyalists || 0);
+      trendW += members * (p.solTrend || 0);
+    }
+    out[ig] = {
+      pop, share: pop / totalPop,
+      sol: pop > 0 ? solW / pop + (IG_SOL_OFFSET[ig] || 0) : 14,
+      radicals: pop > 0 ? radW / pop : 0,
+      loyalists: pop > 0 ? loyW / pop : 0,
+      solTrend: pop > 0 ? trendW / pop : 0,
+    };
+  }
+  return out;
+}
+
+function atWar(state, nationId) {
+  return (state.wars || []).some((w) => (w.attackers || []).includes(nationId)
+    || (w.defenders || []).includes(nationId));
+}
+function lawOf(group, lawId) {
+  return (LAW_GROUPS[group]?.laws || []).find((l) => l.id === lawId) || null;
+}
+
+// Approval as a sum of named reasons. Pure read (no state writes) so the
+// UI and tests can call it; settleIgApproval() is what stores the result.
+// opts.laws overrides nation.laws (appeasement prediction); opts.stats
+// reuses a precomputed igMemberStats.
+export function igApprovalBreakdown(state, nation, provs, ig, opts = {}) {
+  const laws = opts.laws || nation.laws || {};
+  const stats = (opts.stats || igMemberStats(state, nation, provs))[ig]
+    || { pop: 0, share: 0, sol: 14, radicals: 0, loyalists: 0, solTrend: 0 };
+  const entry = nation.igs?.[ig] || { clout: 0, approval: 0 };
+  const reasons = [];
+  const add = (label, value, kind) => {
+    if (Number.isFinite(value) && Math.abs(value) >= 0.05) reasons.push({ label, value, kind });
+  };
+  // Laws loved/hated, one line per law group so the top grievance names
+  // the actual law ("Serfdom -4.4"), not an abstract law-fit number.
+  for (const [group, lawId] of Object.entries(laws)) {
+    const law = lawOf(group, lawId);
+    const support = law?.igSupport?.[ig] || 0;
+    if (support) add(law.name, support * LAW_APPROVAL_WEIGHT, 'law');
+  }
+  add('Members\' standard of living', clamp((stats.sol - 14) * 1.1, -12, 12), 'sol');
+  add('Living standards moving', clamp(stats.solTrend * 18, -8, 8), 'sol');
+  add('Radicals among members', -clamp(Math.max(0, stats.radicals - 8) * 0.35, 0, 14), 'radicals');
+  add('Loyalists among members', clamp(stats.loyalists * 0.12, 0, 6), 'loyalists');
+  add('Tax burden', -Math.max(0, (nation.taxRate ?? 0.22) - 0.24) * 55
+    * (IG_TAX_SENSITIVITY[ig] ?? 0.8), 'tax');
+  if (ig === 'military') {
+    add('Government funding', clamp(((nation.govSpending ?? 0.5) - 0.45) * 14, -6, 8), 'tax');
+  }
+  if (atWar(state, nation.id)) {
+    const exhaustion = nation.warExhaustion || 0;
+    if (ig === 'military') add('War footing', 4 - exhaustion * 5, 'war');
+    else {
+      add('War weariness', -exhaustion * 12
+        - Math.max(0, 50 - (nation.warSupport ?? 100)) * 0.08, 'war');
+    }
+  }
+  // Government/opposition (party-mediated; IGs of governing parties are
+  // inside the tent, opposition IGs are not).
+  if (nation.government && (nation.parties || []).length) {
+    const govIgs = new Set();
+    for (const p of nation.parties) if (p.inGovernment) for (const g of p.igs || []) govIgs.add(g);
+    if (govIgs.size) add(govIgs.has(ig) ? 'In government' : 'In opposition',
+      govIgs.has(ig) ? 3 : -2, 'government');
+  }
+  // Active modifiers (events/decisions/movement crisis) with radical
+  // effects read as regime climate for every IG.
+  let modifierEffect = 0;
+  for (const m of nation.modifiers || []) {
+    if (m.untilDay != null && m.untilDay < state.day) continue;
+    modifierEffect += m.effects?.radicals || 0;
+  }
+  add('Decrees & recent events', clamp(-modifierEffect * 40, -6, 6), 'events');
+  const grievance = entry.grievance || 0;
+  add(grievance < 0 ? 'Recent grievances' : 'Recent favours', grievance, 'events');
+  reasons.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  const raw = reasons.reduce((a, r) => a + r.value, 0);
+  const approval = clamp(raw, -60, 60);
+  // Keep the books exact even at the clamp: the cap is itself a reason.
+  if (approval !== raw) reasons.push({ label: 'Approval capped', value: approval - raw, kind: 'cap' });
+  return { ig, approval, reasons, stats, clout: entry.clout || 0 };
+}
+
+// Monthly: fold external approval bumps into grievance, decay grievance,
+// recompute every IG's approval from reasons, store the breakdown for UI.
+export function settleIgApproval(state, nation, provs) {
+  const stats = igMemberStats(state, nation, provs);
+  nation.igs = nation.igs || {};
+  for (const ig of Object.keys(INTEREST_GROUPS)) {
+    const entry = nation.igs[ig] || (nation.igs[ig] = { clout: 5, approval: 0 });
+    // Events/sim bump approval directly; anything approval moved beyond
+    // our last computed base is a one-off favour/grievance.
+    const external = (entry.approval || 0) - (entry._approvalBase ?? entry.approval ?? 0);
+    entry.grievance = clamp(((entry.grievance || 0) + external) * 0.88, -45, 45);
+    const bd = igApprovalBreakdown(state, nation, provs, ig, { stats });
+    entry.approval = bd.approval;
+    entry._approvalBase = bd.approval;
+    entry.reasons = bd.reasons;
+    entry.memberShare = bd.stats.share;
+    entry.memberSol = bd.stats.sol;
+    entry.memberRadicals = bd.stats.radicals;
+    entry.memberLoyalists = bd.stats.loyalists;
+  }
+  return nation;
+}
+
+export function igMood(approval) {
+  if (approval <= -25) return 'Furious';
+  if (approval <= -12) return 'Angry';
+  if (approval <= -4) return 'Unhappy';
+  if (approval < 4) return 'Wary';
+  if (approval < 12) return 'Content';
+  if (approval < 25) return 'Pleased';
+  return 'Loyal';
+}
+// Anger weighted by power: the sort key for the panel and the headline.
+export function igAngerScore(entry) {
+  return Math.max(0, -(entry?.approval || 0)) * (entry?.clout || 0);
+}
+export function mostAngryIg(nation) {
+  let best = null;
+  for (const ig of Object.keys(INTEREST_GROUPS)) {
+    const entry = nation?.igs?.[ig];
+    if (!entry) continue;
+    const score = igAngerScore(entry);
+    if (!best || score > best.score) best = { ig, entry, score };
+  }
+  return best && best.entry.approval < 0 ? best : null;
+}
+
+// What would appease this IG: the law changes (one per group) with the
+// largest predicted approval gain, plus a tax cut if taxes are the wound.
+// Prediction is exact for the law term: delta = (new-old support) x weight.
+export function igAppeasement(state, nation, provs, ig) {
+  const options = [];
+  for (const [group, def] of Object.entries(LAW_GROUPS)) {
+    const current = lawOf(group, nation.laws?.[group]);
+    const curSupport = current?.igSupport?.[ig] || 0;
+    for (const law of def.laws) {
+      if (law.id === nation.laws?.[group]) continue;
+      const delta = ((law.igSupport?.[ig] || 0) - curSupport) * LAW_APPROVAL_WEIGHT;
+      if (delta > 0.5) {
+        options.push({ kind: 'law', group, lawId: law.id, lawName: law.name,
+          fromName: current?.name || nation.laws?.[group], delta });
+      }
+    }
+  }
+  options.sort((a, b) => b.delta - a.delta);
+  const bestPerGroup = [];
+  const seen = new Set();
+  for (const o of options) {
+    if (seen.has(o.group)) continue;
+    seen.add(o.group); bestPerGroup.push(o);
+    if (bestPerGroup.length >= 2) break;
+  }
+  const taxDelta = Math.min(Math.max(0, (nation.taxRate ?? 0.22) - 0.24), 0.05)
+    * 55 * (IG_TAX_SENSITIVITY[ig] ?? 0.8);
+  if (taxDelta > 1) {
+    bestPerGroup.push({ kind: 'tax', label: 'Cut taxes 5 points', delta: taxDelta });
+  }
+  return bestPerGroup.sort((a, b) => b.delta - a.delta).slice(0, 3);
+}
+
+// Revolution risk 0..100, driven by powerful angry IGs with radical
+// member pops behind them - not by the bare national radical share.
+// The same 30% radicals spread across weak, mildly-unhappy IGs is a
+// grumble; concentrated behind a furious 32%-clout landowner bloc it is
+// a regime crisis. Movement strength adds street pressure on top.
+export function revolutionRisk(state, nation, provs) {
+  const stats = igMemberStats(state, nation, provs || provincesOfNation(state, nation.id));
+  let angryPower = 0;
+  for (const ig of Object.keys(INTEREST_GROUPS)) {
+    const entry = nation.igs?.[ig];
+    if (!entry) continue;
+    const anger = Math.max(0, -(entry.approval || 0) - 10) / 50; // 0 at -10, 1 at -60
+    if (!anger) continue;
+    const memberRadicals = stats[ig]?.radicals ?? nation.radicals ?? 0;
+    angryPower += (entry.clout || 0) * anger * (0.5 + memberRadicals / 40);
+  }
+  const worstMovement = (nation.movements || []).reduce((s, m) => Math.max(s, m.strength || 0), 0);
+  const risk = angryPower * 1.6
+    + Math.max(0, (nation.radicals || 0) - 15) * 0.5
+    + Math.max(0, worstMovement - 55) * 0.35
+    - (nation.loyalists || 0) * 0.25
+    - Math.max(0, (nation.legitimacy ?? 60) - 50) * 0.15;
+  return clamp(risk, 0, 100);
+}
+
+// Angry IGs bend law enactment beyond their static law preference: an IG
+// already furious at the regime fights a law it hates harder, and pushes
+// a law it loves as a lever against the status quo. Added to
+// sim.lawSupport, so AI law choice (which reads lawSupport) feels it too.
+export function igLawPressure(state, nation, group, lawId) {
+  const law = lawOf(group, lawId);
+  const current = lawOf(group, nation?.laws?.[group]);
+  if (!law || !nation) return 0;
+  let support = 0, totalClout = 0;
+  for (const ig of Object.keys(INTEREST_GROUPS)) {
+    const entry = nation.igs?.[ig];
+    if (!entry) continue;
+    const delta = (law.igSupport?.[ig] || 0) - (current?.igSupport?.[ig] || 0);
+    totalClout += entry.clout || 0;
+    const anger = clamp((-(entry.approval || 0) - 8) / 32, 0, 1);
+    if (!anger || !delta) continue;
+    support += delta * (entry.clout || 0) * anger * (delta < 0 ? 0.8 : 0.45);
+  }
+  return totalClout > 0 ? clamp(support / totalClout * 22, -6, 6) : 0;
+}
+
+// One-call report for the UI: IG cards sorted by anger x clout, the
+// headline angry IG, revolution risk. Reads stored breakdowns when the
+// monthly settle has run; recomputes live otherwise (new game / load).
+export function igReport(state, nationId) {
+  const nation = state.nations?.[nationId];
+  if (!nation) return { cards: [], mostAngry: null, revolutionRisk: 0 };
+  const provs = provincesOfNation(state, nationId);
+  const stats = igMemberStats(state, nation, provs);
+  const cards = Object.keys(INTEREST_GROUPS).map((ig) => {
+    const entry = nation.igs?.[ig] || { clout: 0, approval: 0 };
+    const bd = entry.reasons
+      ? { approval: entry.approval, reasons: entry.reasons }
+      : igApprovalBreakdown(state, nation, provs, ig, { stats });
+    return {
+      ig, name: INTEREST_GROUPS[ig].name, desc: INTEREST_GROUPS[ig].desc,
+      ideologies: IG_IDEOLOGIES[ig] || [],
+      clout: entry.clout || 0, approval: bd.approval, mood: igMood(bd.approval),
+      angerScore: igAngerScore({ approval: bd.approval, clout: entry.clout || 0 }),
+      reasons: bd.reasons, stats: stats[ig],
+      appeasement: bd.approval < -4 ? igAppeasement(state, nation, provs, ig) : [],
+    };
+  }).sort((a, b) => b.angerScore - a.angerScore || b.clout - a.clout);
+  const top = cards[0];
+  return {
+    cards,
+    mostAngry: top && top.approval < 0 ? top : null,
+    revolutionRisk: revolutionRisk(state, nation, provs),
+    radicals: nation.radicals || 0, loyalists: nation.loyalists || 0,
+  };
+}
+
 // ---------------- monthly settle (called from sim.settleMonth) ----------------
 // hooks: { charterCompany(state, nationId, companyId) } for AI auto-charter.
 export function settlePoliticsMonthly(state, owners, hooks = {}) {
@@ -753,6 +1207,21 @@ export function settlePoliticsMonthly(state, owners, hooks = {}) {
         : nation.laws.governance === 'constitutional_monarchy' ? 55 : 32)
         + nation.loyalists * 0.7 - nation.radicals * 0.5), 0, 220),
     };
+    // Round 5: IG approval from reasons first, so movements, legitimacy
+    // and revolution risk this month all read fresh anger.
+    settleIgApproval(state, nation, provs);
+    nation.revolutionRisk = revolutionRisk(state, nation, provs);
+    // Legitimacy bleeds when powerful IGs are furious at the regime and
+    // recovers when the powerful are content (on top of movement-crisis
+    // drain and election resets).
+    let legitimacyDelta = 0;
+    for (const ig of Object.keys(INTEREST_GROUPS)) {
+      const entry = nation.igs?.[ig];
+      if (!entry) continue;
+      legitimacyDelta -= (entry.clout || 0) * Math.max(0, -(entry.approval || 0) - 15) / 100 * 0.06;
+      if ((entry.approval || 0) > 10) legitimacyDelta += (entry.clout || 0) * 0.004;
+    }
+    nation.legitimacy = clamp((nation.legitimacy ?? 60) + clamp(legitimacyDelta, -1.2, 0.35), 0, 100);
     settleMovements(state, nation, provs);
     if (state.player !== nation.id) aiRespondToMovements(state, nation);
     settleParties(state, nation);

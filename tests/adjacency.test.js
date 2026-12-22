@@ -52,8 +52,11 @@ test('adjacency is exactly drawn shared borders plus flagged links', () => {
     assert.ok(neighbourPairs.has(k), `flagged link ${k} is not adjacent`);
   }
   // Corner/point touches below the threshold are not adjacency.
-  for (const [a, b] of [['brasov', 'targoviste'], ['pitesti', 'ploiesti'],
-    ['venice', 'zagreb'], ['cluj', 'deva'], ['iasi', 'piatra_neamt']]) {
+  // Round 5 border derivation now draws the real Brasov-Dambovita
+  // crest border (0.73 units, flagged pass) and Cluj-Deva Apuseni
+  // border (1.81 units); they are neighbours, not corner touches.
+  for (const [a, b] of [['pitesti', 'ploiesti'],
+    ['venice', 'zagreb'], ['iasi', 'piatra_neamt']]) {
     assert.ok((borderLength.get(pairKey(a, b)) || 0) < GEOMETRY_THRESHOLD, `${a}-${b} touch`);
     assert.ok(!neighborsOf(a).includes(b), `${a}-${b} must not be neighbours`);
   }
@@ -93,7 +96,7 @@ test('no land adjacency across seas except flagged straits', () => {
     ['new_york', 'london'], ['beijing', 'seoul'], ['madras', 'rangoon'],
     ['moscow', 'kiev'], ['moscow', 'kharkov'], ['belgrade', 'nis'],
     ['cairo', 'jerusalem'], ['alexandria', 'jerusalem'], ['hong_kong', 'fuzhou'],
-    ['chicago', 'toronto'], ['bucharest', 'ruse'], ['iasi', 'balti'],
+    ['chicago', 'toronto'], ['bucharest', 'ruse'], // iasi-balti: real Prut border, flagged river (round 5)
   ];
   for (const [a, b] of notNeighbours) {
     assert.ok(!neighborsOf(a).includes(b), `${a}-${b} must not be neighbours`);
@@ -228,13 +231,22 @@ test('no Moldavian enclaves east of the Prut (Bessarabia geometry)', () => {
     }
     return ins;
   };
+  const winding = (x, y, ring) => {
+    let wn = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [xi, yi] = ring[i]; const [xj, yj] = ring[(i + 1) % ring.length];
+      const cross = (xj - xi) * (y - yi) - (x - xi) * (yj - yi);
+      if (yi <= y) { if (yj > y && cross > 0) wn++; }
+      else if (yj <= y && cross < 0) wn--;
+    }
+    return wn;
+  };
   const at = (lon, lat) => {
     const x = (lon + 168) * 5; const y = (72 - lat) * 20 / 3;
     const hits = [];
     for (const p of PROVINCES) {
-      let ins = false;
-      for (const r of rings.get(p.id)) if (inRing(x, y, r)) ins = !ins;
-      if (ins) hits.push(`${p.id}/${p.owner1836}`);
+      const wn = rings.get(p.id).reduce((sum, r) => sum + winding(x, y, r), 0);
+      if (wn !== 0) hits.push(`${p.id}/${p.owner1836}`);
     }
     return hits;
   };

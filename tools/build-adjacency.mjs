@@ -29,7 +29,7 @@ export const GEOMETRY_THRESHOLD = 0.35;
 // Drawn shapes touch, but it is not a land border: Ceuta/Melilla are
 // assigned to the seville province (enclaves inside fez), and the taipei
 // shape reaches the Fujian coast. Both crossings are FLAGGED_LINKS straits.
-export const GEOMETRY_BLOCKED = [['fez', 'seville'], ['fuzhou', 'taipei']];
+export const GEOMETRY_BLOCKED = [['fez', 'seville'], ['fuzhou', 'taipei'], ['helsinki', 'riga']];
 
 const pathLength = (d) => {
   let len = 0;

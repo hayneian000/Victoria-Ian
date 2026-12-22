@@ -206,3 +206,102 @@ interior Borneo/Sumatra/New Guinea, Nepal, Bhutan, the Guianas, etc.)
 renders as relief/parchment with a region label and no province tint.
 The frame (lon -168..192, lat 72..-63) clips Greenland flat at 72N and
 excludes Antarctica.
+
+## Flags (round 5)
+
+Flag designs and era dates in `docs/FLAGS.md` were researched against the
+pages below, consulted 2026-12-21. URLs copied verbatim. All artwork is
+original inline SVG in `src/ui.js`; no flag images were copied.
+
+Romania and the principalities:
+- https://en.wikipedia.org/wiki/History_of_the_flags_of_Romania
+- https://www.leectysch.com/vo-tech-sub/fotw/flags/ro-wall
+- https://www.fahnenversand.de/fotw/flags/ro-wal34.html
+- https://www.fotw.info/flags/ro-mol34.html
+- https://en.wikipedia.org/wiki/Flags_of_Romania
+- https://en.wikipedia.org/wiki/Flag_of_Romania
+- https://romaniaatlas.com/guides/flag-of-romania/
+- https://www.countryspec.com/country/romania/flag
+
+Europe:
+- https://en.wikipedia.org/wiki/Russian_flag
+- https://en.wikipedia.org/wiki/Black-yellow-white_flag_of_the_Russian_Empire
+- https://www.flagdb.com/russian-imperial-flag
+- https://en.m.wikipedia.org/wiki/Flag_of_Prussia
+- https://cdn.fotw.info/flags/de-pr701.html
+- https://en.wikipedia.org/wiki/Flag_of_the_Habsburg_monarchy
+- https://en.wikipedia.org/wiki/List_of_French_flags
+- https://en.wikipedia.org/wiki/Flags_of_Europe
+- https://www.fahnenversand.de/fotw/flags/pt_1830.html
+- https://recordatlas.org/flags/portugal-flags/
+- https://en.wikipedia.org/wiki/Union_badge_of_Norway_and_Sweden
+- https://en.wikipedia.org/wiki/Nordic_Cross_flag
+- https://www.flagglobe.com/germany
+- https://www.fotw.info/flags/de-ha_kd.html
+- https://www.flag-encyclopedia.com/hanover_flag.htm
+- https://ipfs.io/ipfs/QmXoypizjW3WknFiJnKLwHCnL72vedxjQkDDP1mXWo6uco/wiki/List_of_Italian_flags.html
+- https://www.heraldica.org/topics/national/italy2.htm
+- https://en.wikipedia.org/wiki/Flag_of_Tuscany
+- https://www.fotw.info/FLAGS/it_tus.html
+- https://en.wikipedia.org/wiki/Greek_flag
+- https://en.wikipedia.org/wiki/List_of_Greek_flags
+- https://en.wikipedia.org/wiki/Flag_of_Serbia
+- https://en.wikipedia.org/wiki/Serbian_flags
+- https://en.wikipedia.org/wiki/Flag_of_Montenegro
+- https://en.wikipedia.org/wiki/Flag_of_the_German_Empire
+- https://en.wikipedia.org/wiki/Flag_of_Germany
+- https://www.countryspec.com/country/germany/flag
+- https://flaglog.com/1867
+- https://www.mdpi.com/2313-5778/7/3/54
+- https://geographyworlds.com/blog/flags-with-crosses/
+- https://encyclopedia.thefreedictionary.com/Flags+of+Europe
+- https://qurioquiz.com/flags-with-names/
+
+Ottoman, Egypt, Africa:
+- https://en.wikipedia.org/wiki/List_of_Eritrean_flags
+- https://www.countryspec.com/country/egypt/flag
+- https://www.vexilo.org/flag/Egypt%20(1844-1867)
+- https://en.m.wikipedia.org/wiki/Flag_of_Ethiopia
+- https://www.habeshahistory.com/encyclopedia/flags-and-banners-p0766-b-y2673-v4
+- https://en.wikipedia.org/wiki/List_of_South_African_flags
+- https://fiav.org/wp-content/uploads/2021/05/17-09-Burgers-SovereignFlagsOverSouthAfrica.pdf
+- https://en.wikipedia.org/wiki/Flag_of_Sudan
+- https://en.wikipedia.org/wiki/Mahdist_Sudan
+- https://www.fotw.info/flags/mg_early.html
+- https://www.edgepedia.org/flags-of-africa
+- https://en.wikipedia.org/wiki/Flag_of_Liberia
+
+Americas:
+- https://en.wikipedia.org/wiki/Timeline_of_the_flag_of_the_United_States
+- https://en.wikipedia.org/wiki/History_of_the_flags_of_the_United_States
+- https://emblemamundi.com/northamerica/usa/
+- https://en.wikipedia.org/wiki/Texas_flag
+- https://www.tsl.texas.gov/ref/abouttx/sixflags.html
+- https://www.britannica.com/print/article/1355081
+- https://emblemamundi.com/southamerica/brazil/
+- https://www.rmg.co.uk/collections/objects/rmgc-object-1119
+- https://emblemamundi.com/southamerica/
+- https://en.wikipedia.org/wiki/Flags_of_South_America
+- https://www.countryspec.com/country/bolivia/flag
+- https://geographyworlds.com/blog/flag-of-colombia-meaning-history/
+- https://wikibanderas.com/en/articles/the-creation-of-gran-colombia/
+- https://en.m.wikipedia.org/wiki/Flag_of_Ecuador
+- https://www.edgepedia.org/flag-of-ecuador
+- https://countries.bigworldlist.com/flags/flags-of-north-america/
+- https://countries.bigworldlist.com/flags/flags-of-south-america/
+- https://en.wikipedia.org/wiki/Flag_of_Haiti
+- https://en.wikipedia.org/wiki/List_of_Haitian_flags
+
+Asia:
+- https://fiav.org/wp-content/uploads/2021/06/ICV23-14-Kelly-DragonsTraditionsEmperorsandRevolutionsReduced.pdf
+- https://en.wikipedia.org/wiki/List_of_Japanese_flags
+- https://recordatlas.org/flags/thailand-flags/
+- https://www.crwflags.com/Fotw/flags/mm-hist.html
+- https://en.wikipedia.org/wiki/List_of_flags_of_Vietnam
+- https://en.wikipedia.org/wiki/Flag_of_South_Korea
+- https://teaching-korea.co.uk/object/the-taegeukgi/
+- https://en.wikipedia.org/wiki/Flags_used_during_the_British_Raj
+- https://en.wikipedia.org/wiki/Historical_Indian_flags
+- https://www.edgepedia.org/flag-of-afghanistan
+- https://local.fotw.info/flags/cn^thka.html
+- https://www.thenandtherepodcast.com/china/china-1834-1864/e18/

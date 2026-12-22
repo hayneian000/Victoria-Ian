@@ -50,3 +50,32 @@ Adjacency re-audited by `tests/adjacency.test.js` + `tests/mapgeo.test.js`
 (symmetric, reachable, Carpathian passes and Danube/Prut crossings intact,
 no Moldavian enclaves east of the Prut; Leova point now Ismail/RUS after
 Bender's cut-off southern piece joined Ismail — still Russian Bessarabia).
+
+## Round 5 update (21 Dec 2026)
+
+Ian: "budapests boarders are ugly and weird. fix austria hungry", then a
+global Vic2-states audit, then "ice land and crimea for somereason are
+unclickable". Full write-up: `docs/STATES_AUDIT.md`. Geometry-side summary:
+
+- Border derivation now classifies unmatched edges by sampling both
+  sides and dedupes duplicate fabric lines. Spurious `''` frontier
+  length (drawn as heavy national borders inside empires) fell from
+  ~15,700 to 302.7 map units; Budapest 69.9 -> 0.
+- Multi-province admin units split only among inside seeds (no foreign
+  Voronoi wedges); exclave-repair touch is vertex-to-segment.
+- Ring winding normalized (outer positive, holes negative). Overlapping
+  opposite-winding pieces had cancelled under `fill-rule:nonzero`,
+  making most of Crimea unfilled/unclickable; Iceland had no province
+  polygon at all and is now assigned to copenhagen (Danish, 1836).
+  Regression tests pin both plus an interior-sample hit test for every
+  province (`tests/mapgeo.test.js`).
+- The whitelist counter counted hole rings (city enclaves, Balaton) as
+  stray components. Fixed (touch or containment, positive area only):
+  whitelist shrank 88 -> 70 provinces, and the Habsburg entries
+  (budapest, vienna, prague, oradea, satu_mare) are removed. Zagreb:2
+  remains for the Dalmatian islands. A test asserts every Austrian-owned
+  province is one contiguous landmass (islands excepted).
+- Adjacency regenerated 21:36 UTC: 720 -> 737 geometry pairs
+  (+36/-19; Silesia, Dalmatia and Prut/Danube flagged crossings audited;
+  brasov-targoviste and iasi-balti added as flagged pass/river;
+  helsinki-riga blocked as a Gulf of Finland island touch).

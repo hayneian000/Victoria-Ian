@@ -1,5 +1,10 @@
 # Map & UI visual audit — round 3 (21 Dec 2026)
 
+> Round 5 update: Budapest/Habsburg borders, the global Vic2-style states
+> audit, and the Iceland/Crimea unclickable fix are in
+> `docs/STATES_AUDIT.md`; exclave/whitelist state is in
+> `docs/QA_EXCLAVES.md`.
+
 Ian asked: "Can you do a map check to make sure the borders and ui are clean
 and nice as well?" This is that audit, with fixes applied, not just a report.
 Reproduce with `node tools/map-audit.mjs` (local) or
