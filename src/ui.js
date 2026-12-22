@@ -37,7 +37,7 @@ const yToLat = (y) => 72 - y / MAP_H * 135;
 // Region jump boxes in lon/lat; converted through the projection above.
 const REGION_BOXES = {
   world: { lon: [-168, 192], lat: [-63, 72], label: 'World' },
-  romania: { lon: [19.8, 30.8], lat: [42.6, 49.6], label: 'Romania' },
+  romania: { lon: [20.6, 30.1], lat: [43.3, 48.9], label: 'Romania' },
   europe: { lon: [-12, 45], lat: [34.5, 70.5], label: 'Europe' },
   americas: { lon: [-168, -34], lat: [-40, 67], label: 'Americas' },
   asia: { lon: [44, 180], lat: [-11, 71], label: 'Asia' },
@@ -3427,7 +3427,7 @@ function applyView() {
     svg.style.setProperty('--invk', String(1 / k));
     svg.style.setProperty('--nation-scale', String(
       clamp(0.88 + 0.17 * Math.log2(Math.max(k, 1)), 0.88, 1.8) *
-      (typeof window !== 'undefined' && window.innerWidth <= 860 ? 0.72 : 1)));
+      (typeof window !== 'undefined' && window.innerWidth <= 860 ? 0.92 : 1)));
     svg.style.setProperty('--army-scale', String(clamp(0.95 / k, 0.04, 1.05)));
     // Hatch/stripe patterns are userSpaceOnUse: without rescaling, the
     // culture minority stripes are invisible at world zoom and billboard
